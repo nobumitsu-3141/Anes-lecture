@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>呼吸循環 構成マップ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* 配置: 上に道具の帯、中央に縦横へ動かせる地図、下に「選んだ項目」の操作帯、右（狭い画面では下）にメモ欄 */
+  --bg: #F3F5F8;
+  --surface: #FFFFFF;
+  --ink: #17202A;
+  --muted: #586574;
+  --line: #CDD5DE;
+  --accent: #0072B2;
+  --accent-ink: #FFFFFF;
+  --select: #E69F00;
+  --danger: #B24A00;
+  --tag-bg: #FFF1D6;
+  --tag-ink: #6B4300;
+  --font-display: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #11161C;
+    --surface: #1B222B;
+    --ink: #E7ECF2;
+    --muted: #9BA8B6;
+    --line: #313C49;
+    --accent: #56B4E9;
+    --accent-ink: #0B1620;
+    --select: #F0B429;
+    --danger: #FF9A5C;
+    --tag-bg: #3A2E12;
+    --tag-ink: #F5D38A;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #11161C;
+  --surface: #1B222B;
+  --ink: #E7ECF2;
+  --muted: #9BA8B6;
+  --line: #313C49;
+  --accent: #56B4E9;
+  --accent-ink: #0B1620;
+  --select: #F0B429;
+  --danger: #FF9A5C;
+  --tag-bg: #3A2E12;
+  --tag-ink: #F5D38A;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+button {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 12px;
+  min-height: 38px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover { border-color: var(--accent); }
+button:focus-visible, textarea:focus-visible, .node:focus-visible { outline: 3px solid var(--select); outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+button.danger { color: var(--danger); }
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.bar h1 {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0 auto 0 0;
+  text-wrap: balance;
+}
+#saveLabel { color: var(--muted); font-size: 13px; min-width: 5em; }
+.tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#zoomLabel { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: center; color: var(--muted); font-size: 13px; }
+
+#status {
+  padding: 10px 16px;
+  background: var(--tag-bg);
+  color: var(--tag-ink);
+  border-bottom: 1px solid var(--line);
+}
+#status.error { font-weight: 700; }
+#moveBanner {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 8px 16px;
+  background: var(--select);
+  color: #17202A;
+  font-weight: 700;
+}
+[hidden] { display: none !important; }
+
+.work { flex: 1; min-height: 0; display: flex; }
+#stage { flex: 1; min-width: 0; overflow: auto; position: relative; -webkit-overflow-scrolling: touch; }
+#sizer { position: relative; }
+#canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+
+.node {
+  position: absolute;
+  width: max-content;
+  max-width: 300px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--branch, var(--line));
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.node.d0 {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  padding: 10px 16px;
+}
+.node.d1 { font-family: var(--font-display); font-size: 16px; font-weight: 700; padding: 8px 12px; border-left-width: 6px; }
+.node.d2 { font-weight: 500; }
+.node.sel { box-shadow: 0 0 0 3px var(--select); }
+.node.drop { box-shadow: 0 0 0 3px var(--accent); }
+.node.moving { opacity: .5; }
+.node.empty .label::before { content: "（名前なし）"; color: var(--muted); }
+.node .tag {
+  display: inline-block;
+  background: var(--tag-bg);
+  color: var(--tag-ink);
+  border-radius: 5px;
+  padding: 0 5px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.node .noteMark { margin-left: 6px; color: var(--muted); font-size: 12px; }
+.node.d0 .noteMark { color: var(--accent-ink); }
+
+.fold {
+  position: absolute;
+  min-height: 0;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 5px;
+  border-radius: 11px;
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+#editor {
+  position: absolute;
+  z-index: 5;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 2px solid var(--select);
+  border-radius: 8px;
+  padding: 5px 9px;
+  resize: none;
+  overflow: hidden;
+  min-width: 220px;
+}
+
+#panel {
+  width: min(360px, 42vw);
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+}
+#panel h2 { font-family: var(--font-display); font-size: 15px; margin: 0; overflow-wrap: anywhere; }
+#panel .hint { color: var(--muted); font-size: 13px; margin: 0; }
+#noteText {
+  flex: 1;
+  min-height: 120px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  resize: none;
+}
+.panelHead { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }
+
+#actions {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  overflow-x: auto;
+}
+#actions .sep { flex: 0 0 1px; background: var(--line); margin: 4px 4px; }
+
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 76px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  display: flex; align-items: center; gap: 12px;
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: 10px;
+  padding: 8px 12px 8px 16px;
+  z-index: 20;
+}
+#toast button { min-height: 32px; padding: 4px 10px; }
+
+#dialog {
+  position: fixed; inset: 0; z-index: 30;
+  background: rgba(0,0,0,.45);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+}
+#dialog .box {
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 16px;
+  width: min(640px, 100%);
+  max-height: 100%;
+  display: flex; flex-direction: column; gap: 10px;
+}
+#dialog h2 { margin: 0; font-size: 16px; }
+#dialogText { font: inherit; font-size: 13px; height: 50vh; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+
+#emptyState { padding: 32px 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+
+@media (max-width: 760px) {
+  .work { flex-direction: column; }
+  #panel { width: auto; border-left: 0; border-top: 1px solid var(--line); height: 38%; }
+  .bar { padding: 6px 12px; gap: 4px 8px; }
+  .bar h1 { font-size: 16px; }
+  .tools { gap: 4px; }
+  .tools button { padding: 4px 9px; min-height: 34px; font-size: 13px; }
+  #zoomLabel { min-width: 2.8em; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .node { transition: box-shadow .12s; }
+}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <h1>呼吸循環 構成マップ</h1>
+  <span id="saveLabel" aria-live="polite"></span>
+  <div class="tools">
+    <button id="btnUndo" type="button" disabled>元に戻す</button>
+    <button id="btnOverview" type="button">概要だけ表示</button>
+    <button id="btnExpand" type="button">全部開く</button>
+    <button id="btnZoomOut" type="button" aria-label="縮小">−</button>
+    <span id="zoomLabel">100%</span>
+    <button id="btnZoomIn" type="button" aria-label="拡大">＋</button>
+    <button id="btnCopy" type="button">文字でコピー</button>
+  </div>
+</header>
+
+<div id="status" role="status">読み込み中…</div>
+<div id="moveBanner" hidden>
+  <span id="moveText"></span>
+  <button id="btnMoveCancel" type="button">やめる</button>
+</div>
+
+<div class="work">
+  <main id="stage" aria-label="構成の地図">
+    <div id="emptyState" hidden>
+      <p>まだ項目がありません。</p>
+      <button id="btnFirst" type="button" class="primary">最初の項目を作る</button>
+    </div>
+    <div id="sizer">
+      <div id="canvas">
+        <svg id="links" aria-hidden="true"></svg>
+        <textarea id="editor" hidden rows="1" aria-label="項目の名前"></textarea>
+      </div>
+    </div>
+  </main>
+  <aside id="panel" hidden aria-label="メモ">
+    <div class="panelHead">
+      <h2 id="panelTitle"></h2>
+      <button id="btnPanelClose" type="button">閉じる</button>
+    </div>
+    <p class="hint">この項目の詳しい中身（主張・式・数値・出典など）を書く欄です。入力は自動で保存されます。</p>
+    <textarea id="noteText" aria-label="メモの本文"></textarea>
+  </aside>
+</div>
+
+<nav id="actions" hidden aria-label="選んだ項目の操作">
+  <button id="actEdit" type="button">名前を編集</button>
+  <button id="actChild" type="button" class="primary">＋ 下に追加</button>
+  <button id="actSibling" type="button">＋ 横並びに追加</button>
+  <span class="sep"></span>
+  <button id="actUp" type="button">↑ 上へ</button>
+  <button id="actDown" type="button">↓ 下へ</button>
+  <button id="actOut" type="button">◀ 浅く</button>
+  <button id="actIn" type="button">深く ▶</button>
+  <button id="actMove" type="button">別の場所へ移す</button>
+  <span class="sep"></span>
+  <button id="actNote" type="button">メモ</button>
+  <button id="actDelete" type="button" class="danger">削除</button>
+</nav>
+
+<div id="toast" hidden role="status">
+  <span id="toastText"></span>
+  <button id="toastAction" type="button" hidden></button>
+</div>
+
+<div id="dialog" hidden>
+  <div class="box" role="dialog" aria-labelledby="dialogTitle">
+    <h2 id="dialogTitle">全体を文字で書き出したもの</h2>
+    <textarea id="dialogText" readonly aria-label="書き出した文字"></textarea>
+    <button id="btnDialogClose" type="button">閉じる</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var PALETTE = ['#0072B2', '#D55E00', '#009E73', '#CC79A7', '#E69F00', '#56B4E9'];
+  var HGAP = 62, VGAP = 10, PAD = 28;
+  var ROOT = 'root';
+  var LS_COLLAPSED = 'outline-map-collapsed-v1';
+  var LS_ZOOM = 'outline-map-zoom-v1';
+
+  var col = null;
+  var loaded = false;
+  var base = new Map();      // 保存先から届いた状態
+  var desired = new Map();   // まだ保存が済んでいない変更（id → 状態、null は削除）
+  var drafts = new Map();    // 名前を入力中の新しい項目（まだ保存しない）
+  var inflight = new Set();
+  var retried = new Set();
+  var nodes = new Map();     // 画面に出す状態
+  var kids = new Map();
+  var depthOf = new Map();
+  var branchOf = new Map();
+  var pos = new Map();
+  var els = new Map();
+  var foldEls = new Map();
+  var collapsed = new Set();
+  var hasStoredCollapsed = false;
+  var zoom = 1;
+  var selected = null;
+  var editing = null;        // {id, isNew}
+  var moving = null;
+  var dragId = null;
+  var panelOpen = false;
+  var noteFor = null;
+  var noteTimer = null;
+  var undoStack = [];
+  var toastTimer = null;
+
+  var stage = $('stage'), sizer = $('sizer'), canvas = $('canvas'), links = $('links');
+  var editor = $('editor'), noteText = $('noteText');
+
+  /* ---------- 画面ごとの小さな記憶（開閉と拡大率） ---------- */
+  try {
+    var c = localStorage.getItem(LS_COLLAPSED);
+    if (c) { collapsed = new Set(JSON.parse(c)); hasStoredCollapsed = true; }
+    var z = parseFloat(localStorage.getItem(LS_ZOOM));
+    if (z >= 0.4 && z <= 1.6) zoom = z;
+    else if (window.innerWidth < 760) zoom = 0.7;   // 狭い画面では全体が見えるよう小さめから始める
+  } catch (e) { /* 記憶できなくても動く */ }
+  function saveView() {
+    try {
+      localStorage.setItem(LS_COLLAPSED, JSON.stringify(Array.from(collapsed)));
+      localStorage.setItem(LS_ZOOM, String(zoom));
+    } catch (e) { /* 無視 */ }
+  }
+
+  /* ---------- 状態の組み立て ---------- */
+  function clean(d) {
+    d = d || {};
+    return {
+      text: d.text == null ? '' : String(d.text),
+      note: d.note == null ? '' : String(d.note),
+      parent: d.parent == null ? '' : String(d.parent),
+      order: typeof d.order === 'number' && isFinite(d.order) ? d.order : 0
+    };
+  }
+  function rebuild() {
+    nodes = new Map(base);
+    desired.forEach(function (v, id) { if (v === null) nodes.delete(id); else nodes.set(id, v); });
+    drafts.forEach(function (v, id) { nodes.set(id, v); });
+    if (nodes.size && !nodes.has(ROOT)) nodes.set(ROOT, { text: '（中心の項目）', note: '', parent: '', order: 0 });
+    kids = new Map();
+    nodes.forEach(function (n, id) {
+      if (id === ROOT) return;
+      var p = nodes.has(n.parent) && n.parent !== id ? n.parent : ROOT;
+      if (!kids.has(p)) kids.set(p, []);
+      kids.get(p).push(id);
+    });
+    kids.forEach(function (arr) {
+      arr.sort(function (a, b) {
+        var d = nodes.get(a).order - nodes.get(b).order;
+        return d !== 0 ? d : (a < b ? -1 : 1);
+      });
+    });
+    depthOf = new Map(); branchOf = new Map();
+    var seen = new Set();
+    (function walk(id, depth, branch) {
+      if (seen.has(id)) return;
+      seen.add(id);
+      depthOf.set(id, depth); branchOf.set(id, branch);
+      (kids.get(id) || []).forEach(function (c, i) { walk(c, depth + 1, depth === 0 ? i : branch); });
+    })(ROOT, 0, -1);
+    // 親をたどっても中心に着かない項目（輪になったもの）は、失わないよう中心の直下に出す
+    nodes.forEach(function (n, id) {
+      if (seen.has(id)) return;
+      var arr = kids.get(n.parent);
+      if (arr) kids.set(n.parent, arr.filter(function (x) { return x !== id; }));
+      if (!kids.has(ROOT)) kids.set(ROOT, []);
+      kids.get(ROOT).push(id);
+      depthOf.set(id, 1); branchOf.set(id, kids.get(ROOT).length - 1);
+      seen.add(id);
+    });
+    if (selected && !nodes.has(selected)) selected = null;
+    if (moving && !nodes.has(moving)) moving = null;
+  }
+  function childrenOf(id) { return kids.get(id) || []; }
+  function visibleKids(id) { return collapsed.has(id) ? [] : childrenOf(id); }
+  function subtreeIds(id) {
+    var out = [];
+    (function walk(x) { out.push(x); childrenOf(x).forEach(walk); })(id);
+    return out;
+  }
+  function isInside(id, ancestor) {
+    var x = id, guard = 0;
+    while (x && guard++ < 1000) {
+      if (x === ancestor) return true;
+      if (x === ROOT) return false;
+      var n = nodes.get(x);
+      x = n ? (nodes.has(n.parent) ? n.parent : ROOT) : null;
+    }
+    return false;
+  }
+  function parentOf(id) {
+    if (id === ROOT) return null;
+    var n = nodes.get(id);
+    return n && nodes.has(n.parent) ? n.parent : ROOT;
+  }
+  function newId() { return 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  /* ---------- 保存 ---------- */
+  function commit(changes, record) {
+    var inverse = [];
+    changes.forEach(function (ch) {
+      var before = nodes.has(ch.id) && !drafts.has(ch.id) ? nodes.get(ch.id) : null;
+      inverse.push({ id: ch.id, after: before });
+      desired.set(ch.id, ch.after);
+    });
+    if (record !== false) {
+      undoStack.push(inverse);
+      if (undoStack.length > 100) undoStack.shift();
+    }
+    rebuild(); render(); pump();
+  }
+  function pump() {
+    if (col) {
+      desired.forEach(function (v, id) {
+        if (inflight.size >= 4 || inflight.has(id)) return;
+        inflight.add(id);
+        var ref = col.doc(id);
+        var p;
+        try { p = v === null ? ref.delete() : ref.set({ text: v.text, note: v.note, parent: v.parent, order: v.order }); }
+        catch (e) { p = Promise.reject(e); }
+        p.then(function () { settled(id, v, null); }, function (e) { settled(id, v, e || {}); });
+      });
+    }
+    updateChrome();
+  }
+  function settled(id, v, err) {
+    inflight.delete(id);
+    if (err) {
+      if (err.code === 'unavailable' && !retried.has(id)) {
+        retried.add(id);
+        setTimeout(pump, 600 + Math.random() * 600);
+        return;
+      }
+      retried.delete(id);
+      if (desired.get(id) === v) desired.delete(id);
+      showToast('保存できませんでした。変更は元に戻しました（' + (err.code || '原因不明') + '）。');
+      rebuild(); render();
+    } else {
+      retried.delete(id);
+      if (v === null) base.delete(id); else base.set(id, v);
+      if (desired.get(id) === v) desired.delete(id);
+    }
+    pump();
+  }
+
+  /* ---------- 描画 ---------- */
+  function setLabel(el, n) {
+    var label = el.firstChild;
+    label.textContent = '';
+    n.text.split(/(【[^】]*】)/).forEach(function (part) {
+      if (!part) return;
+      if (/^【[^】]*】$/.test(part)) {
+        var s = document.createElement('span');
+        s.className = 'tag';
+        s.textContent = part.slice(1, -1);
+        label.appendChild(s);
+      } else {
+        label.appendChild(document.createTextNode(part));
+      }
+    });
+    el.lastChild.textContent = n.note ? '≡' : '';
+    el.lastChild.title = n.note ? 'メモあり' : '';
+  }
+  function render() {
+    var has = nodes.size > 0;
+    $('emptyState').hidden = has || !loaded;
+    sizer.hidden = !has;
+    if (!has) { updateChrome(); return; }
+
+    var order = [];
+    (function walk(id) { order.push(id); visibleKids(id).forEach(walk); })(ROOT);
+    var visible = new Set(order);
+
+    els.forEach(function (el, id) { if (!visible.has(id)) { el.remove(); els.delete(id); } });
+    foldEls.forEach(function (el, id) {
+      if (!visible.has(id) || !childrenOf(id).length) { el.remove(); foldEls.delete(id); }
+    });
+
+    order.forEach(function (id) {
+      var n = nodes.get(id), el = els.get(id);
+      if (!el) {
+        el = document.createElement('div');
+        el.dataset.id = id;
+        el.setAttribute('role', 'treeitem');
+        el.tabIndex = -1;
+        el.draggable = true;
+        var label = document.createElement('span'); label.className = 'label';
+        var mark = document.createElement('span'); mark.className = 'noteMark';
+        el.appendChild(label); el.appendChild(mark);
+        canvas.appendChild(el);
+        els.set(id, el);
+      }
+      var d = depthOf.get(id) || 0;
+      el.className = 'node d' + Math.min(d, 3) + (id === selected ? ' sel' : '') +
+        (id === moving ? ' moving' : '') + (n.text ? '' : ' empty');
+      var b = branchOf.get(id);
+      el.style.setProperty('--branch', b >= 0 ? PALETTE[b % PALETTE.length] : 'transparent');
+      setLabel(el, n);
+      var nk = childrenOf(id).length;
+      if (nk) {
+        var f = foldEls.get(id);
+        if (!f) {
+          f = document.createElement('button');
+          f.type = 'button'; f.className = 'fold'; f.dataset.fold = id;
+          canvas.appendChild(f);
+          foldEls.set(id, f);
+        }
+        var isClosed = collapsed.has(id);
+        f.textContent = isClosed ? '＋' + (subtreeIds(id).length - 1) : '−';
+        f.setAttribute('aria-label', isClosed ? '下の項目を開く' : '下の項目をたたむ');
+      }
+    });
+
+    var size = new Map();
+    order.forEach(function (id) { var el = els.get(id); size.set(id, { w: el.offsetWidth, h: el.offsetHeight }); });
+
+    var H = new Map(), CH = new Map();
+    (function measure(id) {
+      var m = size.get(id), ch = visibleKids(id), s = 0;
+      ch.forEach(function (c, i) { s += measure(c) + (i ? VGAP : 0); });
+      var h = Math.max(m.h, s);
+      H.set(id, h); CH.set(id, s);
+      return h;
+    })(ROOT);
+
+    pos = new Map();
+    var maxX = 0, maxY = 0;
+    (function place(id, x, top) {
+      var m = size.get(id), h = H.get(id);
+      var y = top + (h - m.h) / 2;
+      pos.set(id, { x: x, y: y, w: m.w, h: m.h });
+      maxX = Math.max(maxX, x + m.w + 40); maxY = Math.max(maxY, y + m.h);
+      var ch = visibleKids(id);
+      if (ch.length) {
+        var cy = top + (h - CH.get(id)) / 2, cx = x + m.w + HGAP;
+        ch.forEach(function (c) { place(c, cx, cy); cy += H.get(c) + VGAP; });
+      }
+    })(ROOT, PAD, PAD);
+
+    var paths = '';
+    order.forEach(function (id) {
+      var p = pos.get(id), el = els.get(id);
+      el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
+      var f = foldEls.get(id);
+      if (f) { f.style.left = (p.x + p.w + 3) + 'px'; f.style.top = (p.y + p.h / 2 - 11) + 'px'; }
+      visibleKids(id).forEach(function (c) {
+        var q = pos.get(c), b = branchOf.get(c);
+        var x1 = p.x + p.w + 26, y1 = p.y + p.h / 2, x2 = q.x, y2 = q.y + q.h / 2, dx = (x2 - x1) / 2;
+        paths += '<path d="M' + x1 + ' ' + y1 + ' C' + (x1 + dx) + ' ' + y1 + ' ' + (x2 - dx) + ' ' + y2 + ' ' + x2 + ' ' + y2 +
+          '" fill="none" stroke="' + PALETTE[(b >= 0 ? b : 0) % PALETTE.length] + '" stroke-width="' + (depthOf.get(id) === 0 ? 3 : 2) + '"/>';
+      });
+    });
+    var W = maxX + PAD, Ht = maxY + PAD;
+    links.setAttribute('width', W); links.setAttribute('height', Ht);
+    links.innerHTML = paths;
+    canvas.style.width = W + 'px'; canvas.style.height = Ht + 'px';
+    canvas.style.transform = 'scale(' + zoom + ')';
+    sizer.style.width = (W * zoom) + 'px'; sizer.style.height = (Ht * zoom) + 'px';
+
+    placeEditor();
+    updateChrome();
+  }
+
+  function updateChrome() {
+    $('saveLabel').textContent = !loaded ? '' : (desired.size ? '保存中…' : '保存済み');
+    $('btnUndo').disabled = !undoStack.length;
+    $('zoomLabel').textContent = Math.round(zoom * 100) + '%';
+    var sel = selected && nodes.has(selected);
+    $('actions').hidden = !sel || !!moving;
+    $('moveBanner').hidden = !moving;
+    if (moving) $('moveText').textContent = '「' + shortName(moving) + '」の移動先にする項目をタップしてください。その下に入ります。';
+    if (sel) {
+      var isRoot = selected === ROOT;
+      var sib = isRoot ? [] : childrenOf(parentOf(selected)), i = sib.indexOf(selected);
+      $('actSibling').disabled = isRoot;
+      $('actUp').disabled = isRoot || i <= 0;
+      $('actDown').disabled = isRoot || i < 0 || i >= sib.length - 1;
+      $('actOut').disabled = isRoot || parentOf(selected) === ROOT;
+      $('actIn').disabled = isRoot || i <= 0;
+      $('actMove').disabled = isRoot;
+      $('actDelete').disabled = isRoot;
+    }
+    var showPanel = panelOpen && sel;
+    $('panel').hidden = !showPanel;
+    if (showPanel) {
+      $('panelTitle').textContent = nodes.get(selected).text || '（名前なし）';
+      if (noteFor !== selected) {
+        noteFor = selected;
+        noteText.value = nodes.get(selected).note;
+      } else if (document.activeElement !== noteText && noteTimer === null) {
+        noteText.value = nodes.get(selected).note;
+      }
+    } else {
+      noteFor = null;
+    }
+  }
+  function shortName(id) {
+    var t = (nodes.get(id) || {}).text || '（名前なし）';
+    return t.length > 18 ? t.slice(0, 18) + '…' : t;
+  }
+
+  /* ---------- 選択・編集 ---------- */
+  function select(id, scroll) {
+    flushNote();
+    selected = id;
+    render();
+    if (id && scroll !== false) {
+      var el = els.get(id);
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+  function placeEditor() {
+    if (!editing) { editor.hidden = true; return; }
+    var p = pos.get(editing.id);
+    if (!p) { editing = null; editor.hidden = true; return; }
+    editor.hidden = false;
+    editor.style.left = p.x + 'px'; editor.style.top = p.y + 'px';
+    editor.style.width = Math.max(p.w, 220) + 'px';
+    editor.style.height = 'auto';
+    editor.style.height = Math.max(editor.scrollHeight + 4, p.h) + 'px';
+  }
+  function startEdit(id, isNew) {
+    if (editing) finishEdit(true);
+    if (!nodes.has(id)) return;
+    editing = { id: id, isNew: !!isNew };
+    editor.value = nodes.get(id).text;
+    render();
+    editor.focus();
+    if (isNew) editor.select(); else editor.setSelectionRange(editor.value.length, editor.value.length);
+  }
+  function finishEdit(save) {
+    if (!editing) return;
+    var e = editing; editing = null;
+    editor.hidden = true;
+    var text = editor.value.replace(/\s+$/, '');
+    if (e.isNew) {
+      var draft = drafts.get(e.id);
+      var wasSelected = selected === e.id;
+      drafts.delete(e.id);
+      rebuild();
+      if (save && text && draft) {
+        if (wasSelected) selected = e.id;
+        commit([{ id: e.id, after: { text: text, note: '', parent: draft.parent, order: draft.order } }]);
+      } else {
+        if (wasSelected && draft && nodes.has(draft.parent)) selected = draft.parent;
+        render();
+      }
+      return;
+    }
+    var n = nodes.get(e.id);
+    if (save && n && text !== n.text) {
+      commit([{ id: e.id, after: { text: text, note: n.note, parent: n.parent, order: n.order } }]);
+    } else {
+      render();
+    }
+  }
+
+  /* ---------- 操作 ---------- */
+  function addChild(pid) {
+    finishEdit(true);
+    if (!nodes.has(pid)) return;
+    collapsed.delete(pid); saveView();
+    var ch = childrenOf(pid);
+    var order = ch.length ? nodes.get(ch[ch.length - 1]).order + 1 : 1;
+    var id = newId();
+    drafts.set(id, { text: '', note: '', parent: pid, order: order });
+    selected = id;
+    rebuild(); render();
+    startEdit(id, true);
+    var el = els.get(id);
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function addSibling(id) {
+    finishEdit(true);
+    if (!nodes.has(id)) return;
+    if (id === ROOT) { addChild(ROOT); return; }
+    var pid = parentOf(id), sib = childrenOf(pid), i = sib.indexOf(id);
+    var cur = nodes.get(id).order;
+    var order = i < sib.length - 1 ? (cur + nodes.get(sib[i + 1]).order) / 2 : cur + 1;
+    if (!(order > cur)) { renumber(pid); addSibling(id); return; }
+    var nid = newId();
+    drafts.set(nid, { text: '', note: '', parent: pid, order: order });
+    selected = nid;
+    rebuild(); render();
+    startEdit(nid, true);
+  }
+  function renumber(pid) {
+    var changes = [];
+    childrenOf(pid).forEach(function (c, i) {
+      var n = nodes.get(c);
+      if (n.order !== i + 1 && !drafts.has(c)) changes.push({ id: c, after: { text: n.text, note: n.note, parent: n.parent, order: i + 1 } });
+    });
+    if (changes.length) commit(changes, false);
+  }
+  function withOrder(id, parent, order) {
+    var n = nodes.get(id);
+    return { id: id, after: { text: n.text, note: n.note, parent: parent, order: order } };
+  }
+  function moveStep(id, dir) {
+    finishEdit(true);
+    if (id === ROOT || !nodes.has(id)) return;
+    var pid = parentOf(id), sib = childrenOf(pid), i = sib.indexOf(id), j = i + dir;
+    if (j < 0 || j >= sib.length) return;
+    var a = nodes.get(sib[j]).order, k = j + dir;
+    var b = k >= 0 && k < sib.length ? nodes.get(sib[k]).order : a + dir;
+    var order = (a + b) / 2;
+    if (!(order !== a && order !== b && (order - a) * dir > 0)) { renumber(pid); moveStep(id, dir); return; }
+    commit([withOrder(id, pid, order)]);
+  }
+  function outdent(id) {
+    finishEdit(true);
+    var pid = parentOf(id);
+    if (id === ROOT || pid === ROOT) return;
+    var gp = parentOf(pid), sib = childrenOf(gp), i = sib.indexOf(pid);
+    var cur = nodes.get(pid).order;
+    var order = i < sib.length - 1 ? (cur + nodes.get(sib[i + 1]).order) / 2 : cur + 1;
+    if (!(order > cur)) { renumber(gp); outdent(id); return; }
+    commit([withOrder(id, gp, order)]);
+  }
+  function indent(id) {
+    finishEdit(true);
+    if (id === ROOT) return;
+    var sib = childrenOf(parentOf(id)), i = sib.indexOf(id);
+    if (i <= 0) return;
+    reparent(id, sib[i - 1]);
+  }
+  function reparent(id, target) {
+    if (id === ROOT || !nodes.has(id) || !nodes.has(target) || isInside(target, id)) {
+      showToast('その場所には移せません（自分自身や、自分の下にある項目は選べません）。');
+      return;
+    }
+    if (parentOf(id) === target) { showToast('すでにその項目の下にあります。'); return; }
+    var ch = childrenOf(target);
+    var order = ch.length ? nodes.get(ch[ch.length - 1]).order + 1 : 1;
+    collapsed.delete(target); saveView();
+    commit([withOrder(id, target, order)]);
+    showToast('「' + shortName(id) + '」を「' + shortName(target) + '」の下へ移しました。', '元に戻す', undo);
+  }
+  function removeNode(id) {
+    finishEdit(false);
+    if (id === ROOT || !nodes.has(id)) return;
+    var ids = subtreeIds(id), name = shortName(id), pid = parentOf(id);
+    selected = pid;
+    commit(ids.map(function (x) { return { id: x, after: null }; }));
+    showToast('「' + name + '」' + (ids.length > 1 ? 'と、その下の ' + (ids.length - 1) + ' 項目' : '') + 'を削除しました。', '元に戻す', undo);
+  }
+  function undo() {
+    finishEdit(true);
+    var inv = undoStack.pop();
+    if (!inv) return;
+    commit(inv, false);
+    hideToast();
+  }
+  function toggleFold(id) {
+    finishEdit(true);
+    if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
+    if (selected && selected !== id && isInside(selected, id) && collapsed.has(id)) selected = id;
+    saveView(); render();
+  }
+  function overview() {
+    finishEdit(true);
+    collapsed = new Set();
+    nodes.forEach(function (n, id) { if ((depthOf.get(id) || 0) >= 2 && childrenOf(id).length) collapsed.add(id); });
+    if (selected && (depthOf.get(selected) || 0) > 2) selected = null;
+    saveView(); render();
+    stage.scrollTo(0, 0);
+  }
+  function setZoom(z) {
+    zoom = Math.min(1.6, Math.max(0.4, Math.round(z * 10) / 10));
+    saveView(); render();
+  }
+
+  /* ---------- メモ ---------- */
+  function flushNote() {
+    if (noteTimer !== null) { clearTimeout(noteTimer); noteTimer = null; }
+    if (!noteFor || !nodes.has(noteFor)) return;
+    var n = nodes.get(noteFor), v = noteText.value;
+    if (v !== n.note) {
+      var id = noteFor;
+      desired.set(id, { text: n.text, note: v, parent: n.parent, order: n.order });
+      undoStack.push([{ id: id, after: n }]);
+      rebuild(); pump();
+    }
+  }
+  noteText.addEventListener('input', function () {
+    if (noteTimer !== null) clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () { noteTimer = null; flushNote(); render(); }, 800);
+  });
+  noteText.addEventListener('blur', function () { flushNote(); render(); });
+
+  /* ---------- 書き出し ---------- */
+  function exportText() {
+    var out = [];
+    (function walk(id, depth) {
+      var n = nodes.get(id), pad = new Array(depth + 1).join('  ');
+      out.push(pad + '- ' + n.text.replace(/\n/g, ' '));
+      if (n.note) n.note.split('\n').forEach(function (l) { out.push(pad + '    ' + l); });
+      childrenOf(id).forEach(function (c) { walk(c, depth + 1); });
+    })(ROOT, 0);
+    return out.join('\n');
+  }
+
+  /* ---------- お知らせ ---------- */
+  function showToast(text, actionLabel, action) {
+    $('toastText').textContent = text;
+    var b = $('toastAction');
+    b.hidden = !actionLabel;
+    b.textContent = actionLabel || '';
+    b.onclick = action || null;
+    $('toast').hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, 7000);
+  }
+  function hideToast() { $('toast').hidden = true; }
+  function setStatus(text, isError) {
+    var s = $('status');
+    s.hidden = !text;
+    s.textContent = text || '';
+    s.className = isError ? 'error' : '';
+  }
+
+  /* ---------- 画面の出来事 ---------- */
+  canvas.addEventListener('click', function (e) {
+    var f = e.target.closest('[data-fold]');
+    if (f) { toggleFold(f.dataset.fold); return; }
+    var el = e.target.closest('.node');
+    if (!el) return;
+    var id = el.dataset.id;
+    if (moving) {
+      var m = moving; moving = null;
+      if (id !== m) reparent(m, id);
+      render();
+      return;
+    }
+    if (editing && editing.id === id) return;
+    if (selected === id && !editing) { startEdit(id, false); return; }
+    finishEdit(true);
+    select(id, false);
+  });
+  canvas.addEventListener('dblclick', function (e) {
+    var el = e.target.closest('.node');
+    if (el && !moving) startEdit(el.dataset.id, false);
+  });
+  stage.addEventListener('click', function (e) {
+    if (e.target === stage || e.target === sizer || e.target === canvas || e.target === links) {
+      finishEdit(true);
+      if (!moving) select(null, false);
+    }
+  });
+
+  canvas.addEventListener('dragstart', function (e) {
+    var el = e.target.closest && e.target.closest('.node');
+    if (!el || el.dataset.id === ROOT || editing) { e.preventDefault(); return; }
+    dragId = el.dataset.id;
+    try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; } catch (err) { /* 無視 */ }
+  });
+  canvas.addEventListener('dragover', function (e) {
+    var el = e.target.closest && e.target.closest('.node');
+    if (!dragId || !el || isInside(el.dataset.id, dragId)) return;
+    e.preventDefault();
+    els.forEach(function (x) { x.classList.remove('drop'); });
+    el.classList.add('drop');
+  });
+  canvas.addEventListener('drop', function (e) {
+    var el = e.target.closest && e.target.closest('.node');
+    els.forEach(function (x) { x.classList.remove('drop'); });
+    if (!dragId || !el) return;
+    e.preventDefault();
+    var id = dragId; dragId = null;
+    reparent(id, el.dataset.id);
+  });
+  canvas.addEventListener('dragend', function () {
+    dragId = null;
+    els.forEach(function (x) { x.classList.remove('drop'); });
+  });
+
+  editor.addEventListener('keydown', function (e) {
+    if (e.isComposing || e.keyCode === 229) return;   // かな漢字変換の確定では閉じない
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finishEdit(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finishEdit(false); }
+    else if (e.key === 'Tab') { e.preventDefault(); var id = editing.id; finishEdit(true); if (nodes.has(id)) addChild(id); }
+  });
+  editor.addEventListener('input', placeEditor);
+  editor.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== editor) finishEdit(true); }, 0); });
+
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (t === editor || t === noteText || t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') return;
+    if (t.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;   // ボタン自身の操作に任せる
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+    if (e.key === 'Escape' && moving) { moving = null; render(); return; }
+    if (!selected || !nodes.has(selected) || e.ctrlKey || e.metaKey) return;
+    var id = selected;
+    if (e.key === 'Tab') { e.preventDefault(); addChild(id); }
+    else if (e.key === 'Enter') { e.preventDefault(); addSibling(id); }
+    else if (e.key === 'F2' || e.key === ' ') { e.preventDefault(); startEdit(id, false); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeNode(id); }
+    else if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); moveStep(id, -1); }
+    else if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); moveStep(id, 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); var p = parentOf(id); if (p) select(p); }
+    else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (childrenOf(id).length) { collapsed.delete(id); saveView(); select(childrenOf(id)[0]); }
+    }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      var d = depthOf.get(id), list = [];
+      (function walk(x) { if (depthOf.get(x) === d) list.push(x); visibleKids(x).forEach(walk); })(ROOT);
+      var k = list.indexOf(id) + (e.key === 'ArrowUp' ? -1 : 1);
+      if (k >= 0 && k < list.length) select(list[k]);
+    }
+  });
+
+  stage.addEventListener('wheel', function (e) {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    setZoom(zoom + (e.deltaY < 0 ? 0.1 : -0.1));
+  }, { passive: false });
+
+  $('actEdit').onclick = function () { if (selected) startEdit(selected, false); };
+  $('actChild').onclick = function () { if (selected) addChild(selected); };
+  $('actSibling').onclick = function () { if (selected) addSibling(selected); };
+  $('actUp').onclick = function () { if (selected) moveStep(selected, -1); };
+  $('actDown').onclick = function () { if (selected) moveStep(selected, 1); };
+  $('actOut').onclick = function () { if (selected) outdent(selected); };
+  $('actIn').onclick = function () { if (selected) indent(selected); };
+  $('actMove').onclick = function () { finishEdit(true); if (selected && selected !== ROOT) { moving = selected; render(); } };
+  $('actNote').onclick = function () { finishEdit(true); panelOpen = !panelOpen; render(); if (panelOpen) noteText.focus(); };
+  $('actDelete').onclick = function () { if (selected) removeNode(selected); };
+  $('btnMoveCancel').onclick = function () { moving = null; render(); };
+  $('btnPanelClose').onclick = function () { flushNote(); panelOpen = false; render(); };
+  $('btnUndo').onclick = undo;
+  $('btnOverview').onclick = overview;
+  $('btnExpand').onclick = function () { finishEdit(true); collapsed = new Set(); saveView(); render(); };
+  $('btnZoomOut').onclick = function () { setZoom(zoom - 0.1); };
+  $('btnZoomIn').onclick = function () { setZoom(zoom + 0.1); };
+  $('btnCopy').onclick = function () {
+    var text = exportText();
+    function fallback() { $('dialogText').value = text; $('dialog').hidden = false; $('dialogText').focus(); $('dialogText').select(); }
+    try {
+      navigator.clipboard.writeText(text).then(function () { showToast('全体を文字でコピーしました。メモ帳などに貼り付けられます。'); }, fallback);
+    } catch (e) { fallback(); }
+  };
+  $('btnDialogClose').onclick = function () { $('dialog').hidden = true; };
+  $('btnFirst').onclick = function () {
+    commit([{ id: ROOT, after: { text: '中心の項目', note: '', parent: '', order: 0 } }]);
+    select(ROOT); startEdit(ROOT, false);
+  };
+  window.addEventListener('resize', function () { if (nodes.size) render(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (nodes.size) render(); });
+
+  /* ---------- はじまり ---------- */
+  function start(db) {
+    if (!db) {
+      setStatus('保存先につながりません。Claude にサインインした状態で、このページを開き直してください。', true);
+      return;
+    }
+    col = db.collection('nodes');
+    var timer = setTimeout(function () {
+      timer = null;
+      setStatus(loaded ? '最新の内容をまだ確認できていません。表示は前回開いたときのものかもしれません。'
+                       : 'データにまだ届いていません。通信の状態を確認してください。');
+    }, 10000);
+    col.limit(1000).onSnapshot(function (snap) {
+      var next = new Map();
+      snap.docs.forEach(function (d) { if (d.exists) next.set(d.id, clean(d.data())); });
+      base = next;
+      var first = !loaded;
+      loaded = true;
+      if (!snap.metadata.fromCache) {
+        if (timer) { clearTimeout(timer); timer = null; }
+        setStatus(next.size >= 950 ? '項目が ' + next.size + ' 個あります。1000 個を超えると表示しきれないので、地図を分けることを検討してください。' : '');
+      } else if (first) {
+        setStatus('');
+      }
+      rebuild();
+      if (first && !hasStoredCollapsed) {
+        nodes.forEach(function (n, id) { if ((depthOf.get(id) || 0) >= 2 && childrenOf(id).length) collapsed.add(id); });
+      }
+      render();
+    }, function (err) {
+      if (timer) { clearTimeout(timer); timer = null; }
+      loaded = true;
+      setStatus('データを読めなくなりました（' + ((err && err.code) || '原因不明') + '）。ページを開き直してください。', true);
+      render();
+    });
+  }
+  var useDb = window.claude && typeof window.claude.use === 'function' ? window.claude.use('db') : Promise.resolve(null);
+  Promise.resolve(useDb).then(start, function () { start(null); });
+})();
+</script>
+</body>
+</html>
