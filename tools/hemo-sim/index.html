@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>循環シミュレーター</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* 配置: 上に操作の帯、左に 4 つの図と数値、右（狭い画面では下）につまみと病態ボタン。狭い画面では図を上に固定する */
+  --bg: #F3F5F8;
+  --surface: #FFFFFF;
+  --ink: #17202A;
+  --muted: #586574;
+  --line: #CDD5DE;
+  --accent: #0072B2;
+  --accent-ink: #FFFFFF;
+  --warn-bg: #FFF1D6;
+  --warn-ink: #6B4300;
+  --c-now: #0072B2;
+  --c-a: #D55E00;
+  --c-b: #009E73;
+  --c-c: #CC79A7;
+  --c-aux: #7A8794;
+  --font-display: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #11161C; --surface: #1B222B; --ink: #E7ECF2; --muted: #9BA8B6; --line: #313C49;
+    --accent: #56B4E9; --accent-ink: #0B1620; --warn-bg: #3A2E12; --warn-ink: #F5D38A;
+    --c-now: #56B4E9; --c-a: #F0894A; --c-b: #2FC79A; --c-c: #E39AC2; --c-aux: #8D9AA8;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #11161C; --surface: #1B222B; --ink: #E7ECF2; --muted: #9BA8B6; --line: #313C49;
+  --accent: #56B4E9; --accent-ink: #0B1620; --warn-bg: #3A2E12; --warn-ink: #F5D38A;
+  --c-now: #56B4E9; --c-a: #F0894A; --c-b: #2FC79A; --c-c: #E39AC2; --c-aux: #8D9AA8;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.45;
+}
+[hidden] { display: none !important; }
+button {
+  font: inherit; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px; min-height: 36px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid #E69F00; outline-offset: 2px; }
+button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+button.small { min-height: 28px; padding: 2px 8px; font-size: 13px; }
+
+.bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.bar h1 { font-family: var(--font-display); font-size: 18px; margin: 0 auto 0 0; }
+.tools { display: flex; flex-wrap: wrap; gap: 6px; }
+
+#snapBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 16px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 14px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; }
+.chip .dot { width: 12px; height: 12px; border-radius: 50%; }
+.chip button { min-height: 24px; padding: 0 7px; border-radius: 999px; font-size: 12px; }
+
+.work { display: flex; flex-direction: column; }
+main { min-width: 0; padding: 0 0 16px; }
+.plotTabs { display: flex; gap: 6px; padding: 8px 16px 0; overflow-x: auto; }
+.plotArea { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 8px 16px; }
+.plots { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.plot { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; display: none; flex-direction: column; min-width: 0; }
+.plot.active { display: flex; }
+.plot figcaption { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-family: var(--font-display); font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.plot figcaption .sp { margin-left: auto; display: flex; gap: 4px; }
+.plot canvas { width: 100%; height: 34vh; min-height: 210px; display: block; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; padding: 4px 16px 0; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; min-width: 0; }
+.tile .lab { color: var(--muted); font-size: 12px; }
+.tile .val { font-family: var(--font-display); font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; }
+.tile .val small { font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.tile .ref { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; min-height: 1.2em; }
+
+.block { margin: 12px 16px 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.block summary { cursor: pointer; font-weight: 700; }
+table.inner { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.inner td { padding: 2px 6px; border-top: 1px solid var(--line); }
+table.inner td:nth-child(n+2) { text-align: right; }
+.vbar { display: flex; height: 16px; border-radius: 4px; overflow: hidden; margin: 6px 0 4px; }
+.vbar span { display: block; height: 100%; }
+.note { margin: 12px 16px 0; color: var(--muted); font-size: 13px; max-width: 70ch; }
+.warn { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+
+aside { background: var(--surface); border-top: 1px solid var(--line); padding: 10px 16px 24px; min-width: 0; }
+.sideTabs { display: flex; gap: 6px; margin-bottom: 8px; }
+.group { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; padding: 0 10px; }
+.group > summary { cursor: pointer; font-family: var(--font-display); font-weight: 700; padding: 8px 0; }
+.group[open] { padding-bottom: 8px; }
+.ctl { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: baseline; margin-bottom: 6px; }
+.ctl label { font-size: 14px; }
+.ctl output { font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 700; }
+.ctl output small { font-weight: 400; color: var(--muted); }
+.ctl input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 2px 0 0; }
+.seg { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+.btnGrid { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+h2 { font-family: var(--font-display); font-size: 15px; margin: 12px 0 6px; }
+.hint { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100% - 32px); background: var(--ink); color: var(--bg); border-radius: 10px; padding: 8px 14px; z-index: 20; }
+#imgDialog { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+#imgDialog .box { background: var(--surface); border-radius: 12px; padding: 12px; max-width: 100%; max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+#imgDialog img { max-width: 100%; height: auto; border: 1px solid var(--line); }
+
+@media (max-width: 999px) {
+  .bar { padding: 6px 12px; }
+  .bar h1 { font-size: 16px; flex-basis: 100%; }
+  .tools { flex-wrap: nowrap; overflow-x: auto; }
+  .tools button, .plotTabs button { white-space: nowrap; font-size: 13px; min-height: 32px; padding: 4px 9px; }
+  .plotArea { padding: 6px 12px; }
+  .plot canvas { height: 36vh; }
+}
+@media (min-width: 1000px) {
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  .work { flex: 1; min-height: 0; flex-direction: row; }
+  main { flex: 1; overflow: auto; }
+  aside { width: 372px; overflow: auto; border-top: 0; border-left: 1px solid var(--line); }
+  .plotTabs { display: none; }
+  .plotArea { position: static; }
+  .plots { grid-template-columns: 1fr 1fr; }
+  .plot { display: flex; }
+  .plot canvas { height: 30vh; min-height: 220px; }
+}
+/* 図モード: 図 1 枚だけを大きく、白地で */
+body.fig aside, body.fig .tiles, body.fig .block, body.fig .note, body.fig #snapBar { display: none; }
+body.fig .plotTabs { display: flex; }
+body.fig .plots { grid-template-columns: 1fr; max-width: 1040px; margin: 0 auto; }
+body.fig .plot { display: none; }
+body.fig .plot.active { display: flex; }
+body.fig .plot canvas { height: min(70vh, 720px); }
+body.fig .plotArea { position: static; }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <h1>循環シミュレーター</h1>
+  <div class="tools">
+    <button id="btnRun" type="button">一時停止</button>
+    <button id="btnSettle" type="button">落ち着くまで進める</button>
+    <button id="btnSnap" type="button">いまの状態を記録</button>
+    <button id="btnFig" type="button">図モード</button>
+    <button id="btnReset" type="button">すべて基準に戻す</button>
+  </div>
+</header>
+<div id="snapBar" hidden></div>
+
+<div class="work">
+<main>
+  <nav class="plotTabs" aria-label="表示する図">
+    <button type="button" data-tab="lv" class="on">左室のループ</button>
+    <button type="button" data-tab="rv">右室のループ</button>
+    <button type="button" data-tab="guyton">静脈還流と心機能</button>
+    <button type="button" data-tab="wave">圧の波形</button>
+  </nav>
+  <div class="plotArea">
+    <div class="plots">
+      <figure class="plot active" data-plot="lv">
+        <figcaption>左室の圧容量ループ<span class="sp"><button type="button" class="small" data-save="lv">画像で保存</button></span></figcaption>
+        <canvas id="cvLv" role="img" aria-label="左室の圧容量ループ"></canvas>
+      </figure>
+      <figure class="plot" data-plot="rv">
+        <figcaption>右室の圧容量ループ<span class="sp"><button type="button" class="small" data-save="rv">画像で保存</button></span></figcaption>
+        <canvas id="cvRv" role="img" aria-label="右室の圧容量ループ"></canvas>
+      </figure>
+      <figure class="plot" data-plot="guyton">
+        <figcaption>静脈還流曲線と心機能曲線<span class="sp"><button type="button" class="small" data-save="guyton">画像で保存</button></span></figcaption>
+        <canvas id="cvGuyton" role="img" aria-label="静脈還流曲線と心機能曲線、その交点"></canvas>
+      </figure>
+      <figure class="plot" data-plot="wave">
+        <figcaption>圧の波形
+          <span class="sp">
+            <button type="button" class="small on" data-side="left">左心系</button>
+            <button type="button" class="small" data-side="right">右心系</button>
+            <button type="button" class="small" data-save="wave">画像で保存</button>
+          </span>
+        </figcaption>
+        <canvas id="cvWave" role="img" aria-label="圧の波形"></canvas>
+      </figure>
+    </div>
+  </div>
+
+  <section class="tiles" id="tiles" aria-label="数値"></section>
+
+  <details class="block" id="innerBox">
+    <summary>内部の値（血液量の分布、経壁圧、反射の出力）</summary>
+    <div id="inner"></div>
+  </details>
+
+  <p class="note">教育用のモデルです。体格は成人 70 kg を想定しています。患者の数値を入れて治療を決める道具ではありません。圧は大気圧を 0 とした値で、ループの圧には胸腔内圧と心膜の圧が含まれます。</p>
+</main>
+
+<aside aria-label="操作">
+  <div class="sideTabs">
+    <button type="button" id="tabKnobs" class="on">つまみ</button>
+    <button type="button" id="tabPresets">病態と介入</button>
+  </div>
+  <div id="knobs"></div>
+  <div id="presets" hidden>
+    <h2>病態（基準に戻してから、その病態にします）</h2>
+    <div class="btnGrid" id="patho"></div>
+    <h2>介入（いまの状態に重ねます。もう一度押すと外れます）</h2>
+    <div class="btnGrid" id="drugs"></div>
+    <h2>血液量</h2>
+    <div class="btnGrid">
+      <button type="button" data-vol="250">輸液 ＋250 mL</button>
+      <button type="button" data-vol="500">輸液 ＋500 mL</button>
+      <button type="button" data-vol="-250">出血 −250 mL</button>
+      <button type="button" data-vol="-500">出血 −500 mL</button>
+    </div>
+    <p class="warn">薬の効果は「どの要素をどちらへ動かすか」だけを表した目安です。用量との対応はありません。輸液は全量が血管内に残るものとして扱っています。</p>
+  </div>
+</aside>
+</div>
+
+<div id="toast" hidden role="status"></div>
+<div id="imgDialog" hidden>
+  <div class="box" role="dialog" aria-label="画像">
+    <p class="hint">この画面では直接保存できませんでした。画像を長押し（または右クリック）して保存してください。</p>
+    <img id="imgOut" alt="保存用の図">
+    <button type="button" id="btnImgClose">閉じる</button>
+  </div>
+</div>
+
+<script src="sim.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var Sim = window.HemoSim, D = Sim.DEFAULTS;
+  var LV = 0, LA = 1, RV = 2, RA = 3, AS = 4, VS = 5, AP = 6, VP = 7;
+
+  var sim = new Sim();
+  sim.settle(40);
+  var running = true, lastTs = 0, figMode = false, waveSide = 'left', activeTab = 'lv';
+  var snaps = [];                                  // 記録した状態（最大 3 つ）
+  var SNAP_VARS = ['--c-a', '--c-b', '--c-c'], SNAP_NAMES = ['A', 'B', 'C'];
+  var baseName = '正常', adjusted = false;
+  var curve = null, curveTimer = null;             // 心機能曲線
+  var scale = { lvV: 200, lvP: 150, rvV: 250, rvP: 50, flow: 10, wL: 150, wR: 40 };
+  var downloads = null;
+
+  /* ---------- 波形の記録（5 ミリ秒ごと、12 秒ぶん） ---------- */
+  var NB = 2400, bi = 0, bn = 0, acc = 0;
+  var buf = { t: new Float32Array(NB), pas: new Float32Array(NB), plv: new Float32Array(NB), pla: new Float32Array(NB),
+              pap: new Float32Array(NB), prv: new Float32Array(NB), pra: new Float32Array(NB), pit: new Float32Array(NB) };
+  function record() {
+    buf.t[bi] = sim.t; buf.pas[bi] = sim.P[AS]; buf.plv[bi] = sim.P[LV]; buf.pla[bi] = sim.P[LA];
+    buf.pap[bi] = sim.P[AP]; buf.prv[bi] = sim.P[RV]; buf.pra[bi] = sim.P[RA]; buf.pit[bi] = sim.pit;
+    bi = (bi + 1) % NB; if (bn < NB) bn++;
+  }
+
+  /* ---------- 色 ---------- */
+  var LIGHT = { bg: '#FFFFFF', ink: '#17202A', muted: '#586574', grid: '#DDE3EA', now: '#0072B2', a: '#D55E00', b: '#009E73', c: '#CC79A7', aux: '#7A8794' };
+  var col = LIGHT;
+  function readColors() {
+    var cs = getComputedStyle(document.documentElement);
+    function v(n) { return cs.getPropertyValue(n).trim(); }
+    col = { bg: v('--surface'), ink: v('--ink'), muted: v('--muted'), grid: v('--line'), now: v('--c-now'), a: v('--c-a'), b: v('--c-b'), c: v('--c-c'), aux: v('--c-aux') };
+  }
+  readColors();
+  if (window.matchMedia) {
+    var mq = window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq.addEventListener) mq.addEventListener('change', readColors);
+  }
+  new MutationObserver(readColors).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  function snapColor(c, i) { return [c.a, c.b, c.c][i % 3]; }
+
+  /* ---------- 図の土台 ---------- */
+  function niceStep(range, target) {
+    var raw = range / target, p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), n = raw / p;
+    return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * p;
+  }
+  var FONT = 'Zen Kaku Gothic New, Hiragino Sans, Yu Gothic UI, Meiryo, sans-serif';
+  function frame(ctx, W, H, o, st, items) {
+    var fs = st.fs, mL = fs * 3.6, mR = fs * 0.9, mB = fs * 2.9, i;
+    // 凡例は図の上の帯に、左から順に並べる（線と重ならないように）
+    var lf = fs * 0.92, rowH = fs * 1.45, rows = [[]], x = 0, maxW = W - mL - mR;
+    ctx.font = lf + 'px ' + FONT;
+    (items || []).forEach(function (it) {
+      it.w = ctx.measureText(it.text).width + fs * 3.6;
+      if (x + it.w > maxW && rows[rows.length - 1].length) { rows.push([]); x = 0; }
+      it.x = x; rows[rows.length - 1].push(it); x += it.w;
+    });
+    var mT = fs * 0.7 + (items && items.length ? rows.length * rowH + fs * 0.2 : 0);
+    var x0 = mL, x1 = W - mR, y0 = H - mB, y1 = mT;
+    var X = function (v) { return x0 + (v - o.xmin) / (o.xmax - o.xmin) * (x1 - x0); };
+    var Y = function (v) { return y0 - (v - o.ymin) / (o.ymax - o.ymin) * (y0 - y1); };
+    ctx.fillStyle = st.c.bg; ctx.fillRect(0, 0, W, H);
+    ctx.font = lf + 'px ' + FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    rows.forEach(function (row, r) {
+      row.forEach(function (it) {
+        var lx = x0 + it.x, ly = fs * 0.5 + (r + 0.5) * rowH;
+        ctx.strokeStyle = it.color; ctx.fillStyle = it.color; ctx.lineWidth = it.lw || st.lw; ctx.setLineDash(it.dash || []);
+        if (it.dot) { ctx.beginPath(); ctx.arc(lx + fs * 1.0, ly, fs * 0.38, 0, 6.3); ctx.fill(); }
+        else { ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + fs * 2.0, ly); ctx.stroke(); }
+        ctx.setLineDash([]); ctx.fillStyle = st.c.ink; ctx.fillText(it.text, lx + fs * 2.5, ly);
+      });
+    });
+    ctx.font = fs + 'px ' + FONT;
+    ctx.lineWidth = 1; ctx.strokeStyle = st.c.grid; ctx.fillStyle = st.c.muted;
+    var xs = niceStep(o.xmax - o.xmin, Math.max(3, Math.floor((x1 - x0) / (fs * 5)))), ys = niceStep(o.ymax - o.ymin, Math.max(3, Math.floor((y0 - y1) / (fs * 2.6))));
+    var v;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (v = Math.ceil(o.xmin / xs) * xs; v <= o.xmax + 1e-9; v += xs) {
+      ctx.beginPath(); ctx.moveTo(X(v), y0); ctx.lineTo(X(v), y1); ctx.stroke();
+      ctx.fillText(String(Math.round(v * 100) / 100), X(v), y0 + fs * 0.3);
+    }
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (v = Math.ceil(o.ymin / ys) * ys; v <= o.ymax + 1e-9; v += ys) {
+      ctx.beginPath(); ctx.moveTo(x0, Y(v)); ctx.lineTo(x1, Y(v)); ctx.stroke();
+      ctx.fillText(String(Math.round(v * 100) / 100), x0 - fs * 0.4, Y(v));
+    }
+    ctx.strokeStyle = st.c.muted; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x0, y0); ctx.lineTo(x1, y0); ctx.stroke();
+    ctx.fillStyle = st.c.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillText(o.xlabel, (x0 + x1) / 2, H - fs * 0.25);
+    ctx.save(); ctx.translate(fs * 0.95, (y0 + y1) / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = 'middle'; ctx.fillText(o.ylabel, 0, 0); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y1, x1 - x0, y0 - y1); ctx.clip();
+    return { X: X, Y: Y, x0: x0, x1: x1, y0: y0, y1: y1, end: function () { ctx.restore(); } };
+  }
+  function path(ctx, f, xs, ys, close) {
+    if (!xs || !xs.length) return;
+    ctx.beginPath(); ctx.moveTo(f.X(xs[0]), f.Y(ys[0]));
+    for (var i = 1; i < xs.length; i++) ctx.lineTo(f.X(xs[i]), f.Y(ys[i]));
+    if (close) ctx.closePath();
+    ctx.stroke();
+  }
+  function grow(key, need, step) { if (need > scale[key]) scale[key] = Math.ceil(need / step) * step; }
+
+  /* ---------- 心室の圧容量ループ ---------- */
+  function drawLoop(ctx, W, H, st, which) {
+    var m = sim.lastBeat, e = sim.e, left = which === 'lv';
+    if (!m) return;
+    var Vs = left ? m.lvV : m.rvV, Ps = left ? m.lvP : m.rvP;
+    var edv = left ? m.edv : m.rvEdv, esv = left ? m.esv : m.rvEsv, esp = left ? m.esp : m.rvEsp;
+    var ees = left ? e.eesLv : e.eesRv, v0 = left ? e.v0Lv : e.v0Rv, a = left ? e.aLv : e.aRv, b = left ? e.bLv * e.stiffLv : e.bRv * e.stiffRv;
+    var kV = left ? 'lvV' : 'rvV', kP = left ? 'lvP' : 'rvP';
+    var pk = 0, i; for (i = 0; i < Ps.length; i++) if (Ps[i] > pk) pk = Ps[i];
+    grow(kV, edv * 1.12, 50); grow(kP, pk * 1.12, left ? 50 : 20);
+    snaps.forEach(function (s) { grow(kV, (left ? s.m.edv : s.m.rvEdv) * 1.12, 50); });
+    var items = [{ color: st.c.now, text: '現在', lw: st.lw * 1.5 }];
+    snaps.forEach(function (s, k) { items.push({ color: snapColor(st.c, k), text: '記録 ' + s.name + '：' + s.label }); });
+    items.push({ color: st.c.aux, text: '収縮末期の圧容量関係', dash: [7, 5] });
+    items.push({ color: st.c.aux, text: '拡張期の圧容量関係', dash: [2, 4] });
+    items.push({ color: st.c.c, text: '実効動脈エラスタンス' });
+    var f = frame(ctx, W, H, { xmin: 0, xmax: scale[kV], ymin: 0, ymax: scale[kP], xlabel: (left ? '左室' : '右室') + 'の容量（mL）', ylabel: '圧（mmHg）' }, st, items);
+    var off = m.pit + m.pperi, vv, n = 60;
+    // 拡張期の圧容量関係
+    ctx.strokeStyle = st.c.aux; ctx.lineWidth = st.lw * 0.8; ctx.setLineDash([2, 4]);
+    ctx.beginPath();
+    for (i = 0; i <= n; i++) { vv = v0 + (scale[kV] - v0) * i / n; var pp = a * (Math.exp(b * (vv - v0)) - 1) + off; if (i) ctx.lineTo(f.X(vv), f.Y(pp)); else ctx.moveTo(f.X(vv), f.Y(pp)); }
+    ctx.stroke();
+    // 収縮末期の圧容量関係
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath(); ctx.moveTo(f.X(v0), f.Y(off)); ctx.lineTo(f.X(v0 + (scale[kP] - off) / ees), f.Y(scale[kP])); ctx.stroke();
+    // 実効動脈エラスタンスの線
+    ctx.strokeStyle = st.c.c; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(f.X(edv), f.Y(0)); ctx.lineTo(f.X(esv), f.Y(esp)); ctx.stroke();
+    // 記録したループ
+    snaps.forEach(function (s, k) {
+      ctx.strokeStyle = snapColor(st.c, k); ctx.lineWidth = st.lw * 0.9;
+      path(ctx, f, left ? s.m.lvV : s.m.rvV, left ? s.m.lvP : s.m.rvP, true);
+    });
+    // 現在のループ
+    ctx.strokeStyle = st.c.now; ctx.lineWidth = st.lw * 1.5;
+    path(ctx, f, Vs, Ps, true);
+    if (!st.still) { ctx.fillStyle = st.c.now; ctx.beginPath(); ctx.arc(f.X(sim.V[left ? LV : RV]), f.Y(sim.P[left ? LV : RV]), st.lw * 2.2, 0, 6.3); ctx.fill(); }
+    f.end();
+  }
+
+  /* ---------- 静脈還流曲線と心機能曲線 ---------- */
+  function vrLine(ctx, f, pmsf, rvr, xmin) {
+    var qmax = pmsf / rvr * 0.06;
+    ctx.beginPath(); ctx.moveTo(f.X(xmin), f.Y(qmax)); ctx.lineTo(f.X(0), f.Y(qmax)); ctx.lineTo(f.X(pmsf), f.Y(0)); ctx.stroke();
+  }
+  function fcLine(ctx, f, pts) {
+    if (!pts || pts.length < 2) return;
+    ctx.beginPath(); ctx.moveTo(f.X(pts[0].rap), f.Y(pts[0].flow));
+    for (var i = 1; i < pts.length; i++) ctx.lineTo(f.X(pts[i].rap), f.Y(pts[i].flow));
+    ctx.stroke();
+  }
+  function drawGuyton(ctx, W, H, st) {
+    var m = sim.lastBeat; if (!m) return;
+    grow('flow', m.pmsfSys / m.rvr * 0.06 * 1.08, 2);
+    var o = { xmin: -4, xmax: 22, ymin: 0, ymax: scale.flow, xlabel: '右房圧（mmHg）', ylabel: '流量（L/分）' };
+    var items = [{ color: st.c.now, text: '静脈還流曲線', lw: st.lw * 1.5 }, { color: st.c.a, text: '心機能曲線', lw: st.lw * 1.5 }, { color: st.c.ink, text: '現在の点', dot: true }];
+    snaps.forEach(function (s, k) { items.push({ color: snapColor(st.c, k), text: '記録 ' + s.name + '：' + s.label, dash: [5, 4] }); });
+    var f = frame(ctx, W, H, o, st, items);
+    snaps.forEach(function (s, k) {
+      ctx.strokeStyle = snapColor(st.c, k); ctx.lineWidth = st.lw * 0.8; ctx.setLineDash([5, 4]);
+      vrLine(ctx, f, s.m.pmsfSys, s.m.rvr, o.xmin); fcLine(ctx, f, s.fc);
+      ctx.setLineDash([]); ctx.fillStyle = snapColor(st.c, k); ctx.beginPath(); ctx.arc(f.X(s.m.cvp), f.Y(s.m.coNative), st.lw * 1.8, 0, 6.3); ctx.fill();
+    });
+    ctx.setLineDash([]);
+    ctx.strokeStyle = st.c.now; ctx.lineWidth = st.lw * 1.5; vrLine(ctx, f, m.pmsfSys, m.rvr, o.xmin);
+    ctx.strokeStyle = st.c.a; if (curve) fcLine(ctx, f, curve);
+    ctx.fillStyle = st.c.ink; ctx.beginPath(); ctx.arc(f.X(m.cvp), f.Y(m.coNative), st.lw * 2.4, 0, 6.3); ctx.fill();
+    ctx.fillStyle = st.c.now; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.fillText('平均充満圧 ' + m.pmsfSys.toFixed(1), f.X(m.pmsfSys) + st.fs * 0.5, f.y0 - st.fs * 0.3);
+    f.end();
+  }
+
+  /* ---------- 圧の波形 ---------- */
+  function drawWave(ctx, W, H, st) {
+    var left = waveSide === 'left', span = sim.e.vent === 'none' ? 6 : 12;
+    var keys = left ? ['pas', 'plv', 'pla'] : ['pap', 'prv', 'pra'];
+    var names = left ? ['大動脈圧', '左室圧', '左房圧'] : ['肺動脈圧', '右室圧', '右房圧'];
+    var cols = [st.c.a, st.c.now, st.c.b];
+    var tEnd = sim.t, tStart = tEnd - span, i, j, mx = 0, mn = 0;
+    var first = (bi - bn + NB) % NB;
+    for (j = 0; j < bn; j++) { i = (first + j) % NB; if (buf.t[i] < tStart) continue; for (var k = 0; k < 3; k++) { var v = buf[keys[k]][i]; if (v > mx) mx = v; if (v < mn) mn = v; } }
+    var sk = left ? 'wL' : 'wR'; grow(sk, mx * 1.1, left ? 50 : 20);
+    var showPit = sim.e.vent !== 'none' && !left;
+    var items = names.map(function (nm, k) { return { color: cols[k], text: nm }; });
+    if (showPit) items.push({ color: st.c.aux, text: '胸腔内圧' });
+    var f = frame(ctx, W, H, { xmin: -span, xmax: 0, ymin: left ? 0 : Math.min(-5, Math.floor(mn / 5) * 5), ymax: scale[sk], xlabel: '時間（秒、右端が現在）', ylabel: '圧（mmHg）' }, st, items);
+    function trace(key, color, lw) {
+      ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.beginPath(); var started = false;
+      for (var j2 = 0; j2 < bn; j2++) { var i2 = (first + j2) % NB, tt = buf.t[i2] - tEnd; if (tt < -span) continue; var x = f.X(tt), y = f.Y(buf[key][i2]); if (started) ctx.lineTo(x, y); else { ctx.moveTo(x, y); started = true; } }
+      ctx.stroke();
+    }
+    if (showPit) trace('pit', st.c.aux, st.lw * 0.8);
+    for (i = 2; i >= 0; i--) trace(keys[i], cols[i], st.lw * (i === 0 ? 1.4 : 1.1));
+    f.end();
+  }
+
+  var PLOTS = {
+    lv: { cv: $('cvLv'), draw: function (c, W, H, st) { drawLoop(c, W, H, st, 'lv'); }, file: '左室ループ' },
+    rv: { cv: $('cvRv'), draw: function (c, W, H, st) { drawLoop(c, W, H, st, 'rv'); }, file: '右室ループ' },
+    guyton: { cv: $('cvGuyton'), draw: drawGuyton, file: '静脈還流と心機能' },
+    wave: { cv: $('cvWave'), draw: drawWave, file: '圧波形' }
+  };
+  function visible(el) { return el.offsetParent !== null; }
+  function drawAll() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    for (var k in PLOTS) {
+      var p = PLOTS[k], cv = p.cv;
+      if (!visible(cv)) continue;
+      var w = cv.clientWidth, h = cv.clientHeight;
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+      var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var fs = figMode ? Math.max(15, Math.min(20, w / 48)) : Math.max(10.5, Math.min(13, w / 36));
+      p.draw(ctx, w, h, { fs: fs, lw: figMode ? 2.4 : 1.7, c: figMode ? LIGHT : col });
+    }
+  }
+
+  /* ---------- 数値 ---------- */
+  function f0(x) { return x.toFixed(0); } function f1(x) { return x.toFixed(1); } function f2(x) { return x.toFixed(2); }
+  var TILES = [
+    { id: 'bp', lab: '血圧（平均）', unit: 'mmHg', get: function (m) { return f0(m.sbp) + '/' + f0(m.dbp) + '（' + f0(m.map) + '）'; } },
+    { id: 'hr', lab: '心拍数', unit: '/分', get: function (m) { return f0(m.hr); } },
+    { id: 'co', lab: '心拍出量', unit: 'L/分', get: function (m) { return f1(m.coNative); } },
+    { id: 'flow', lab: '全身への流量（補助循環を含む）', unit: 'L/分', get: function (m) { return f1(m.flow); }, show: function (m) { return m.ecmo > 0.05 || m.lvad > 0.05; } },
+    { id: 'sv', lab: '1 回拍出量', unit: 'mL', get: function (m) { return f0(m.svTotal); } },
+    { id: 'fwd', lab: '前方への拍出量（逆流を除く）', unit: 'mL', get: function (m) { return f0(m.svFwd); }, show: function (m) { return m.regAo > 2 || m.regMv > 2; } },
+    { id: 'ef', lab: '左室駆出率', unit: '%', get: function (m) { return f0(m.ef * 100); } },
+    { id: 'edv', lab: '左室の拡張末期容量', unit: 'mL', get: function (m) { return f0(m.edv); } },
+    { id: 'edp', lab: '左室の拡張末期圧', unit: 'mmHg', get: function (m) { return f0(m.edp); } },
+    { id: 'cvp', lab: '中心静脈圧（右房圧）', unit: 'mmHg', get: function (m) { return f1(m.cvp); } },
+    { id: 'pa', lab: '肺動脈圧（平均）', unit: 'mmHg', get: function (m) { return f0(m.pasys) + '/' + f0(m.padia) + '（' + f0(m.pam) + '）'; } },
+    { id: 'pla', lab: '左房圧', unit: 'mmHg', get: function (m) { return f1(m.pla); } },
+    { id: 'pmsf', lab: '平均充満圧（体循環）', unit: 'mmHg', get: function (m) { return f1(m.pmsfSys); } },
+    { id: 'svr', lab: '体血管抵抗（計算値）', unit: 'dyn·秒/cm⁵', get: function (m) { return f0(m.svr); } },
+    { id: 'ea', lab: '実効動脈エラスタンス', unit: 'mmHg/mL', get: function (m) { return f2(m.ea); } },
+    { id: 'cpl', lab: '後負荷 ÷ 収縮性（Ea ÷ Ees）', unit: '', get: function (m) { return f2(m.coupling); } },
+    { id: 'ppv', lab: '脈圧変動', unit: '%', get: function (m) { return f0(sim.ppv); }, show: function () { return sim.e.vent !== 'none'; } },
+    { id: 'svv', lab: '1 回拍出量変動', unit: '%', get: function (m) { return f0(sim.svv); }, show: function () { return sim.e.vent !== 'none'; } },
+    { id: 'peri', lab: '心膜の圧', unit: 'mmHg', get: function (m) { return f1(m.pperi); }, show: function (m) { return m.pperi > 3.5; } },
+    { id: 'pva', lab: '心筋の酸素消費の目安（圧容量面積 × 心拍数）', unit: '', get: function (m) { return f0(m.pva * m.hr / 1000); } }
+  ];
+  var tileEls = {};
+  (function buildTiles() {
+    TILES.forEach(function (t) {
+      var d = document.createElement('div'); d.className = 'tile';
+      var l = document.createElement('div'); l.className = 'lab'; l.textContent = t.lab;
+      var v = document.createElement('div'); v.className = 'val';
+      var r = document.createElement('div'); r.className = 'ref';
+      d.appendChild(l); d.appendChild(v); d.appendChild(r); $('tiles').appendChild(d);
+      tileEls[t.id] = { box: d, val: v, ref: r };
+    });
+  })();
+  function updateTiles() {
+    var m = sim.lastBeat; if (!m) return;
+    TILES.forEach(function (t) {
+      var el = tileEls[t.id], show = !t.show || t.show(m);
+      el.box.hidden = !show; if (!show) return;
+      el.val.textContent = t.get(m) + ' ';
+      var u = document.createElement('small'); u.textContent = t.unit; el.val.appendChild(u);
+      el.ref.textContent = snaps.length && t.id !== 'ppv' && t.id !== 'svv' ? '記録 ' + snaps[0].name + '：' + t.get(snaps[0].m) : '';
+    });
+    if ($('innerBox').open) updateInner();
+  }
+  function updateInner() {
+    var m = sim.lastBeat, e = sim.e, V = sim.V, box = $('inner');
+    var parts = [['左室', V[LV], col.now], ['左房', V[LA], col.now], ['右室', V[RV], col.b], ['右房', V[RA], col.b], ['体動脈', V[AS], col.a], ['体静脈（負荷分）', V[VS], col.c], ['肺動脈', V[AP], col.aux], ['肺静脈', V[VP], col.aux]];
+    var sbv = 0; parts.forEach(function (p) { sbv += p[1]; });
+    box.textContent = '';
+    var bar = document.createElement('div'); bar.className = 'vbar';
+    parts.concat([['無負荷血液量', e.vu, col.grid]]).forEach(function (p) { var s = document.createElement('span'); s.style.width = (p[1] / e.tbv * 100) + '%'; s.style.background = p[2]; s.title = p[0]; bar.appendChild(s); });
+    box.appendChild(bar);
+    var tb = document.createElement('table'); tb.className = 'inner';
+    function row(a, b, c) { var tr = document.createElement('tr'); [a, b, c].forEach(function (x) { var td = document.createElement('td'); td.textContent = x; tr.appendChild(td); }); tb.appendChild(tr); }
+    parts.forEach(function (p) { row(p[0], f0(p[1]) + ' mL', ''); });
+    row('負荷血液量の合計（心臓内を含む）', f0(sbv) + ' mL', '');
+    row('無負荷血液量', f0(e.vu) + ' mL', '');
+    row('全血液量', f0(e.tbv) + ' mL', '');
+    row('心臓を止めたと仮定したときの充満圧', f1(sim.meanFillingPressure()) + ' mmHg', '');
+    row('胸腔内圧（平均）', f1(m.pit) + ' mmHg', '');
+    row('心膜の圧（平均）', f1(m.pperi) + ' mmHg', '');
+    row('右房の経壁圧（中心静脈圧 − 胸腔内圧 − 心膜圧）', f1(m.cvp - m.pit - m.pperi) + ' mmHg', '');
+    row('左室の拡張末期の経壁圧', f1(m.edp - m.pit - m.pperi) + ' mmHg', '');
+    row('静脈還流に対する抵抗', f2(m.rvr / 0.06) + ' mmHg·分/L', '');
+    row('左室の仕事量（ループの面積）', f0(m.swLv) + ' mmHg·mL', '');
+    row('圧容量面積', f0(m.pva) + ' mmHg·mL', '');
+    row('大動脈弁の逆流量 / 僧帽弁の逆流量', f0(m.regAo) + ' / ' + f0(m.regMv) + ' mL', '');
+    row('反射の出力（−0.6〜1）', f2(sim.s), sim.p.reflex ? '入' : '切');
+    row('いま効いている心拍数・収縮性・体血管抵抗', f0(e.hr) + ' ・ ' + f2(e.eesLv) + ' ・ ' + f0(e.ras * 1333), '');
+    box.appendChild(tb);
+  }
+
+  /* ---------- つまみ ---------- */
+  var GROUPS = [
+    { name: '血液と静脈（回路の静脈側）', open: true, ctl: [
+      { key: 'tbv', lab: '全血液量', unit: 'mL', min: 3500, max: 7000, step: 50, d: 0 },
+      { key: 'vu', lab: '無負荷血液量（増やすと静脈拡張）', unit: 'mL', min: 2300, max: 4400, step: 25, d: 0 },
+      { key: 'rvs', lab: '静脈還流の抵抗', unit: 'mmHg·分/L', min: 0.5, max: 4, step: 0.05, d: 2, k: 1 / 0.06 }
+    ] },
+    { name: '動脈（回路の動脈側）', open: true, ctl: [
+      { key: 'ras', lab: '体血管抵抗（細動脈）', unit: 'dyn·秒/cm⁵', min: 400, max: 3200, step: 20, d: 0, k: 1333 },
+      { key: 'cas', lab: '動脈コンプライアンス（小さいほど硬い）', unit: 'mL/mmHg', min: 0.4, max: 3, step: 0.05, d: 2 }
+    ] },
+    { name: '心臓', open: true, ctl: [
+      { key: 'hr', lab: '心拍数', unit: '/分', min: 30, max: 200, step: 1, d: 0 },
+      { key: 'eesLv', lab: '左室の収縮性', unit: 'mmHg/mL', min: 0.4, max: 6, step: 0.05, d: 2 },
+      { key: 'stiffLv', lab: '左室の拡張期の硬さ', unit: '倍', min: 0.6, max: 3, step: 0.05, d: 2 },
+      { key: 'relax', lab: '弛緩にかかる時間', unit: '倍', min: 0.7, max: 2.5, step: 0.05, d: 2 },
+      { key: 'eesRv', lab: '右室の収縮性', unit: 'mmHg/mL', min: 0.1, max: 1.6, step: 0.02, d: 2 },
+      { key: 'stiffRv', lab: '右室の拡張期の硬さ', unit: '倍', min: 0.6, max: 3, step: 0.05, d: 2 },
+      { key: 'atrial', lab: '心房収縮', type: 'check' }
+    ] },
+    { name: '肺循環', ctl: [
+      { key: 'rap', lab: '肺血管抵抗', unit: 'dyn·秒/cm⁵', min: 30, max: 900, step: 5, d: 0, k: 1333 }
+    ] },
+    { name: '呼吸と胸腔内圧', ctl: [
+      { key: 'vent', type: 'seg', opts: [['none', '無呼吸'], ['spont', '自発呼吸'], ['ppv', '陽圧換気']] },
+      { key: 'pitSwing', lab: '1 回の換気による胸腔内圧の振れ幅', unit: 'mmHg', min: 1, max: 12, step: 0.5, d: 1 },
+      { key: 'peep', lab: '胸腔内圧の持続的な上昇（PEEP など）', unit: 'mmHg', min: 0, max: 14, step: 0.5, d: 1 },
+      { key: 'rr', lab: '呼吸数', unit: '/分', min: 6, max: 30, step: 1, d: 0 }
+    ] },
+    { name: '心膜', ctl: [
+      { key: 'effusion', lab: '心嚢液', unit: 'mL', min: 0, max: 450, step: 10, d: 0 }
+    ] },
+    { name: '弁膜症（0 正常 〜 100 重症）', ctl: [
+      { key: 'as', lab: '大動脈弁狭窄', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 },
+      { key: 'ar', lab: '大動脈弁逆流', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 },
+      { key: 'ms', lab: '僧帽弁狭窄', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 },
+      { key: 'mr', lab: '僧帽弁逆流', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 }
+    ] },
+    { name: '補助循環', ctl: [
+      { key: 'ecmo', lab: '静脈から脱血して動脈へ送血', unit: 'L/分', min: 0, max: 5, step: 0.1, d: 1 },
+      { key: 'lvad', lab: '左室から脱血して大動脈へ送血', unit: 'L/分', min: 0, max: 5, step: 0.1, d: 1 }
+    ] },
+    { name: '圧受容器反射', ctl: [
+      { key: 'reflex', lab: '反射を入れる（血圧低下に心拍数・収縮性・血管で代償）', type: 'check' }
+    ] }
+  ];
+  var ctlEls = {};
+  function changed() {
+    if (curveTimer) clearTimeout(curveTimer);
+    curveTimer = setTimeout(computeCurve, 600);
+  }
+  (function buildKnobs() {
+    var host = $('knobs'), uid = 0;
+    GROUPS.forEach(function (g) {
+      var det = document.createElement('details'); det.className = 'group'; det.open = !!g.open;
+      var sum = document.createElement('summary'); sum.textContent = g.name; det.appendChild(sum);
+      g.ctl.forEach(function (c) {
+        var id = 'ctl' + (uid++);
+        if (c.type === 'seg') {
+          var seg = document.createElement('div'); seg.className = 'seg';
+          c.opts.forEach(function (o) {
+            var b = document.createElement('button'); b.type = 'button'; b.textContent = o[1]; b.dataset.v = o[0];
+            b.onclick = function () { sim.set(c.key, o[0]); adjusted = true; syncControls(); changed(); };
+            seg.appendChild(b);
+          });
+          det.appendChild(seg); ctlEls[c.key] = { seg: seg, c: c };
+          return;
+        }
+        var row = document.createElement('div'); row.className = 'ctl';
+        var lab = document.createElement('label'); lab.htmlFor = id; lab.textContent = c.lab; row.appendChild(lab);
+        if (c.type === 'check') {
+          var cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = id;
+          cb.onchange = function () { sim.set(c.key, cb.checked ? 1 : 0); if (c.key !== 'reflex') adjusted = true; changed(); };
+          row.appendChild(cb); det.appendChild(row); ctlEls[c.key] = { cb: cb, c: c };
+          return;
+        }
+        var out = document.createElement('output'); out.htmlFor = id; row.appendChild(out);
+        var inp = document.createElement('input'); inp.type = 'range'; inp.id = id; inp.min = c.min; inp.max = c.max; inp.step = c.step;
+        inp.oninput = function () { sim.set(c.key, parseFloat(inp.value) / (c.k || 1)); showVal(c, out, parseFloat(inp.value)); adjusted = true; changed(); };
+        row.appendChild(inp); det.appendChild(row); ctlEls[c.key] = { inp: inp, out: out, c: c };
+      });
+      host.appendChild(det);
+    });
+  })();
+  function showVal(c, out, v) {
+    out.textContent = v.toFixed(c.d) + ' ';
+    var u = document.createElement('small'); u.textContent = c.unit; out.appendChild(u);
+  }
+  function syncControls() {
+    for (var k in ctlEls) {
+      var el = ctlEls[k], c = el.c, v = sim.p[k];
+      if (el.seg) { Array.prototype.forEach.call(el.seg.children, function (b) { b.classList.toggle('on', b.dataset.v === v); }); }
+      else if (el.cb) el.cb.checked = !!v;
+      else { var ui = v * (c.k || 1); el.inp.value = ui; showVal(c, el.out, ui); }
+    }
+    Array.prototype.forEach.call($('drugs').children, function (b) { b.classList.toggle('on', !!sim.mods[b.dataset.name]); });
+  }
+
+  /* ---------- 病態と介入 ---------- */
+  var PATHO = [
+    { name: '正常', set: {} },
+    { name: '出血 1 L', set: { tbv: D.tbv - 1000 } },
+    { name: '麻酔導入', set: { vu: D.vu + 450, ras: D.ras * 0.75, eesLv: D.eesLv * 0.85, eesRv: D.eesRv * 0.85, vent: 'ppv' } },
+    { name: '脊髄くも膜下麻酔', set: { vu: D.vu + 600, ras: D.ras * 0.8, vent: 'spont' } },
+    { name: '敗血症', set: { ras: D.ras * 0.5, vu: D.vu + 600, eesLv: D.eesLv * 0.75, hr: 105 } },
+    { name: '左心不全（収縮の低下）', set: { eesLv: D.eesLv * 0.3, tbv: D.tbv + 700, hr: 85 } },
+    { name: '拡張障害（硬い左室）', set: { stiffLv: 1.7, relax: 1.5 } },
+    { name: '肺塞栓（右室の後負荷上昇）', set: { rap: D.rap * 7, hr: 100 } },
+    { name: 'タンポナーデ', set: { effusion: 250 } },
+    { name: '大動脈弁狭窄', set: { as: 1, stiffLv: 1.4 } },
+    { name: '大動脈弁逆流', set: { ar: 1 } },
+    { name: '僧帽弁狭窄', set: { ms: 1 } },
+    { name: '僧帽弁逆流', set: { mr: 1 } },
+    { name: '心房細動（頻脈）', set: { atrial: 0, hr: 130 } }
+  ];
+  var DRUGS = [
+    { name: 'ノルアドレナリン', mul: { ras: 1.5, eesLv: 1.2, eesRv: 1.2 }, add: { vu: -400 } },
+    { name: 'フェニレフリン', mul: { ras: 1.5, rvs: 1.3 }, add: { vu: -200 } },
+    { name: 'エフェドリン', mul: { ras: 1.2, eesLv: 1.2, eesRv: 1.2, hr: 1.15 }, add: { vu: -200 } },
+    { name: 'ドブタミン', mul: { eesLv: 1.6, eesRv: 1.6, ras: 0.85, hr: 1.15, rvs: 0.9 }, add: {} },
+    { name: 'ニトログリセリン', mul: { ras: 0.92 }, add: { vu: 400 } },
+    { name: 'β遮断薬', mul: { hr: 0.75, eesLv: 0.85, eesRv: 0.85 }, add: {} },
+    { name: 'アトロピン', mul: { hr: 1.3 }, add: {} },
+    { name: '下肢挙上', mul: {}, add: { vu: -300 } }
+  ];
+  function scenarioName() {
+    var names = Object.keys(sim.mods);
+    return baseName + (adjusted ? '（調整）' : '') + (names.length ? '＋' + names.join('＋') : '') + (sim.p.reflex ? '＋反射' : '');
+  }
+  function resetScales() { scale = { lvV: 200, lvP: 150, rvV: 250, rvP: 50, flow: 10, wL: 150, wR: 40 }; }
+  function applyPatho(p) {
+    var keepReflex = sim.p.reflex, k;
+    for (k in D) sim.p[k] = D[k];
+    for (k in p.set) sim.p[k] = p.set[k];
+    sim.p.reflex = keepReflex;
+    sim.mods = {};
+    baseName = p.name; adjusted = false; resetScales(); syncControls(); changed();
+    showToast(p.name + ' にしました。数拍かけて変化します。');
+  }
+  PATHO.forEach(function (p) {
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = p.name;
+    b.onclick = function () { applyPatho(p); };
+    $('patho').appendChild(b);
+  });
+  DRUGS.forEach(function (d) {
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = d.name; b.dataset.name = d.name;
+    b.onclick = function () { sim.setMod(d.name, sim.mods[d.name] ? null : { mul: d.mul, add: d.add }); syncControls(); changed(); };
+    $('drugs').appendChild(b);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-vol]'), function (b) {
+    b.onclick = function () {
+      var c = ctlEls.tbv.c, v = Math.min(c.max, Math.max(c.min, sim.p.tbv + parseFloat(b.dataset.vol)));
+      sim.set('tbv', v); adjusted = true; syncControls(); changed();
+    };
+  });
+
+  /* ---------- 心機能曲線 ---------- */
+  function computeCurve() { curveTimer = null; try { curve = sim.functionCurve(); } catch (e) { curve = null; } }
+
+  /* ---------- 記録 ---------- */
+  function renderSnaps() {
+    var bar = $('snapBar'); bar.textContent = ''; bar.hidden = !snaps.length;
+    if (!snaps.length) return;
+    var t = document.createElement('span'); t.textContent = '記録：'; bar.appendChild(t);
+    snaps.forEach(function (s, k) {
+      var chip = document.createElement('span'); chip.className = 'chip';
+      var dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = 'var(' + SNAP_VARS[k % 3] + ')';
+      var tx = document.createElement('span'); tx.textContent = s.name + '：' + s.label;
+      var x = document.createElement('button'); x.type = 'button'; x.textContent = '消す'; x.setAttribute('aria-label', '記録 ' + s.name + ' を消す');
+      x.onclick = function () { snaps.splice(k, 1); snaps.forEach(function (q, i) { q.name = SNAP_NAMES[i]; }); renderSnaps(); updateTiles(); };
+      chip.appendChild(dot); chip.appendChild(tx); chip.appendChild(x); bar.appendChild(chip);
+    });
+  }
+  $('btnSnap').onclick = function () {
+    var m = sim.lastBeat; if (!m) return;
+    if (snaps.length >= 3) { showToast('記録は 3 つまでです。どれかを消してください。'); return; }
+    var copy = {}; for (var k in m) copy[k] = m[k];
+    copy.lvV = m.lvV.slice(); copy.lvP = m.lvP.slice(); copy.rvV = m.rvV.slice(); copy.rvP = m.rvP.slice();
+    if (!curve || curveTimer) computeCurve();
+    snaps.push({ name: SNAP_NAMES[snaps.length], label: scenarioName(), m: copy, fc: curve ? curve.slice() : null });
+    renderSnaps(); updateTiles();
+    showToast('いまの状態を記録しました。条件を変えると、ループと曲線を重ねて比べられます。');
+  };
+
+  /* ---------- 進行 ---------- */
+  var beatSeen = sim.beatCount;
+  function advance(seconds) {
+    var n = Math.round(seconds / 0.001);
+    for (var i = 0; i < n; i++) {
+      sim.step(0.001);
+      acc++; if (acc >= 5) { acc = 0; record(); }
+    }
+    if (sim.beatCount !== beatSeen) { beatSeen = sim.beatCount; updateTiles(); }
+  }
+  function tick(ts) {
+    if (running) {
+      var dt = lastTs ? Math.min((ts - lastTs) / 1000, 0.05) : 0.016;
+      advance(dt);
+      drawAll();
+    }
+    lastTs = ts;
+    requestAnimationFrame(tick);
+  }
+  $('btnRun').onclick = function () { running = !running; $('btnRun').textContent = running ? '一時停止' : '再開'; if (!running) drawAll(); };
+  $('btnSettle').onclick = function () {
+    var vent = sim.e.vent !== 'none' || sim.p.reflex;
+    if (vent) advance(40); else { sim.settle(80); advance(sim.T * 2 + 0.01); }
+    updateTiles(); computeCurve(); drawAll();
+  };
+  $('btnReset').onclick = function () { applyPatho(PATHO[0]); sim.p.reflex = 0; syncControls(); };
+  document.addEventListener('visibilitychange', function () { lastTs = 0; });
+
+  /* ---------- 表示の切り替え ---------- */
+  function setTab(name) {
+    activeTab = name;
+    Array.prototype.forEach.call(document.querySelectorAll('.plotTabs button'), function (b) { b.classList.toggle('on', b.dataset.tab === name); });
+    Array.prototype.forEach.call(document.querySelectorAll('.plot'), function (f) { f.classList.toggle('active', f.dataset.plot === name); });
+    drawAll();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.plotTabs button'), function (b) { b.onclick = function () { setTab(b.dataset.tab); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-side]'), function (b) {
+    b.onclick = function () {
+      waveSide = b.dataset.side;
+      Array.prototype.forEach.call(document.querySelectorAll('[data-side]'), function (x) { x.classList.toggle('on', x === b); });
+      drawAll();
+    };
+  });
+  $('btnFig').onclick = function () {
+    figMode = !figMode; document.body.classList.toggle('fig', figMode);
+    $('btnFig').textContent = figMode ? '図モードを終える' : '図モード'; $('btnFig').classList.toggle('on', figMode);
+    drawAll();
+  };
+  $('tabKnobs').onclick = function () { $('knobs').hidden = false; $('presets').hidden = true; $('tabKnobs').classList.add('on'); $('tabPresets').classList.remove('on'); };
+  $('tabPresets').onclick = function () { $('knobs').hidden = true; $('presets').hidden = false; $('tabPresets').classList.add('on'); $('tabKnobs').classList.remove('on'); };
+  $('innerBox').addEventListener('toggle', function () { if ($('innerBox').open) updateInner(); });
+  window.addEventListener('resize', drawAll);
+
+  /* ---------- 画像で保存（白地・大きい文字で描き直す） ---------- */
+  function exportCanvas(name) {
+    var cv = document.createElement('canvas'); cv.width = 1600; cv.height = 1200;
+    var ctx = cv.getContext('2d'); ctx.setTransform(2, 0, 0, 2, 0, 0);
+    PLOTS[name].draw(ctx, 800, 600, { fs: 17, lw: 2.4, c: LIGHT, still: true });
+    return cv;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-save]'), function (b) {
+    b.onclick = function () {
+      var name = b.dataset.save, cv = exportCanvas(name), file = PLOTS[name].file + '_' + scenarioName().replace(/[^぀-ヿ一-鿿A-Za-z0-9＋]/g, '') + '.png';
+      function fallback() { $('imgOut').src = cv.toDataURL('image/png'); $('imgDialog').hidden = false; }
+      if (!downloads) { fallback(); return; }
+      cv.toBlob(function (blob) {
+        if (!blob) { fallback(); return; }
+        downloads.save({ filename: file, data: blob }).then(function () { showToast('画像を保存しました。'); }, function (err) {
+          if (err && err.code === 'declined') return;
+          fallback();
+        });
+      }, 'image/png');
+    };
+  });
+  $('btnImgClose').onclick = function () { $('imgDialog').hidden = true; };
+  if (window.claude && typeof window.claude.use === 'function') {
+    Promise.resolve(window.claude.use('downloads')).then(function (d) { downloads = d || null; }, function () { downloads = null; });
+  }
+
+  var toastTimer = null;
+  function showToast(text) {
+    $('toast').textContent = text; $('toast').hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { $('toast').hidden = true; }, 3500);
+  }
+
+  /* ---------- はじまり ---------- */
+  syncControls();
+  advance(6);
+  updateTiles();
+  computeCurve();
+  drawAll();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawAll);
+  requestAnimationFrame(tick);
+  window.__sim = sim;   // 確認用
+})();
+</script>
+</body>
+</html>
