@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>構成マップ見直し提案</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=BIZ+UDPMincho:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* 配置の考え方：上に題と 5 つの見出し、下に 1 段の本文。提案は「左端の色帯＝レベル」の札を縦に並べ、上の帯で絞り込む。 */
+:root{
+  --bg:#f2f5f4; --surface:#ffffff; --sunk:#e8eeec; --ink:#14212a; --muted:#51626b; --line:#cfd9d8;
+  --accent:#0b6a72; --accent-ink:#ffffff;
+  --res:#00795a; --fel:#00609c; --sen:#b04600; --all:#5a6871;
+  --ok:#00795a; --warn:#9a6a00; --bad:#b3261e;
+  --display:"BIZ UDPMincho","Hiragino Mincho ProN","Yu Mincho",serif;
+  --body:"BIZ UDPGothic","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;
+  --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1618; --surface:#162125; --sunk:#1d2b30; --ink:#e4edef; --muted:#9bb0b7; --line:#2c3c42;
+    --accent:#5fc7ce; --accent-ink:#06282b;
+    --res:#4fd0a7; --fel:#6db8ee; --sen:#ffa466; --all:#a4b3ba;
+    --ok:#4fd0a7; --warn:#e6bd55; --bad:#ff8f86;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1618; --surface:#162125; --sunk:#1d2b30; --ink:#e4edef; --muted:#9bb0b7; --line:#2c3c42;
+  --accent:#5fc7ce; --accent-ink:#06282b;
+  --res:#4fd0a7; --fel:#6db8ee; --sen:#ffa466; --all:#a4b3ba;
+  --ok:#4fd0a7; --warn:#e6bd55; --bad:#ff8f86;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.8;font-variant-numeric:tabular-nums}
+a{color:var(--accent);text-underline-offset:3px}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+header.top{padding:28px 0 0}
+header.top h1{font-family:var(--display);font-weight:700;font-size:clamp(26px,4.2vw,36px);line-height:1.3;margin:0;text-wrap:balance}
+header.top p.sub{margin:6px 0 0;color:var(--muted);font-size:14px}
+nav.tabs{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin-top:16px}
+nav.tabs .wrap{display:flex;gap:4px;overflow-x:auto}
+nav.tabs a{flex:none;padding:12px 14px;color:var(--muted);text-decoration:none;font-weight:700;font-size:15px;border-bottom:3px solid transparent;white-space:nowrap}
+nav.tabs a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--accent)}
+main{padding:24px 0 80px}
+section.view{display:none}
+section.view.on{display:block}
+h2{font-family:var(--display);font-size:24px;line-height:1.4;margin:36px 0 10px;text-wrap:balance}
+h2:first-child{margin-top:0}
+h3{font-size:18px;line-height:1.5;margin:26px 0 6px}
+h4{font-size:16px;margin:18px 0 4px}
+p{margin:8px 0}
+.prose{max-width:46em}
+.prose ul,.prose ol{padding-left:1.4em;margin:8px 0}
+.prose li{margin:4px 0}
+.lead{font-size:17px}
+.note{background:var(--sunk);border-left:4px solid var(--accent);padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:15px}
+.tablebox{overflow-x:auto;margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:15px;background:var(--surface)}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.65}
+th{background:var(--sunk);font-weight:700;white-space:nowrap}
+code,.id{font-family:var(--mono);font-size:.86em}
+/* 札 */
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:12.5px;line-height:1.7;white-space:nowrap;background:var(--surface);color:var(--ink)}
+.lv{font-weight:700;border-width:2px}
+.lv-res{color:var(--res);border-color:var(--res)}
+.lv-fel{color:var(--fel);border-color:var(--fel)}
+.lv-sen{color:var(--sen);border-color:var(--sen)}
+.lv-all{color:var(--all);border-color:var(--all)}
+.ref{border:0;background:var(--sunk);color:var(--accent);cursor:pointer;font-family:var(--mono);font-size:11.5px;padding:1px 7px;border-radius:4px;line-height:1.7}
+.ref:hover{text-decoration:underline}
+/* 章立て案 */
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13.5px;color:var(--muted);margin:10px 0 18px}
+.legend b{color:var(--ink)}
+.tree,.tree ul{list-style:none;margin:0;padding:0}
+.tree ul{margin-left:14px;padding-left:14px;border-left:1px solid var(--line)}
+.tree li{margin:6px 0}
+.tree .row{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
+.tree .mk{flex:none;width:1.5em;text-align:center;font-weight:700;border-radius:4px;font-size:13px;line-height:1.6}
+.mk-add{background:var(--ok);color:var(--surface)}
+.mk-move{background:var(--fel);color:var(--surface)}
+.mk-edit{background:var(--warn);color:var(--surface)}
+.mk-del{background:var(--bad);color:var(--surface)}
+.mk-keep{background:var(--sunk);color:var(--muted)}
+.tree .tx{flex:1 1 20em;min-width:0}
+.tree li.h1>.row>.tx{font-family:var(--display);font-size:20px;font-weight:700}
+.tree li.h2>.row>.tx{font-size:17px;font-weight:700}
+.tree li.h1{margin-top:22px}
+.tree li.h2{margin-top:14px}
+/* 提案一覧 */
+.filters{position:sticky;top:49px;z-index:4;background:var(--bg);padding:12px 0;border-bottom:1px solid var(--line);display:grid;gap:10px}
+.frow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.frow>span.lab{font-size:13px;color:var(--muted);min-width:3.2em}
+.tog{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;padding:4px 10px;font:inherit;font-size:13.5px;cursor:pointer;line-height:1.5}
+.tog[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+select,input[type=search]{font:inherit;font-size:14px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);max-width:100%}
+input[type=search]{flex:1 1 12em;min-width:0}
+.count{font-size:14px;color:var(--muted);margin:14px 0 6px}
+.chaphead{font-family:var(--display);font-size:21px;margin:30px 0 4px;padding-top:6px;border-top:2px solid var(--ink)}
+.chaplead{color:var(--muted);font-size:14.5px;margin:0 0 10px;max-width:46em}
+.card{background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--all);border-radius:8px;padding:14px 16px;margin:12px 0}
+.card.lv-res-b{border-left-color:var(--res)} .card.lv-fel-b{border-left-color:var(--fel)} .card.lv-sen-b{border-left-color:var(--sen)}
+.card .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+.card .where{font-size:13.5px;color:var(--muted);margin:2px 0 8px;overflow-wrap:anywhere}
+.card .body{white-space:pre-wrap;overflow-wrap:anywhere;max-width:48em}
+.card .why{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:14.5px;margin-top:8px;max-width:50em}
+.card .why b{color:var(--ink)}
+.pri{letter-spacing:1px}
+.vbox{margin-top:10px;padding:8px 12px;border-radius:6px;background:var(--sunk);font-size:14.5px;white-space:pre-wrap;overflow-wrap:anywhere;border-left:4px solid var(--warn)}
+.vbox.bad{border-left-color:var(--bad)} .vbox.ok{border-left-color:var(--ok)}
+.vb{font-weight:700}
+.v-ok{color:var(--ok)} .v-fix{color:var(--warn)} .v-no{color:var(--bad)} .v-na{color:var(--muted)}
+details.ev{margin-top:10px;font-size:14px}
+details.ev summary{cursor:pointer;color:var(--accent);font-weight:700}
+details.ev ol{margin:8px 0 0;padding-left:1.6em}
+details.ev li{margin:8px 0;overflow-wrap:anywhere}
+.evs{font-size:12.5px;color:var(--muted);display:block}
+.st{font-weight:700}
+.empty{padding:30px 0;color:var(--muted)}
+footer{border-top:1px solid var(--line);padding:18px 0 40px;color:var(--muted);font-size:13px}
+@media (max-width:600px){
+  body{font-size:15.5px}
+  .wrap{padding:0 16px}
+  .filters{position:static}
+  .card{padding:12px 12px}
+}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <h1>構成マップ見直し提案</h1>
+  <p class="sub">呼吸循環スライドの構成マップに対する査読のまとめ（2026 年 12 月 7 日）。提案 174 件、根拠の文献のべ 739 件。地図そのものは変更していません。</p>
+</div></header>
+<nav class="tabs" aria-label="見出し"><div class="wrap">
+  <a href="#summary" data-view="summary">要点</a>
+  <a href="#outline" data-view="outline">変更後の章立て案</a>
+  <a href="#proposals" data-view="proposals">提案の一覧</a>
+  <a href="#levels" data-view="levels">レベル分け表</a>
+  <a href="#glossary" data-view="glossary">略語</a>
+</div></nav>
+<main><div class="wrap">
+  <section class="view" id="v-summary"><div class="prose"><h2>結論</h2>
+<p class="lead">骨格は良くできています。酸素の流れに沿って「気道 → 呼吸 → 循環」と進み、循環の 4 要素を同じ型（生理 → 病態生理 → 評価 → 介入）で通す作りは、そのまま生かせます。直す価値が大きいのは、中身よりも「つなぎ」と「終わり方」です。</p>
+<ul><li><b>大きな穴は 3 つ。</b> ① C2 の「血圧の構成要素【未記入】」に、4 要素を導く 2 本の式（MAP − CVP ＝ CO × SVR、CO ＝ HR × SV）がない。② 主題が需給バランスなのに、需要側（酸素消費を動かすもの）、需給の読み方（静脈血酸素飽和度・乳酸・静脈と動脈の CO₂ 較差）、まとめの章がない。③ まだ説明していない概念を先に使う箇所がある（C2 が平均体血管充満圧と臨界閉鎖圧を、C3 が PV loop を先に使う）。</li><li><b>誤り・不正確な記述は 18 か所。</b> 向きが逆に読める所が 2 つ（B4 の換気分布、B2 の「鎮静（PvO2低下）」）、掛け算が合わない数値が 1 組（C3-1 のコンプライアンスと交感神経による動員量）、置き場所の違う評価指標（C3-2 の脈圧・TAPSE・E/e′）などです。下の表にまとめました。</li><li><b>3 つのレベルは、地図を分けずに印で表す</b>のがよい、で全担当が一致しました。項目名の頭に【研】【専】【上】を付け、上級だけの話題は各章の末尾に集めます。</li><li><b>Eadyn は C3-3 後負荷の「評価」の最後</b>に置くのを勧めます（専攻医。限界と論争は上級）。C3-1、C3 のまとめ、C4、C5、B4 から 1 行ずつ参照します。</li><li><b>最先端は「新しい指標の紹介」ではなく、「生理学の予想どおりにならなかった試験」として束ねる</b>と講義になります。2023〜2026 年の大きな試験は、血圧の目標を上げる・個別化する、流量を最大にする、PEEP を個別に高くする、低血圧を予測して先に動く、のいずれでも転帰を変えていません。</li></ul>
+<div class="note">提案は全部で 174 件あります。このページの「変更後の章立て案」で全体像を、「提案の一覧」で 1 件ずつの中身と根拠を見られます。地図には一切書き込んでいません。</div>
+<h2>この見直しの進め方と、確かさの程度</h2>
+<ol><li>地図（231 項目）を 7 つの担当範囲に分け、それぞれ別の査読者（Claude の別の作業単位）が、互いの内容を知らずに査読しました。各査読者は PubMed で抄録か本文を読んで根拠を付けています。</li><li>根拠のべ 739 件を、PubMed の記録と機械的に照合しました。<b>文献を特定できた 720 件は、著者・年・雑誌・DOI がすべて PubMed と一致しました。</b> 撤回された論文はありませんでした（訂正記事が出ている論文は 29 本あります）。主張に数値を含む根拠のうち 472 件は、その数値がすべて抄録に出てくることを確かめました。ただしこれは数値が出てくるかどうかの照合で、向きや文脈までは機械では確かめていません。</li><li>数値の一部が抄録に見当たらなかった根拠（89 件）と、全提案の中身（因果の向き、式、数値例、言い過ぎ）は、さらに別の査読者が疑って読み直しました。結果は各提案の「検証」の札と「再点検での指摘」にあります（再点検は未実施）。</li><li>この「要点」で引用している数値は、まとめ役が抄録の該当箇所を直接読んで確かめたものだけです。</li></ol>
+<p><b>限界。</b> 本文まで読めたのは一部で、数値が抄録になく本文に由来する根拠は「本文は未照合」と表示しています。教科書的な事項として文献を特定していない根拠は「未照合」です。2 回目の読み直しは、使用量の上限のため、PubMed を引き直す形ではなく、あらかじめ取得した抄録を読み比べる形で行いました。</p>
+<h2>まず直したい所（誤り・不正確な記述）</h2>
+<p>「いまの記述」は地図の文言そのままです。</p>
+<div class="tablebox"><table><thead><tr><th>場所</th><th>いまの記述</th><th>問題と直し方</th><th>提案</th></tr></thead><tbody><tr><td>B4 陰圧と陽圧のちがい</td><td>腹側中心、全体的に膨張 ←→ 膨らみやすい肺を中心に膨張</td><td>「腹側」が前胸壁側の意味なら向きが逆。仰臥位の自発呼吸では横隔膜は荷重側（背側）がいちばん動き（上・中・下で 16・33・51%）、筋弛緩＋陽圧では非荷重側（腹側）がいちばん動く（49・32・19%）（<a href="https://doi.org/10.1097/00000542-200208000-00003" target="_blank" rel="noopener">Kleinman 2002</a>）。陽圧換気では換気が腹側へ寄る（<a href="https://doi.org/10.1097/ALN.0b013e318256ee08" target="_blank" rel="noopener">Radke 2012</a>）。「横隔膜側」の意味で書いたのなら、そう書き直す。</td><td><button type="button" class="ref" data-id="換気-1">換気-1</button></td></tr><tr><td>B2 シャント</td><td>体位、HPV、鎮静（PvO2低下）、心拍出量</td><td>「鎮静が PvO₂ を下げる」と読める。鎮静は酸素消費を下げる側。「シャント量を変えるもの（体位、HPV、PEEP、心拍出量）」と「同じシャント量でも PaO₂ を変えるもの（PvO₂）」に分ける。</td><td><button type="button" class="ref" data-id="ガス交換-2">ガス交換-2</button></td></tr><tr><td>B3 低下の原因</td><td>過換気、産生低下、肺血流低下（EtCO₂）</td><td>PaCO₂ の原因と EtCO₂ の原因が 1 つの並びに混ざっている。肺血流の低下は EtCO₂ を下げるが、PaCO₂ が下がるとは限らない。「肺血流低下」は EtCO₂ の項へ移す。</td><td><button type="button" class="ref" data-id="ガス交換-3">ガス交換-3</button></td></tr><tr><td>B1 肺胞気式</td><td>PAO₂ ＝ 吸入気酸素分圧FiO₂ ×（大気圧 − 47）− …</td><td>FiO₂ は濃度。FiO₂ ×（大気圧 − 47）が吸入気酸素分圧（PIO₂）。PIO₂ を 1 行目に独立させ、2 つの式は PIO₂ を使って書く。式そのものは 2 本とも正しい。</td><td><button type="button" class="ref" data-id="ガス交換-4">ガス交換-4</button></td></tr><tr><td>B3</td><td>排出経路 3 つ／Halden</td><td>「血液中の運搬形態 3 つ」／「Haldane（ハルデン）効果」。</td><td><button type="button" class="ref" data-id="ガス交換-11">ガス交換-11</button></td></tr><tr><td>B2</td><td>拡散障害（間質性肺炎、肺水腫）</td><td>見出しから病名を外す（安静時の低酸素の主因は換気血流比の側）。下の「原因」3 行は「Fick の式の各項」と明記する。</td><td><button type="button" class="ref" data-id="ガス交換-16">ガス交換-16</button></td></tr><tr><td>C2</td><td>臓器灌流圧（平均動脈圧）＝MAP − 臓器圧（CVP）</td><td>平均動脈圧は入口の圧で、灌流圧そのものではない。出口の圧は「静脈圧・臓器を囲む圧・臨界閉鎖圧のうち最も高いもの」。CVP に固定すると、頭蓋内圧亢進や気腹で灌流圧が下がることを説明できない。</td><td><button type="button" class="ref" data-id="運搬灌流-1">運搬灌流-1</button></td></tr><tr><td>C2 動脈側</td><td>＊Ra ＝ ほぼ SVR</td><td>臨界閉鎖圧を式に入れた時点で成り立たない。心臓手術後の 10 例の実測で、動脈抵抗 8.27、静脈側 2.75 に対し、全体の血管抵抗は 16.56 mmHg·分/L（<a href="https://doi.org/10.1213/ANE.0b013e318247fa44" target="_blank" rel="noopener">Maas 2012</a>）。削除する。</td><td><button type="button" class="ref" data-id="運搬灌流-2">運搬灌流-2</button></td></tr><tr><td>C2 毛細管</td><td>Pcc 上昇ではなく、細静脈抵抗の上昇による動静脈圧較差で灌流停止</td><td>「圧較差の<b>低下</b>で」が抜けている。出典はハムスターの外圧上昇（コンパートメント症候群の模型）の実験で、一般則ではない（<a href="https://doi.org/10.1097/00005373-199901000-00015" target="_blank" rel="noopener">Vollmar 1999</a>）。ここの Pcc は、同じ C2 の式の Pcc とは別の概念。</td><td><button type="button" class="ref" data-id="運搬灌流-3">運搬灌流-3</button></td></tr><tr><td>C2</td><td>流量 ＝ 圧較差 ÷ 抵抗（ハーゲン・ポアズイユの式）</td><td>「流量 ＝ 圧較差 ÷ 抵抗」は一般式で、ハーゲン・ポアズイユの式は「その抵抗が何で決まるか」。2 つに分けて書く。</td><td><button type="button" class="ref" data-id="運搬灌流-22">運搬灌流-22</button></td></tr><tr><td>C3-1 前負荷生理</td><td>全血管コンプライアンスは 4 mL/kg/mmHg で Pmsf は 7.5 mmHg</td><td>70 kg なら 280 mL/mmHg になり、負荷血液量 1.5 L ÷ 280 ＝ 5.4 mmHg で、同じ行の 7.5 と合わない。人の実測は 0.97 mL/mmHg/kg（心臓手術後、<a href="https://doi.org/10.1213/ANE.0b013e31825fb01d" target="_blank" rel="noopener">Maas 2012</a>）。3 つの数字が掛け算で合うようにそろえる。</td><td><button type="button" class="ref" data-id="4要素-4">4要素-4</button></td></tr><tr><td>C3-1 前負荷生理</td><td>交感神経活動の最大興奮で無負荷血液量の半分（全血液量の 35％）</td><td>総説の値は「最大で約 18 mL/kg」（70 kg で約 1.3 L。全血液量の約 4 分の 1）（<a href="https://doi.org/10.1186/s13054-016-1438-7" target="_blank" rel="noopener">Magder 2016</a>、本文）。</td><td><button type="button" class="ref" data-id="4要素-4">4要素-4</button></td></tr><tr><td>C3-1 介入</td><td>右房圧　増やす：陽圧換気</td><td>陽圧で上がるのは右房の内圧で、経壁圧（＝ 前負荷）は下がる。しかも平均体血管充満圧も一緒に上がる（気道内圧 0 → 15 cmH₂O で右房圧 7.3 → 10.0、平均体血管充満圧 10.2 → 12.7 mmHg、圧較差は不変のまま 1 回拍出量が 23% 減、<a href="https://doi.org/10.1152/jappl.2000.88.3.926" target="_blank" rel="noopener">Jellinek 2000</a>）。「右房圧を上げる」の 1 行で済ませず、注記して C5 へ送る。</td><td><button type="button" class="ref" data-id="4要素-17">4要素-17</button> <button type="button" class="ref" data-id="PV心肺-7">PV心肺-7</button></td></tr><tr><td>C3-2 評価</td><td>EF（収縮）、TAPSE、脈圧（収縮）、E/e′、左室圧立ち上がり速度</td><td>脈圧は 1 回拍出量と動脈の硬さで決まる（→ C3-3）。TAPSE は右室（→ 右室の評価）。E/e′ は充満圧の推定。「収縮」「拡張と充満圧」「右室」の 3 つの箱に分ける。</td><td><button type="button" class="ref" data-id="4要素-3">4要素-3</button></td></tr><tr><td>C3-2</td><td>心拡張力</td><td>「拡張能」。吸い込む力のように読め、標準の用語でもない。</td><td><button type="button" class="ref" data-id="4要素-23">4要素-23</button></td></tr><tr><td>C3-3 後負荷生理</td><td>SVR：血圧は細動脈以遠で生じる</td><td>「平均圧の降下の大部分は細動脈で起きる」。病態生理の「弁狭窄」は動脈ではなく弁の負荷なので、書き分ける。</td><td><button type="button" class="ref" data-id="4要素-13">4要素-13</button></td></tr><tr><td>C3-4</td><td>不整脈：AF、除細動を要する、徐脈／遅め：拡張障害</td><td>「除細動を要する」は治療なので介入へ。「拡張障害は遅め」は一律には成り立たない（弛緩が遅い心臓は遅め、硬くて小さい心室は早め）。</td><td><button type="button" class="ref" data-id="4要素-11">4要素-11</button> <button type="button" class="ref" data-id="4要素-26">4要素-26</button></td></tr><tr><td>B4</td><td>一回換気量より駆動圧かも／VCVはフロー一定／吸気時間：流量波形が０に戻るか</td><td>駆動圧は「目標」ではなく「警報」として書く（下の最先端の表）。一定流量は従量式の定義ではなく既定の波形。「0 に戻るか」は吸気と呼気で意味が違うので 2 行に分ける。</td><td><button type="button" class="ref" data-id="換気-7">換気-7</button> <button type="button" class="ref" data-id="換気-12">換気-12</button> <button type="button" class="ref" data-id="換気-11">換気-11</button></td></tr></tbody></table></div>
+<p>ほかに、題の言い換えの提案があります。C1「大循環」は日本語では体循環（肺循環の対）の意味に読まれるので「全身の酸素需給」、C2「末梢循環」は中身に合わせて「臓器灌流」など <button type="button" class="ref" data-id="運搬灌流-24">運搬灌流-24</button>。B の見出しは、B3・B4 を含むので「肺で O₂ を血液に載せ、CO₂ を降ろす」など <button type="button" class="ref" data-id="全体-11">全体-11</button>。</p>
+<h2>構成と順番の変更（要点）</h2>
+<ol><li><b>C2 を「圧と灌流」の基礎に絞る</b>（以前の未決の提案。全担当が採用を勧める）。順は「なぜ圧が要るか → 流量 ＝ 圧較差 ÷ 抵抗 → 臓器灌流圧 → 自己調節 → 灌流の評価 → 血圧の構成要素（C3 への橋）」。静脈側の式と負荷・無負荷血液量は C3-1 へ、臨界閉鎖圧を入れた動脈側の式は C3-3 の上級メモへ、毛細血管の話は最後の発展（C6）へ。<button type="button" class="ref" data-id="全体-8">全体-8</button> <button type="button" class="ref" data-id="運搬灌流-5">運搬灌流-5</button></li><li><b>C2 の【未記入】を最優先で埋める。</b> MAP − CVP ＝ CO × SVR と CO ＝ HR × SV（1 回拍出量を決めるのが前負荷・収縮力・後負荷）。見出しの「DO₂ は代償機構があるが、血圧は保たねばならん」は、圧にも自己調節という代償があるので、「流量の不足は摂取率で、圧の不足は自己調節で代償できるが、どちらにも限界がある」に言い直す。<button type="button" class="ref" data-id="全体-3">全体-3</button> <button type="button" class="ref" data-id="運搬灌流-8">運搬灌流-8</button></li><li><b>C3 の冒頭に「4 要素の地図」と「PV loop の読み方」を置く</b>（以前の未決の提案。採用を勧める）。ラプラスの式はここで 1 回だけ。「【？】心臓特性と心外部で分ける？」への答えは、枝は分けずに、この地図の色分けで示す。C4 は「4 要素を同時に動かす」に専念する。<button type="button" class="ref" data-id="4要素-5">4要素-5</button> <button type="button" class="ref" data-id="全体-9">全体-9</button> <button type="button" class="ref" data-id="PV心肺-2">PV心肺-2</button> <button type="button" class="ref" data-id="全体-17">全体-17</button></li><li><b>C3-1 の生理は、心臓側（フランク・スターリング）を先に</b>、回路側（血液の場所 → 負荷・無負荷血液量 → 平均体血管充満圧 → 静脈還流曲線）を後に、最後に交点。脈圧変動の原理は 1 枚だけ C3-1 に前借りし、成立条件は C5 に置く。<button type="button" class="ref" data-id="4要素-16">4要素-16</button> <button type="button" class="ref" data-id="全体-13">全体-13</button> <button type="button" class="ref" data-id="PV心肺-3">PV心肺-3</button></li><li><b>C3 の最後にまとめを置く</b>：低血圧を「どこが動いたか」で分ける表、薬と手技 × 4 要素の表、輸液か昇圧薬かの 2 × 2。<button type="button" class="ref" data-id="4要素-6">4要素-6</button> <button type="button" class="ref" data-id="全体-6">全体-6</button></li><li><b>右室を C4 の小項目から出し、C4 と C5 の間に独立させる。</b> 4 要素と同じ型（生理 → 病態生理 → 評価 → 介入）。<button type="button" class="ref" data-id="PV心肺-4">PV心肺-4</button></li><li><b>B2 は「換気血流比の軸」1 本にまとめる</b>（シャント ← 低 V/Q ← 正常 → 高 V/Q → 死腔）。死腔の詳細は B3 へ、PvO₂ は B2 の最後に「肺の外の因子」として、拡散は後ろへ。「全身麻酔で起きること（機能的残気量の低下 → 気道閉塞と無気肺）」を B2 に新設する。<button type="button" class="ref" data-id="ガス交換-1">ガス交換-1</button> <button type="button" class="ref" data-id="ガス交換-6">ガス交換-6</button></li><li><b>B3 の順は</b>「産生 → 運搬 → PaCO₂ の式と死腔 → 換気の調節 → 異常の原因 → 体への影響 → 測る（EtCO₂）」。<button type="button" class="ref" data-id="ガス交換-3">ガス交換-3</button></li><li><b>B3 と B4 の間に「無呼吸で何が起きるか」</b>（前酸素化、無呼吸に耐えられる時間、CO₂ の上がり方）。B1〜B3 を全部使う場面で、気道（A）からも参照できる。<button type="button" class="ref" data-id="ガス交換-7">ガス交換-7</button></li><li><b>B4 は、麻酔器（ガスの流れシミュレータ）を最初へ、モードを各設定の前へ、メカニカルパワーを DOPE の前へ。</b> これは以前に決めた順を変える提案です。最後に「覚醒・抜管と術後」「状況ごとの修正」を足す。<button type="button" class="ref" data-id="換気-4">換気-4</button> <button type="button" class="ref" data-id="全体-19">全体-19</button></li><li><b>最後に「C6 発展：微小循環」と「まとめ」を置き、0 目的に戻る</b>（以前の未決の提案）。<button type="button" class="ref" data-id="全体-6">全体-6</button> <button type="button" class="ref" data-id="運搬灌流-20">運搬灌流-20</button> <button type="button" class="ref" data-id="横断-26">横断-26</button></li></ol>
+<h2>3 つのレベルの分け方</h2>
+<p><b>地図は 1 枚のまま、項目名の頭に【研】【専】【上】の印を付ける</b>のを勧めます。地図を 3 枚に分けると、数値や順番の修正を 3 か所に入れることになり、ずれます。中項目の下をレベル別の枝に分けると、「生理 → 病態生理 → 評価 → 介入」の型と交差して、上から話す順が崩れます。構成マップのページは【 】の中を札として表示するので、いまのまま使えます。<button type="button" class="ref" data-id="全体-1">全体-1</button></p>
+<ul><li>印はレベルが変わる項目にだけ付け、子は親の印を引き継ぐ。</li><li>各中項目の先頭に【研】の「要点 1 枚」を置く。あるレベルの講義は「そのレベル以下の印の項目を、地図の順のまま話す」と決める。</li><li>上級だけの話題（論争、試験、新しい指標）は各章の末尾に集める。</li></ul>
+<div class="tablebox"><table><thead><tr><th>レベル</th><th>到達目標</th><th>主な道具</th></tr></thead><tbody><tr><td>研修医</td><td>SpO₂ の低下、EtCO₂ の変化、低血圧を、「酸素の流れのどこか」「4 要素のどれか」で言葉にし、最初の一手を出せる。</td><td>式 4 本（肺胞気式、PaCO₂ の式、MAP − CVP ＝ CO × SVR、CO ＝ HR × SV）と 3 つの表（低酸素血症、EtCO₂ の急な低下、低血圧）</td></tr><tr><td>専攻医</td><td>同じ式に数値を入れ、図の上で介入の結果を先に言える。指標が成り立つ条件を言える。</td><td>シャントの式、死腔の式、運動方程式と時定数、DO₂・VO₂・摂取率、静脈還流曲線と心機能曲線、PV loop、輸液反応性の各テストの条件、Eadyn</td></tr><tr><td>上級</td><td>式の仮定が崩れる場面と、試験で決着していない点を説明し、自施設のやり方に落とせる。</td><td>臨界閉鎖圧、改訂スターリング、ガイトンのモデルへの批判、全身と微小循環の乖離、Eadyn の限界、メカニカルパワー、個別化 PEEP と血圧目標の試験</td></tr></tbody></table></div>
+<p>研修医だけで通す道順は「0 → B1 → B2 の機序 → B3 の原因と EtCO₂ → B4 の初期設定とトラブル対応 → C1 の DO₂ の式 → C2 の灌流圧 → 血圧の構成要素 → C3-1〜C3-4 の各 1〜2 枚 → C5 の静脈還流 → まとめ」です。いまの地図では「血圧の構成要素【未記入】」で道が切れます。各項目の割り当ては「レベル分け表」にあります。<button type="button" class="ref" data-id="全体-3">全体-3</button> <button type="button" class="ref" data-id="全体-4">全体-4</button> <button type="button" class="ref" data-id="4要素-7">4要素-7</button></p>
+<p>既存の初期研修医向けカリキュラム（気道 8・呼吸 3・循環 8 コマ）との関係は、地図を「親」、19 コマを「研修医レベルの切り出し」と位置づけ、中身を二重に持たないのがよい、という提案です。<button type="button" class="ref" data-id="全体-10">全体-10</button></p>
+<h2>Eadyn の置き場所</h2>
+<p><b>結論：C3-3 後負荷の「適切な後負荷の評価とは」の最後に、「動的指標」として置く。</b> 定義と使い道は専攻医、限界と論争は上級。Eadyn は dynamic arterial elastance（動的動脈エラスタンス）の略で、脈圧変動（pulse pressure variation、PPV）を 1 回拍出量変動（stroke volume variation、SVV）で割った値です。</p>
+<h3>やさしい説明</h3>
+<p>人工呼吸の 1 呼吸のあいだに、心臓が 1 回に送り出す量（1 回拍出量）は少し増えたり減ったりします。それにつれて、血圧の上と下の差（脈圧）も揺れます。Eadyn は「脈圧の揺れの割合 ÷ 1 回拍出量の揺れの割合」です。1 回拍出量が 10% 揺れたときに脈圧が 12% 揺れれば 1.2、6% しか揺れなければ 0.6。つまり「送り出す量を増やしたとき、圧がどれだけついてくるか」の目安です。バネにたとえると、引っぱった長さに対して力がどれだけ増えるか（バネの硬さ）を、その場の小さな揺れから読んでいることになります。</p>
+<h3>正確な説明</h3>
+<ul><li>Eadyn ＝ PPV ÷ SVV。PPV ＝（脈圧の最大 − 最小）÷ その平均、SVV も同じ形なので、Eadyn ＝（脈圧の変化 ÷ 1 回拍出量の変化）÷（平均の脈圧 ÷ 平均の 1 回拍出量）。つまり「1 呼吸の中での動的な傾き」を「静的な比」で割った、単位のない数です。</li><li>Ea（effective arterial elastance、実効動脈エラスタンス ＝ 収縮末期圧 ÷ 1 回拍出量、単位 mmHg/mL）とは別の量です。名前に反して、動脈の硬さや血管の張りの目盛りでもありません。ウサギでは、フェニレフリンで 0.89 → 0.49 に下がり、ニトロプルシドで 0.80 → 1.28 に上がりました（<a href="https://doi.org/10.1093/bja/aex070" target="_blank" rel="noopener">Monge García 2017</a>）。</li><li>使い道は 2 つ。① 輸液で流量が増える低血圧の患者で、「血圧も上がるか」。最初の報告は 25 例で、0.89 超なら輸液で平均動脈圧が上がる（曲線下面積 0.986）（<a href="https://doi.org/10.1186/cc9420" target="_blank" rel="noopener">Monge García 2011</a>）。脈圧変動と 1 回拍出量変動を別々の信号から求めた検証では 0.73 以上（53 例 80 回、曲線下面積 0.94、境界域 0.72〜0.88）（<a href="https://doi.org/10.1186/s13054-014-0626-6" target="_blank" rel="noopener">Monge García 2014</a>）。② ノルアドレナリンを減らすと血圧が下がるか。0.94 未満なら下がる（35 例、曲線下面積 0.87）（<a href="https://doi.org/10.1186/s13054-014-0732-5" target="_blank" rel="noopener">Guinot 2015</a>）。心臓手術後の血管麻痺 118 例の無作為化試験では、Eadyn を使う減量手順でノルアドレナリンの投与時間が 17 時間、対照は 39 時間でした（<a href="https://doi.org/10.1007/s00134-016-4666-z" target="_blank" rel="noopener">Guinot 2017</a>）。</li><li>限界。8 研究 323 例の統合では曲線下面積 0.92 ですが、閾値は 0.65〜0.89 とばらつき、<b>手術室の患者に限ると 0.72</b> に落ちます（<a href="https://doi.org/10.1186/s13613-021-00909-2" target="_blank" rel="noopener">Zhou 2021</a>）。脈圧変動が使える条件（調節換気、洞調律、十分な 1 回換気量など）をそのまま引き継ぎます。同じ動脈圧波形から 2 つの変動を出す機器では、2 つが独立ではありません。2026 年の総説も、臨床の根拠は限られ、不均一で、選ばれた集団に偏るとしています（<a href="https://doi.org/10.1097/ALN.0000000000006352" target="_blank" rel="noopener">Alvarado-Sánchez 2026</a>）。講義では「判断の補助。単独では決めない」と添えるのが安全です。</li></ul>
+<h3>地図での置き方</h3>
+<div class="tablebox"><table><thead><tr><th>場所</th><th>置くもの</th><th>レベル</th></tr></thead><tbody><tr><td>C3-3「適切な後負荷の評価とは」の最後（主な置き場所）</td><td>「動的指標：Eadyn ＝ 脈圧変動 ÷ 1 回拍出量変動（圧反応性）」。定義、2 つの使い道、前提。</td><td>専攻医</td></tr><tr><td>その下の枝</td><td>限界と論争（同じ波形から出す問題、手術室での成績、昇圧薬で下がること、無作為化試験）</td><td>上級</td></tr><tr><td>C3-1「輸液反応性」の末尾</td><td>1 行：「流量が増えても血圧が上がるとは限らない → C3-3」</td><td>専攻医</td></tr><tr><td>C3 のまとめ</td><td>輸液か昇圧薬かの 2 × 2（脈圧変動・1 回拍出量変動の高低 × Eadyn の高低）</td><td>専攻医</td></tr><tr><td>C4「カップリング」</td><td>1 行：「名前は似ているが Ea とは別物」</td><td>専攻医</td></tr><tr><td>C5（脈圧変動の成立条件）と B4「一回換気量」</td><td>1 行：「1 回換気量 8 mL/kg 未満では読めない。成立条件は脈圧変動と同じ」</td><td>専攻医</td></tr></tbody></table></div>
+<p>理由は 2 つです。答える問い（この低血圧は輸液で上がるか、昇圧薬か）が動脈側の評価であること。そして、脈圧変動・1 回拍出量変動（C3-1）と、動脈コンプライアンス・Ea（C3-3 の生理）が出そろう最初の場所がここであること。静的な指標（SVR、Ea）の後に動的な指標を置く並びは、前負荷の「静的な評価 → 輸液反応性」と同じ形になります。<button type="button" class="ref" data-id="4要素-1">4要素-1</button> <button type="button" class="ref" data-id="4要素-2">4要素-2</button> <button type="button" class="ref" data-id="PV心肺-1">PV心肺-1</button> <button type="button" class="ref" data-id="横断-2">横断-2</button> <button type="button" class="ref" data-id="運搬灌流-13">運搬灌流-13</button> <button type="button" class="ref" data-id="換気-22">換気-22</button></p>
+<p>担当の 1 つは「C5 の末尾」を推しました <button type="button" class="ref" data-id="全体-2">全体-2</button>。脈圧変動の詳しい原理が出そろうのは C5 だから、という理由です。C3-1 に原理を 1 枚前借りすれば前提は足りること、C5 の末尾では昇圧薬の話（C3-3 の介入）から離れることから、C3-3 を勧めます。この担当が挙げた注意（後負荷の「生理」の並びには入れない、Ea とは別物と明記する）は、C3-3 に置く場合もそのまま生かします。</p>
+<h2>漏れている内容（基礎）</h2>
+<p>優先度の高いものを章ごとに挙げます。中身と根拠は、札を押すと開きます。</p>
+<div class="tablebox"><table><thead><tr><th>章</th><th>足すもの</th></tr></thead><tbody><tr><td>0・A</td><td>酸素カスケードの図、主式、組織低酸素の型 <button type="button" class="ref" data-id="全体-7">全体-7</button> <button type="button" class="ref" data-id="ガス交換-17">ガス交換-17</button>。気道と呼吸をつなぐ 1 枚（前酸素化 ＝ 肺に酸素を貯める）<button type="button" class="ref" data-id="全体-20">全体-20</button></td></tr><tr><td>B1・B2</td><td>A-aDO₂ と P/F 比（B2 への入口）<button type="button" class="ref" data-id="ガス交換-5">ガス交換-5</button>。酸素解離曲線の中身、酸素含量、SpO₂ の読み方と限界 <button type="button" class="ref" data-id="ガス交換-10">ガス交換-10</button> <button type="button" class="ref" data-id="横断-23">横断-23</button>。酸素が効く低酸素・効きにくい低酸素 <button type="button" class="ref" data-id="ガス交換-9">ガス交換-9</button>。全身麻酔で起きること <button type="button" class="ref" data-id="ガス交換-6">ガス交換-6</button></td></tr><tr><td>B3</td><td>PaCO₂ の式 <button type="button" class="ref" data-id="ガス交換-3">ガス交換-3</button>。死腔の内訳と式 <button type="button" class="ref" data-id="ガス交換-12">ガス交換-12</button>。換気の調節（なぜ換気が減るのか）<button type="button" class="ref" data-id="ガス交換-13">ガス交換-13</button> <button type="button" class="ref" data-id="横断-5">横断-5</button> <button type="button" class="ref" data-id="全体-18">全体-18</button>。EtCO₂ の読み方を 4 段に <button type="button" class="ref" data-id="ガス交換-14">ガス交換-14</button></td></tr><tr><td>B の橋</td><td>無呼吸で何が起きるか <button type="button" class="ref" data-id="ガス交換-7">ガス交換-7</button> <button type="button" class="ref" data-id="横断-4">横断-4</button>。循環が呼吸の数字を動かす 4 つの道 <button type="button" class="ref" data-id="全体-11">全体-11</button></td></tr><tr><td>B4</td><td>麻酔で肺に起きること <button type="button" class="ref" data-id="換気-5">換気-5</button>。何が肺を傷めるか <button type="button" class="ref" data-id="換気-6">換気-6</button>。プラトー圧と駆動圧の測り方 <button type="button" class="ref" data-id="換気-8">換気-8</button>。リクルートメント手技 <button type="button" class="ref" data-id="換気-14">換気-14</button>。覚醒・抜管、筋弛緩の残存、術後肺合併症 <button type="button" class="ref" data-id="換気-9">換気-9</button> <button type="button" class="ref" data-id="換気-10">換気-10</button> <button type="button" class="ref" data-id="換気-20">換気-20</button>。状況ごとの修正 <button type="button" class="ref" data-id="換気-21">換気-21</button></td></tr><tr><td>C1</td><td>Hb というつまみ <button type="button" class="ref" data-id="運搬灌流-14">運搬灌流-14</button>。周術期に酸素消費を動かすもの <button type="button" class="ref" data-id="運搬灌流-7">運搬灌流-7</button> <button type="button" class="ref" data-id="横断-3">横断-3</button>。需給を読む 3 つの数字 <button type="button" class="ref" data-id="運搬灌流-12">運搬灌流-12</button> <button type="button" class="ref" data-id="横断-1">横断-1</button>。二相性の図と臨界 DO₂ <button type="button" class="ref" data-id="運搬灌流-6">運搬灌流-6</button></td></tr><tr><td>C2</td><td>灌流の評価 <button type="button" class="ref" data-id="運搬灌流-9">運搬灌流-9</button>。自己調節の中身 <button type="button" class="ref" data-id="運搬灌流-11">運搬灌流-11</button>。全身の調節（圧受容器反射。麻酔で鈍る）<button type="button" class="ref" data-id="横断-6">横断-6</button>。4 つの血圧の意味、どこの高さの圧か <button type="button" class="ref" data-id="運搬灌流-8">運搬灌流-8</button> <button type="button" class="ref" data-id="運搬灌流-16">運搬灌流-16</button> <button type="button" class="ref" data-id="横断-20">横断-20</button></td></tr><tr><td>C3</td><td>輸液反応性のテストを「閾値・成績・使えない条件」の表に <button type="button" class="ref" data-id="4要素-8">4要素-8</button> <button type="button" class="ref" data-id="横断-9">横断-9</button>。入れるかどうかの判断 <button type="button" class="ref" data-id="4要素-9">4要素-9</button>。昇圧薬は静脈にも効く <button type="button" class="ref" data-id="4要素-10">4要素-10</button> <button type="button" class="ref" data-id="横断-11">横断-11</button>。導入後低血圧と麻酔薬 × 4 要素 <button type="button" class="ref" data-id="4要素-12">4要素-12</button>。時変エラスタンス <button type="button" class="ref" data-id="4要素-22">4要素-22</button>。反射と徐脈（脊髄くも膜下麻酔）<button type="button" class="ref" data-id="4要素-11">4要素-11</button>。心臓自身の需給 <button type="button" class="ref" data-id="横断-21">横断-21</button></td></tr><tr><td>C4・右室・C5</td><td>病態のループ、薬と麻酔のループ <button type="button" class="ref" data-id="PV心肺-13">PV心肺-13</button> <button type="button" class="ref" data-id="PV心肺-14">PV心肺-14</button>。右室の 4 段 <button type="button" class="ref" data-id="PV心肺-4">PV心肺-4</button>。経壁圧と圧の伝わりやすさ <button type="button" class="ref" data-id="PV心肺-5">PV心肺-5</button>。陰圧ではすべて逆（陰圧性肺水腫、離脱時の心不全）<button type="button" class="ref" data-id="PV心肺-8">PV心肺-8</button>。麻酔中に効いてくる場面 <button type="button" class="ref" data-id="PV心肺-15">PV心肺-15</button></td></tr><tr><td>まとめ</td><td>3 つの表と症例 <button type="button" class="ref" data-id="全体-6">全体-6</button>。患者で変わる係数（妊婦・小児・肥満・高齢者）<button type="button" class="ref" data-id="横断-25">横断-25</button></td></tr></tbody></table></div>
+<p>輸液反応性については、手術室での成績を数字で入れておく価値があります。手術室の研究の統合では、脈圧変動の曲線下面積は 0.77、1 回拍出量変動は 0.76 で、境界域に入る患者が半数強でした（<a href="https://doi.org/10.1186/s13054-023-04706-0" target="_blank" rel="noopener">Messina 2023</a>）。脈圧変動は 1 回換気量 8 mL/kg 以上でないと当てにならず（<a href="https://doi.org/10.1007/s00134-005-2586-4" target="_blank" rel="noopener">De Backer 2005</a>）、ICU ではすべての条件を満たす患者は 2% でした（<a href="https://doi.org/10.1093/bja/aet442" target="_blank" rel="noopener">Mahjoub 2014</a>）。1 回換気量を 6 から 8 mL/kg に 1 分間だけ上げ、脈圧変動が 3.5 ポイント以上増えるかを見る方法があります（<a href="https://doi.org/10.1097/CCM.0000000000002183" target="_blank" rel="noopener">Myatra 2017</a>）。B4 の肺保護換気と C3-1 の指標が互いの条件になる、という B と C の橋になります。</p>
+<h2>最先端として入れる内容</h2>
+<p>上級の層は、「生理学的な予想 → 無作為化試験の結果 → ずれた理由」の 3 段でそろえると、0 目的と 4 要素に戻る締めになります。最後のまとめに 1 枚の表として置き、各章からは参照にします。<button type="button" class="ref" data-id="全体-16">全体-16</button> <button type="button" class="ref" data-id="横断-12">横断-12</button></p>
+<div class="tablebox"><table><thead><tr><th>何を目標にしたか</th><th>試験</th><th>結果</th></tr></thead><tbody><tr><td>血圧の目標を高くする</td><td><a href="https://doi.org/10.7326/M22-3157" target="_blank" rel="noopener">POISE-3</a>（非心臓手術）</td><td>主要評価項目は 13.9% 対 14.0% で差なし</td></tr><tr><td>血圧の目標を個別に決める</td><td><a href="https://doi.org/10.1001/jama.2025.17235" target="_blank" rel="noopener">IMPROVE-multi</a>（腹部大手術、夜間血圧に合わせる）</td><td>33.5% 対 30.5% で差なし</td></tr><tr><td>流量を最大にする</td><td><a href="https://doi.org/10.1136/bmj-2024-080439" target="_blank" rel="noopener">OPTIMISE II</a>（消化管大手術、心拍出量を指標に輸液＋少量の強心薬）</td><td>感染は減らず、24 時間以内の心イベントは 3.0% 対 1.7% で増加</td></tr><tr><td>低血圧を予測して先に動く</td><td><a href="https://doi.org/10.1097/ALN.0000000000005355" target="_blank" rel="noopener">低血圧予測指標の多施設試験</a>（腹部手術）</td><td>急性腎障害も合併症全体も減らず</td></tr><tr><td>PEEP を駆動圧で個別に高くする</td><td><a href="https://doi.org/10.1001/jama.2025.23373" target="_blank" rel="noopener">DESIGNATION</a>（開腹手術）</td><td>肺合併症は 19.8% 対 17.4% で減らず、低血圧は 54.0% 対 45.0% で増加</td></tr><tr><td>片肺換気で高い PEEP と肺を開く手技</td><td><a href="https://doi.org/10.1016/S2213-2600%2825%2900330-3" target="_blank" rel="noopener">PROTHOR</a>（胸部手術）</td><td>肺合併症は 53.6% 対 56.4% で差なし、低血圧は 37.3% 対 14.3%</td></tr><tr><td>組織の指標を目標に、原因を見て手を選ぶ</td><td><a href="https://doi.org/10.1001/jama.2025.20402" target="_blank" rel="noopener">ANDROMEDA-SHOCK-2</a>（敗血症性ショック、ICU）</td><td>複合評価項目で優越（勝率比 1.16）。主に臓器補助の期間が短くなったことによる</td></tr></tbody></table></div>
+<p>指針も同じ向きです。欧州麻酔集中治療学会の 2025 年の声明は、術中の平均動脈圧を 60 mmHg より上に保つこと、1 回拍出量や心拍出量を一律に最大化しないこと、輸液反応性があるというだけで輸液しないことを勧めています（<a href="https://doi.org/10.1097/EJA.0000000000002174" target="_blank" rel="noopener">Saugel 2025</a>）。2024 年の国際合意は、静脈圧やコンパートメント圧が高いときは目標を上げること、低血圧は推定される原因に基づいて治療することを勧めています（<a href="https://doi.org/10.1016/j.bja.2024.04.046" target="_blank" rel="noopener">Saugel 2024</a>）。結びの 1 行は「数字を上げるのではなく、原因を見て必要な分だけ動かす」。</p>
+<p>ほかに挙がった最先端の話題：酸素の目標値と術中の吸入酸素濃度 <button type="button" class="ref" data-id="ガス交換-19">ガス交換-19</button> <button type="button" class="ref" data-id="ガス交換-20">ガス交換-20</button>、前酸素化と無呼吸酸素化の試験 <button type="button" class="ref" data-id="ガス交換-18">ガス交換-18</button>、皮膚の色とパルスオキシメータ <button type="button" class="ref" data-id="ガス交換-21">ガス交換-21</button>、メカニカルパワーとフロー制御換気 <button type="button" class="ref" data-id="換気-17">換気-17</button> <button type="button" class="ref" data-id="換気-25">換気-25</button>、自発呼吸による肺傷害 <button type="button" class="ref" data-id="換気-18">換気-18</button>、ガイトンのモデルをめぐる論争 <button type="button" class="ref" data-id="4要素-28">4要素-28</button> <button type="button" class="ref" data-id="横断-17">横断-17</button>、改訂スターリングの論争 <button type="button" class="ref" data-id="横断-16">横断-16</button>、静脈うっ血の超音波評価の根拠の範囲 <button type="button" class="ref" data-id="4要素-20">4要素-20</button> <button type="button" class="ref" data-id="横断-29">横断-29</button>、右室と肺動脈の釣り合い <button type="button" class="ref" data-id="PV心肺-20">PV心肺-20</button>、補助循環のループ <button type="button" class="ref" data-id="PV心肺-21">PV心肺-21</button>、ベッドサイドでの PV loop の推定 <button type="button" class="ref" data-id="PV心肺-22">PV心肺-22</button>、微小循環を見る・組織の酸素を測る <button type="button" class="ref" data-id="運搬灌流-20">運搬灌流-20</button>、血圧の連続測定と昇圧薬の自動制御 <button type="button" class="ref" data-id="横断-14">横断-14</button>。</p>
+<h2>担当の間で意見が割れた点と、まとめ役の推奨</h2>
+<div class="tablebox"><table><thead><tr><th>論点</th><th>割れ方</th><th>推奨</th></tr></thead><tbody><tr><td>Eadyn の置き場所</td><td>C3-3 の評価（4 担当。人工呼吸の担当は「C3-3 か C5」）／C5 の末尾（1 担当）</td><td>C3-3 の評価。上の節のとおり。</td></tr><tr><td>需要側と需給の読み方</td><td>C1 に足す（2 担当）／C の後に新しい章（1 担当）</td><td>C1 に足す。地図にはすでに VO₂ と O₂ER が C1 にある。最後のまとめで症例に使って回収する。</td></tr><tr><td>右室</td><td>C4 の中で広げる／C4 と C5 の間に独立</td><td>独立させる。C5 の 4 項目のうち 2 つ（右室後負荷、左室充満）は右室の性質が前提。</td></tr><tr><td>麻酔で肺に起きること（機能的残気量の低下と無気肺）</td><td>B2（シャントと低 V/Q の後）／B4（力学の前）</td><td>本体は B2。B4 の冒頭には参照の 1 枚だけ置く。機序を 1 回で済ませる。</td></tr><tr><td>無呼吸と前酸素化</td><td>B1 の直後／B3 と B4 の間／A に 1 枚</td><td>B3 と B4 の間（CO₂ の動きも使うので）。A には橋の 1 枚だけ置く。</td></tr><tr><td>酸素含量の式</td><td>C1 から B2 へ移す／C1 に置いたまま B2 で 1 行</td><td>初出は B2（シャントの説明に含量が要る）。C1 では DO₂ の式の中で再掲する。</td></tr><tr><td>低血圧予測指標</td><td>C2 の発展／C3 のまとめの発展／C4 の末尾</td><td>画面の読み方は C3 のまとめの発展、試験の結果は最後の表。</td></tr><tr><td>B4 の順</td><td>モードを運動方程式の直後／力学と傷害の後</td><td>どちらでも「各設定の前」。以前に決めた順を変えるかどうかを決めていただく（下）。</td></tr></tbody></table></div>
+<h2>まとめ役からの追加候補（文献は未照合）</h2>
+<p>提案 174 件にも地図にも入っていない話題です。入れるかどうかの判断材料として挙げます。中身の文献確認はしていません。</p>
+<div class="tablebox"><table><thead><tr><th>話題</th><th>置くなら</th><th>レベル</th></tr></thead><tbody><tr><td>肺の中の換気と血流の重力による分布（West の zone）</td><td>B2 の「換気血流比の軸」の前</td><td>専攻医</td></tr><tr><td>気道抵抗と呼吸仕事量（気管チューブの径。ハーゲン・ポアズイユの式は気道にも使える）</td><td>B4 の力学。C2 のポアズイユと相互参照</td><td>専攻医</td></tr><tr><td>肺の水分バランス（肺でのスターリング力、リンパ）</td><td>B2 の肺水腫、または C3-1 の輸液耐性</td><td>専攻医</td></tr><tr><td>心筋の興奮収縮連関と、強心薬の作用点</td><td>C3-2 の生理と介入</td><td>専攻医</td></tr><tr><td>血管平滑筋のトーヌス調節と血管麻痺の機序、昇圧薬の受容体</td><td>C3-3 の生理と介入</td><td>専攻医〜上級</td></tr><tr><td>心拍出量の測り方と精度（熱希釈、食道ドプラ、心エコー、動脈圧波形解析）</td><td>C3 の冒頭、または C1</td><td>専攻医</td></tr><tr><td>経食道心エコーで 4 要素を見る（ご自身の強みが生きる所）</td><td>C3 の各「評価」</td><td>専攻医</td></tr><tr><td>ショックの古典的な 4 分類と、低血圧の表の対応</td><td>C3 のまとめ</td><td>研修医</td></tr><tr><td>中心静脈圧の波形の読み方</td><td>右室の評価、または C3-1</td><td>専攻医</td></tr><tr><td>高酸素の循環への作用（血管収縮）</td><td>B2 の「酸素の目標値」</td><td>上級</td></tr><tr><td>扱わない範囲の宣言（酸塩基平衡の各論、輸液製剤、輸血の実務、大気圧の変動）</td><td>0 目的の直後</td><td>全レベル</td></tr></tbody></table></div>
+<h2>決めていただきたいこと</h2>
+<ol><li><b>レベルの印</b>を【研】【専】【上】で付ける形でよいか。</li><li><b>需要側と需給の読み方</b>を C1 に足すか、C の後に新しい章として立てるか。</li><li><b>右室</b>を独立させるか（C4 → 右室 → C5 の順になり、番号を振り直すことになります）。</li><li><b>B4 の順</b>（以前の決定）を変えるか。変更点は「モードを各設定の前へ」「メカニカルパワーを DOPE の前へ」「麻酔器を最初へ」の 3 つです。</li><li><b>C2 を基礎に絞る案、PV loop の読み方を C3 の冒頭に前倒しする案、脈圧変動の原理を 1 枚だけ C3-1 に置く案</b>（以前から未決の 3 つ）を採るか。</li><li><b>B4「腹側中心」</b>は、前胸壁側の意味か、横隔膜側の意味か。</li><li><b>C3-2「心臓の形」</b>で話したい中身（「形と壁応力：半径・壁厚・肥大の型」に改める提案があります <button type="button" class="ref" data-id="4要素-15">4要素-15</button>）。</li><li><b>毛細血管径の 7 因子</b>の出どころ。項目ごとの裏づけは見つかりましたが、7 つを 1 つの一覧にした出典は見つかっていません <button type="button" class="ref" data-id="運搬灌流-4">運搬灌流-4</button>。講義資料や教科書からの引用であれば、出典を教えてください。</li></ol></div></section>
+  <section class="view" id="v-outline"><div class="prose"><h2>変更後の章立て案</h2>
+<p>提案を採り入れた場合の全体像です。担当の間で割れた点は、まとめ役の推奨のほうで書いてあります。項目名は地図の文言をなるべく保ちました。地図にあってここに書いていない下位の項目は、そのまま残る想定です。</p></div><div class="legend"><span><span class="mk mk-add" style="display:inline-block;width:1.5em;text-align:center;border-radius:4px">＋</span> 新設</span><span><span class="mk mk-move" style="display:inline-block;width:1.5em;text-align:center;border-radius:4px">→</span> 移動</span><span><span class="mk mk-edit" style="display:inline-block;width:1.5em;text-align:center;border-radius:4px">△</span> 書き換え</span><span><span class="mk mk-del" style="display:inline-block;width:1.5em;text-align:center;border-radius:4px">×</span> 統合・削除</span><span><span class="mk mk-keep" style="display:inline-block;width:1.5em;text-align:center;border-radius:4px">＝</span> そのまま</span><span><span class="chip lv lv-res">研</span> 研修医</span><span><span class="chip lv lv-fel">専</span> 専攻医</span><span><span class="chip lv lv-sen">上</span> 上級</span><span><span class="chip lv lv-all">全</span> 全レベル</span><span>灰色の札＝根拠になった提案（押すと一覧でその提案を表示）</span></div><ul class="tree"><li class="h1"><div class="row"><span class="tx">0 目的</span></div><ul><li class=""><div class="row"><span class="mk mk-keep" title="そのまま">＝</span><span class="tx">組織における酸素需給バランスの維持</span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>酸素カスケードの図（吸入気 → 肺胞 → 動脈血 → 毛細血管 → ミトコンドリア）。段ごとに受け持つ章を書き、各章の冒頭で「現在地」として再掲する <button type="button" class="ref" data-id="全体-7">全体-7</button> <button type="button" class="ref" data-id="ガス交換-17">ガス交換-17</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>主式を 1 枚：DO₂ ＝ 心拍出量 × 動脈血酸素含量、摂取率 ＝ VO₂ ÷ DO₂。どの項をどの章が受け持つか <button type="button" class="ref" data-id="全体-7">全体-7</button> <button type="button" class="ref" data-id="横断-26">横断-26</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>組織低酸素の型（低酸素性・貧血性・循環性・細胞が使えない型）と、需要の増加 <button type="button" class="ref" data-id="全体-7">全体-7</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-all" title="全レベル">全</span>3 つのレベルの到達目標と、扱わないことの宣言 <button type="button" class="ref" data-id="全体-4">全体-4</button></span></div></li></ul></li><li class="h1"><div class="row"><span class="tx">A 気道確保（既存の挿管研修スライドを参照）</span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>橋の 1 枚：前酸素化 ＝ 肺に酸素を貯める。詳しくは B の締めへ <button type="button" class="ref" data-id="全体-20">全体-20</button></span></div></li></ul></li><li class="h1"><div class="row"><span class="tx">B 呼吸（見出しを「肺で O₂ を血液に載せ、CO₂ を降ろす」に）<button type="button" class="ref" data-id="全体-11">全体-11</button></span></div><ul><li class="h2"><div class="row"><span class="tx">B1 肺胞気酸素分圧</span></div><ul><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>肺胞気式：吸入気酸素分圧 PIO₂ ＝ FiO₂ ×（大気圧 − 47）を 1 行目に独立させる。<span class="chip lv lv-fel" title="専攻医">専</span>単位と前提（定常状態） <button type="button" class="ref" data-id="ガス交換-4">ガス交換-4</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>PAO₂ への影響：数値例を足す（酸素投与中の低換気は SpO₂ では分からない）。下げる原因に低い FiO₂ を足す <button type="button" class="ref" data-id="ガス交換-8">ガス交換-8</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>B2 への入口：A-aDO₂（肺胞までの問題か、その先か）。<span class="chip lv lv-fel" title="専攻医">専</span>計算と P/F 比の限界 <button type="button" class="ref" data-id="ガス交換-5">ガス交換-5</button> <button type="button" class="ref" data-id="全体-15">全体-15</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="tx">B2 血液ガス交換能（肺胞から動脈血へ）</span></div><ul><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>酸素解離曲線：形と目印、酸素含量の式の初出、SpO₂ の読み方と限界 <button type="button" class="ref" data-id="ガス交換-10">ガス交換-10</button> <button type="button" class="ref" data-id="横断-23">横断-23</button></span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>皮膚の色とパルスオキシメータ、酸素予備能指標 <button type="button" class="ref" data-id="ガス交換-21">ガス交換-21</button> <button type="button" class="ref" data-id="ガス交換-24">ガス交換-24</button></span></div></li></ul></li><li class=""><div class="row"><span class="mk mk-del" title="統合・削除">×</span><span class="tx">「肺胞低換気（上記の通り）」は A-aDO₂ の分岐図に吸収する <button type="button" class="ref" data-id="ガス交換-5">ガス交換-5</button> <button type="button" class="ref" data-id="全体-12">全体-12</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>換気血流比の軸（シャント ← 低 V/Q ← 正常 → 高 V/Q → 死腔）。2 つの見出しを 1 本にまとめる <button type="button" class="ref" data-id="ガス交換-1">ガス交換-1</button></span></div><ul><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx">シャント：シャント量を変えるもの（体位、HPV、PEEP、心拍出量）。無気肺、肺水腫、肺外シャント <button type="button" class="ref" data-id="ガス交換-2">ガス交換-2</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx">低 V/Q：原因（気道閉塞、分泌物、気管支攣縮、COPD）を埋める <button type="button" class="ref" data-id="ガス交換-9">ガス交換-9</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>酸素への反応（効く低酸素、効きにくい低酸素）。<span class="chip lv lv-fel" title="専攻医">専</span>シャント率ごとの FiO₂ と PaO₂ の曲線 <button type="button" class="ref" data-id="ガス交換-9">ガス交換-9</button></span></div></li></ul></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>全身麻酔で起きること：機能的残気量の低下 → 気道閉塞（低 V/Q）と無気肺（シャント）、HPV の抑制。<span class="chip lv lv-fel" title="専攻医">専</span>数値 <button type="button" class="ref" data-id="ガス交換-6">ガス交換-6</button> <button type="button" class="ref" data-id="換気-5">換気-5</button> <button type="button" class="ref" data-id="全体-15">全体-15</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>拡散（安静時の主因ではない）：Fick の式の各項、拡散律速と灌流律速 <button type="button" class="ref" data-id="ガス交換-16">ガス交換-16</button></span></div></li><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>肺の外の因子：PvO₂（「鎮静（PvO2低下）」の向きを直してここへ）、シャントの式 <button type="button" class="ref" data-id="ガス交換-2">ガス交換-2</button> <button type="button" class="ref" data-id="全体-12">全体-12</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>酸素の目標値、術中の吸入酸素濃度と手術部位感染 <button type="button" class="ref" data-id="ガス交換-19">ガス交換-19</button> <button type="button" class="ref" data-id="ガス交換-20">ガス交換-20</button> <button type="button" class="ref" data-id="横断-24">横断-24</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="tx">B3 CO₂ 排出</span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>なぜ O₂ の話の中で CO₂ か（1 行） <button type="button" class="ref" data-id="ガス交換-17">ガス交換-17</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>産生（呼吸商、麻酔中に増える場面）／組織から血液へ／血液中の運搬形態 3 つ／Haldane 効果と CO₂ 解離曲線 <button type="button" class="ref" data-id="ガス交換-3">ガス交換-3</button> <button type="button" class="ref" data-id="ガス交換-11">ガス交換-11</button> <button type="button" class="ref" data-id="ガス交換-23">ガス交換-23</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>PaCO₂ の式（CO₂ 産生量 ÷ 肺胞換気量に比例） <button type="button" class="ref" data-id="ガス交換-3">ガス交換-3</button></span></div></li><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>死腔（B2 から移す）：内訳、Bohr と Enghoff の式、PaCO₂ と EtCO₂ の差 <button type="button" class="ref" data-id="ガス交換-12">ガス交換-12</button> <button type="button" class="ref" data-id="全体-12">全体-12</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>換気の調節（なぜ換気が減るのか：麻酔薬、オピオイド、筋弛緩の残り）。<span class="chip lv lv-fel" title="専攻医">専</span>応答曲線 <button type="button" class="ref" data-id="ガス交換-13">ガス交換-13</button> <button type="button" class="ref" data-id="横断-5">横断-5</button> <button type="button" class="ref" data-id="全体-18">全体-18</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>上昇の原因・低下の原因（PaCO₂ の話に限る。「肺血流低下（EtCO₂）」は EtCO₂ の項へ） <button type="button" class="ref" data-id="ガス交換-3">ガス交換-3</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>CO₂ が体に与える影響：高 CO₂ と低 CO₂ の 2 列の表。<span class="chip lv lv-sen" title="上級">上</span>どこまで許すか <button type="button" class="ref" data-id="ガス交換-22">ガス交換-22</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>EtCO₂ の評価：波形と食道挿管の除外、急な低下は循環を疑う。<span class="chip lv lv-fel" title="専攻医">専</span>PaCO₂ との差。<span class="chip lv lv-sen" title="上級">上</span>容量カプノグラフィ <button type="button" class="ref" data-id="ガス交換-14">ガス交換-14</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx">B の締め（B3 と B4 の間）</span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>無呼吸で何が起きるか：酸素の貯蔵庫としての機能的残気量、前酸素化の目標、無呼吸中の CO₂ の上がり方。<span class="chip lv lv-fel" title="専攻医">専</span>定量。<span class="chip lv lv-sen" title="上級">上</span>前酸素化の試験 <button type="button" class="ref" data-id="ガス交換-7">ガス交換-7</button> <button type="button" class="ref" data-id="横断-4">横断-4</button> <button type="button" class="ref" data-id="ガス交換-18">ガス交換-18</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="tx">B4 人工呼吸器設定</span></div><ul><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>麻酔器と呼吸回路（「ガスの流れシミュレータ」を最初へ） <button type="button" class="ref" data-id="換気-16">換気-16</button> <button type="button" class="ref" data-id="全体-19">全体-19</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>陰圧と陽圧のちがい：換気分布の向きを直す。「胸腔内圧が下がる ←→ 上がる」に。循環の行を足す <button type="button" class="ref" data-id="換気-1">換気-1</button> <button type="button" class="ref" data-id="換気-19">換気-19</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>麻酔で肺に起きること（B2 を参照する 1 枚） <button type="button" class="ref" data-id="換気-5">換気-5</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>呼吸器系の力学：運動方程式 → 圧波形の読み方（測り方を足す）→ コンプライアンス → 時定数 → 圧容量曲線と FRC <button type="button" class="ref" data-id="換気-8">換気-8</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>何が肺を傷めるか（ストレスとストレイン、経肺圧） <button type="button" class="ref" data-id="換気-6">換気-6</button></span></div></li><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>モード（各設定の前へ）：何を決め、何が結果か <button type="button" class="ref" data-id="換気-12">換気-12</button> <button type="button" class="ref" data-id="換気-4">換気-4</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>一回換気量（予測体重、PEEP と組にする、駆動圧は警報として使う） <button type="button" class="ref" data-id="換気-7">換気-7</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>換気回数（下げすぎない。上げる代償） <button type="button" class="ref" data-id="換気-24">換気-24</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>吸気時間・吸気呼気比・呼気時間（内因性 PEEP） <button type="button" class="ref" data-id="換気-11">換気-11</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>FiO₂（導入・維持・覚醒の 3 つの時相） <button type="button" class="ref" data-id="換気-13">換気-13</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>PEEP（5 で始め、ゼロにしない）。<span class="chip lv lv-fel" title="専攻医">専</span>何で決めるか（酸素化・力学・循環）、リクルートメント手技。<span class="chip lv lv-sen" title="上級">上</span>個別化 PEEP の試験 <button type="button" class="ref" data-id="換気-3">換気-3</button> <button type="button" class="ref" data-id="換気-14">換気-14</button> <button type="button" class="ref" data-id="換気-2">換気-2</button> <button type="button" class="ref" data-id="横断-8">横断-8</button> <button type="button" class="ref" data-id="全体-14">全体-14</button></span></div></li><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>メカニカルパワー（設定のまとめとして、トラブル対応の前へ）、フロー制御換気 <button type="button" class="ref" data-id="換気-17">換気-17</button> <button type="button" class="ref" data-id="横断-27">横断-27</button> <button type="button" class="ref" data-id="換気-25">換気-25</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>波形とトラブル対応（DOPE と「トラブルシューティング」を 1 つに） <button type="button" class="ref" data-id="換気-15">換気-15</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>自発呼吸が出たら（なぜ出たか、消すか活かすか）。<span class="chip lv lv-sen" title="上級">上</span>自発呼吸による肺傷害 <button type="button" class="ref" data-id="換気-18">換気-18</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>覚醒・抜管と術後（抜管前の酸素濃度、筋弛緩の残存）。<span class="chip lv lv-fel" title="専攻医">専</span>術後肺合併症の定義とリスク <button type="button" class="ref" data-id="換気-9">換気-9</button> <button type="button" class="ref" data-id="換気-10">換気-10</button> <button type="button" class="ref" data-id="換気-20">換気-20</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>状況ごとの修正（肥満、気腹・頭低位、片肺換気、小児、閉塞性肺疾患） <button type="button" class="ref" data-id="換気-21">換気-21</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx">B から C への橋</span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>循環が呼吸の数字を動かす 4 つの道（混合静脈血の酸素、死腔、肺毛細血管を通る時間、EtCO₂） <button type="button" class="ref" data-id="全体-11">全体-11</button></span></div></li></ul></li></ul></li><li class="h1"><div class="row"><span class="tx">C 循環</span></div><ul><li class="h2"><div class="row"><span class="tx">C1 全身の酸素需給（題を「大循環」から改める）<button type="button" class="ref" data-id="運搬灌流-24">運搬灌流-24</button></span></div><ul><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>DO₂：式に「× 10」、正常値、3 つのつまみの重み <button type="button" class="ref" data-id="運搬灌流-15">運搬灌流-15</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>Hb というつまみ（輸血の閾値は既存の 11 章へ） <button type="button" class="ref" data-id="運搬灌流-14">運搬灌流-14</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>VO₂：「VO2 max」を本線から外し、「周術期に VO₂ を動かすもの」に置き換える <button type="button" class="ref" data-id="運搬灌流-7">運搬灌流-7</button> <button type="button" class="ref" data-id="横断-3">横断-3</button> <button type="button" class="ref" data-id="全体-5">全体-5</button></span></div></li><li class=""><div class="row"><span class="mk mk-keep" title="そのまま">＝</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>O₂ER</span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>需給を読む 3 つの数字（静脈血酸素飽和度、乳酸、静脈と動脈の CO₂ 較差） <button type="button" class="ref" data-id="運搬灌流-12">運搬灌流-12</button> <button type="button" class="ref" data-id="横断-1">横断-1</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>DO₂ と VO₂ の関係：二相性の図、代償の順番、臨界 DO₂ の数字、落とし穴 <button type="button" class="ref" data-id="運搬灌流-6">運搬灌流-6</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>では DO₂ を上げれば良いのか（試験の歴史） <button type="button" class="ref" data-id="運搬灌流-17">運搬灌流-17</button> <button type="button" class="ref" data-id="横断-10">横断-10</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="tx">C2 臓器灌流（題を「末梢循環」から改める）<button type="button" class="ref" data-id="運搬灌流-5">運搬灌流-5</button> <button type="button" class="ref" data-id="全体-8">全体-8</button></span></div><ul><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>なぜ圧が要るか（末尾の「血圧は保たねばならん」を冒頭へ。文言も直す） <button type="button" class="ref" data-id="運搬灌流-8">運搬灌流-8</button> <button type="button" class="ref" data-id="全体-3">全体-3</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>流量 ＝ 圧較差 ÷ 抵抗。<span class="chip lv lv-fel" title="専攻医">専</span>ハーゲン・ポアズイユの式は「抵抗が何で決まるか」 <button type="button" class="ref" data-id="運搬灌流-22">運搬灌流-22</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>臓器灌流圧 ＝ 入口の圧 − 出口の圧。臓器別の式。どこの高さの圧か <button type="button" class="ref" data-id="運搬灌流-1">運搬灌流-1</button> <button type="button" class="ref" data-id="横断-20">横断-20</button> <button type="button" class="ref" data-id="運搬灌流-16">運搬灌流-16</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>臓器ごとの自己調節（下限は一律でない、臓器差、麻酔薬の影響） <button type="button" class="ref" data-id="運搬灌流-11">運搬灌流-11</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>全身の調節：圧受容器反射と交感神経（麻酔で鈍る） <button type="button" class="ref" data-id="横断-6">横断-6</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>灌流の評価（皮膚、尿量、意識、灌流指標）。<span class="chip lv lv-sen" title="上級">上</span>灌流の所見を治療目標にした試験 <button type="button" class="ref" data-id="運搬灌流-9">運搬灌流-9</button> <button type="button" class="ref" data-id="運搬灌流-19">運搬灌流-19</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>守る数値。<span class="chip lv lv-sen" title="上級">上</span>術中の血圧目標の試験、血圧の測り方と自動制御 <button type="button" class="ref" data-id="横断-7">横断-7</button> <button type="button" class="ref" data-id="運搬灌流-10">運搬灌流-10</button> <button type="button" class="ref" data-id="横断-14">横断-14</button> <button type="button" class="ref" data-id="運搬灌流-18">運搬灌流-18</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>血圧の構成要素（【未記入】を埋める）：MAP − CVP ＝ CO × SVR、CO ＝ HR × SV、4 つの血圧の意味、圧と流量は別物 <button type="button" class="ref" data-id="全体-3">全体-3</button> <button type="button" class="ref" data-id="運搬灌流-8">運搬灌流-8</button></span></div></li><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx">静脈側の式と負荷・無負荷血液量は C3-1 へ <button type="button" class="ref" data-id="運搬灌流-23">運搬灌流-23</button> <button type="button" class="ref" data-id="4要素-16">4要素-16</button></span></div></li><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx">動脈側（臨界閉鎖圧を入れた式）は C3-3 の上級メモへ。「Ra ＝ ほぼ SVR」は削除 <button type="button" class="ref" data-id="運搬灌流-2">運搬灌流-2</button></span></div></li><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx">毛細管（径の 7 因子、灌流停止）は C6 へ <button type="button" class="ref" data-id="運搬灌流-4">運搬灌流-4</button> <button type="button" class="ref" data-id="運搬灌流-3">運搬灌流-3</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="tx">C3 循環を構成する要素</span></div><ul><li class="h2"><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx">冒頭</span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>4 要素の地図（MAP − CVP ＝ CO × SVR、CO ＝ HR × SV、1 回拍出量を決める 3 つ）。「心臓か回路か」は色分けで示す <button type="button" class="ref" data-id="4要素-5">4要素-5</button> <button type="button" class="ref" data-id="全体-17">全体-17</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>定義：前負荷 ＝ 拡張末期の壁応力、後負荷 ＝ 駆出中の壁応力。ラプラスの式はここで 1 回だけ <button type="button" class="ref" data-id="4要素-5">4要素-5</button> <button type="button" class="ref" data-id="4要素-15">4要素-15</button></span></div></li><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>PV loop の読み方 1〜2 枚（C4 から前倒し）。ガイトンの図と並べる <button type="button" class="ref" data-id="全体-9">全体-9</button> <button type="button" class="ref" data-id="PV心肺-2">PV心肺-2</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="tx">C3-1 前負荷</span></div><ul><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx">前負荷生理の順：フランク・スターリング → 血液の場所 → 負荷・無負荷血液量 → 平均体血管充満圧 → 静脈還流曲線 → 循環平衡 <button type="button" class="ref" data-id="4要素-16">4要素-16</button> <button type="button" class="ref" data-id="全体-13">全体-13</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>数値を直す（全血管コンプライアンス、交感神経で動員できる量、平均体血管充満圧の実測の幅） <button type="button" class="ref" data-id="4要素-4">4要素-4</button> <button type="button" class="ref" data-id="横断-18">横断-18</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>ガイトンのモデルの限界と論争 <button type="button" class="ref" data-id="4要素-28">4要素-28</button> <button type="button" class="ref" data-id="横断-17">横断-17</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>病態生理を「足りない」と「過剰（うっ血）」に分ける <button type="button" class="ref" data-id="4要素-18">4要素-18</button> <button type="button" class="ref" data-id="全体-13">全体-13</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx">評価：4 つの問い（要るか → 増えるか → 漏れるか → 耐えられるか） <button type="button" class="ref" data-id="全体-13">全体-13</button> <button type="button" class="ref" data-id="4要素-9">4要素-9</button></span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>脈圧変動の原理を 1 枚（詳細は C5） <button type="button" class="ref" data-id="PV心肺-3">PV心肺-3</button> <button type="button" class="ref" data-id="全体-14">全体-14</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>輸液反応性のテストを表に（閾値、成績、使えない条件） <button type="button" class="ref" data-id="4要素-8">4要素-8</button> <button type="button" class="ref" data-id="横断-9">横断-9</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>グリコカリックスと毛細管圧（文を式に直す）。<span class="chip lv lv-sen" title="上級">上</span>改訂スターリングの論争 <button type="button" class="ref" data-id="4要素-19">4要素-19</button> <button type="button" class="ref" data-id="横断-16">横断-16</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>輸液耐性（CVP の使い道、静脈うっ血の超音波評価の根拠の範囲、左側のうっ血） <button type="button" class="ref" data-id="4要素-20">4要素-20</button> <button type="button" class="ref" data-id="横断-29">横断-29</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-all" title="全レベル">全</span>入れるかどうかの判断（反応性がある ≠ 入れる）。流量は最大化しない <button type="button" class="ref" data-id="4要素-9">4要素-9</button> <button type="button" class="ref" data-id="横断-10">横断-10</button></span></div></li></ul></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx">介入：「静脈収縮」を薬の名前で具体化する（昇圧薬は静脈にも効く）。輸液の量・種類・持続。右房圧の項の書き直し <button type="button" class="ref" data-id="4要素-10">4要素-10</button> <button type="button" class="ref" data-id="横断-11">横断-11</button> <button type="button" class="ref" data-id="4要素-21">4要素-21</button> <button type="button" class="ref" data-id="横断-15">横断-15</button> <button type="button" class="ref" data-id="4要素-17">4要素-17</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="tx">C3-2 心収縮力（心臓弾性）</span></div><ul><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>時変エラスタンスから入り、収縮末期の硬さ（Ees）と拡張期の硬さを 1 枚で定義する <button type="button" class="ref" data-id="4要素-22">4要素-22</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>「心拡張力」を「拡張能」に（弛緩、受動的な硬さ、心膜と心室間相互依存、心房収縮） <button type="button" class="ref" data-id="4要素-23">4要素-23</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>病態生理に足す（低カルシウム、β 遮断薬、低体温、局所麻酔薬中毒） <button type="button" class="ref" data-id="4要素-24">4要素-24</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>評価を 3 つの箱に（収縮／拡張と充満圧／右室は別）。脈圧は C3-3 へ、TAPSE は右室へ <button type="button" class="ref" data-id="4要素-3">4要素-3</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx">介入の順を「原因の除去 → 負荷の調整 → 強心薬」に <button type="button" class="ref" data-id="4要素-24">4要素-24</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="tx">C3-3 後負荷</span></div><ul><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>生理の並びを「定常成分（SVR）→ 拍動成分（動脈コンプライアンス、特性インピーダンス、反射波）→ 両方をまとめた Ea」に。SVR の文を直す <button type="button" class="ref" data-id="4要素-13">4要素-13</button></span></div></li><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>臨界閉鎖圧を入れた動脈側の式（C2 から） <button type="button" class="ref" data-id="運搬灌流-2">運搬灌流-2</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx">病態生理：弁狭窄は「弁の負荷」と書き分ける <button type="button" class="ref" data-id="4要素-13">4要素-13</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>評価を 4 段に：動脈圧そのもの（拡張期圧と脈圧）→ 計算値（SVR、Ea）→ 末梢の窓（SpO₂ 波形、灌流指標）→ 動的指標 <button type="button" class="ref" data-id="4要素-14">4要素-14</button> <button type="button" class="ref" data-id="横断-19">横断-19</button></span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>Eadyn（脈圧変動 ÷ 1 回拍出量変動）：圧反応性。<span class="chip lv lv-sen" title="上級">上</span>限界と論争 <button type="button" class="ref" data-id="4要素-1">4要素-1</button> <button type="button" class="ref" data-id="4要素-2">4要素-2</button> <button type="button" class="ref" data-id="PV心肺-1">PV心肺-1</button> <button type="button" class="ref" data-id="横断-2">横断-2</button> <button type="button" class="ref" data-id="運搬灌流-13">運搬灌流-13</button> <button type="button" class="ref" data-id="全体-2">全体-2</button></span></div></li></ul></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx">介入：収縮薬の使い分け（C3-1 の静脈側と相互参照） <button type="button" class="ref" data-id="4要素-10">4要素-10</button> <button type="button" class="ref" data-id="横断-11">横断-11</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="tx">C3-4 HR（見出しを「HR と調律」に）</span></div><ul><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>生理に数字を入れる（拡張期の長さ、心房収縮の寄与、力と頻度の関係） <button type="button" class="ref" data-id="4要素-25">4要素-25</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>病態生理を 4 つに（徐脈／頻脈／心房収縮の喪失／反射） <button type="button" class="ref" data-id="4要素-11">4要素-11</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>評価：「遅め／早め」を機序で分ける。心臓自身の需給 <button type="button" class="ref" data-id="4要素-26">4要素-26</button> <button type="button" class="ref" data-id="横断-21">横断-21</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx">C3 のまとめ</span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>低血圧を「どこが動いたか」で分ける表（手がかりと最初の一手つき） <button type="button" class="ref" data-id="4要素-6">4要素-6</button> <button type="button" class="ref" data-id="全体-6">全体-6</button> <button type="button" class="ref" data-id="横断-22">横断-22</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>薬と手技 × 4 要素の表。<span class="chip lv lv-fel" title="専攻医">専</span>麻酔薬 × 4 要素の表 <button type="button" class="ref" data-id="4要素-6">4要素-6</button> <button type="button" class="ref" data-id="4要素-12">4要素-12</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>輸液か昇圧薬かの 2 × 2（脈圧変動・1 回拍出量変動 × Eadyn） <button type="button" class="ref" data-id="4要素-6">4要素-6</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>モニタ画面の読み方（低血圧予測指標の画面の SVV・dP/dt・Eadyn） <button type="button" class="ref" data-id="4要素-27">4要素-27</button> <button type="button" class="ref" data-id="横断-13">横断-13</button></span></div></li></ul></li></ul></li><li class="h2"><div class="row"><span class="tx">C4 循環を 1 枚の図でつなぐ（PV loop）</span></div><ul><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>小項目を組み直す：読み方（復習）→ 1 つずつ動かす → 前負荷予備能と後負荷不適合 → カップリング → 仕事とエネルギー → 2 つの図をつなぐ <button type="button" class="ref" data-id="PV心肺-6">PV心肺-6</button> <button type="button" class="ref" data-id="PV心肺-10">PV心肺-10</button> <button type="button" class="ref" data-id="PV心肺-12">PV心肺-12</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>病態のループ、薬と麻酔のループ <button type="button" class="ref" data-id="PV心肺-13">PV心肺-13</button> <button type="button" class="ref" data-id="PV心肺-14">PV心肺-14</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>補助循環のループ、ベッドサイドでの推定 <button type="button" class="ref" data-id="PV心肺-21">PV心肺-21</button> <button type="button" class="ref" data-id="PV心肺-22">PV心肺-22</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx">シミュレーターは末尾の 1 項目ではなく、C3 の冒頭から C5 まで通して使う道具として扱う <button type="button" class="ref" data-id="PV心肺-16">PV心肺-16</button> <button type="button" class="ref" data-id="横断-30">横断-30</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx">右室と肺循環（C4 と C5 の間に独立）</span></div><ul><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>生理 → 病態生理 → 評価（TAPSE をここへ）→ 介入 <button type="button" class="ref" data-id="PV心肺-4">PV心肺-4</button> <button type="button" class="ref" data-id="全体-11">全体-11</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>右室と肺動脈の釣り合い、急性肺性心と右室を守る換気 <button type="button" class="ref" data-id="PV心肺-20">PV心肺-20</button> <button type="button" class="ref" data-id="PV心肺-19">PV心肺-19</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="tx">C5 心肺相互作用（題を「陽圧換気と循環の関連」から広げる）</span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>土台：経壁圧、2 本の経路（胸腔内圧と肺容量）、圧の伝わりやすさ <button type="button" class="ref" data-id="PV心肺-5">PV心肺-5</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>静脈還流（血液量が少ないほど、陽圧で血圧が下がる）。<span class="chip lv lv-fel" title="専攻医">専</span>機序の書き直し <button type="button" class="ref" data-id="PV心肺-7">PV心肺-7</button> <button type="button" class="ref" data-id="全体-14">全体-14</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>右室後負荷（肺容量に対して U 字） <button type="button" class="ref" data-id="PV心肺-9">PV心肺-9</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>左室充満（3 つの経路） <button type="button" class="ref" data-id="PV心肺-11">PV心肺-11</button></span></div></li><li class=""><div class="row"><span class="mk mk-edit" title="書き換え">△</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>左室後負荷（経壁圧で定義する）と、陰圧ではすべて逆になること（陰圧性肺水腫、離脱時の心不全） <button type="button" class="ref" data-id="PV心肺-8">PV心肺-8</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>1 呼吸の中の変化と、脈圧変動の成立条件 <button type="button" class="ref" data-id="PV心肺-3">PV心肺-3</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-all" title="全レベル">全</span>麻酔中に効いてくる場面（導入直後、PEEP とリクルートメント、内因性 PEEP、開胸・気腹・体位、右室不全、抜管） <button type="button" class="ref" data-id="PV心肺-15">PV心肺-15</button></span></div></li></ul></li><li class="h2"><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx">C6 発展：微小循環と組織の酸素</span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>対流から拡散へ（毛細血管から細胞まで） <button type="button" class="ref" data-id="運搬灌流-21">運搬灌流-21</button></span></div></li><li class=""><div class="row"><span class="mk mk-move" title="移動">→</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>毛細血管が流れなくなる理由（C2 の 7 因子を、出典と動物・ヒトの別を付けて） <button type="button" class="ref" data-id="運搬灌流-4">運搬灌流-4</button> <button type="button" class="ref" data-id="運搬灌流-3">運搬灌流-3</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>微小循環を見る・組織の酸素を測る <button type="button" class="ref" data-id="運搬灌流-20">運搬灌流-20</button></span></div></li></ul></li></ul></li><li class="h1"><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx">まとめ（0 目的に戻る）</span></div><ul><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-res" title="研修医">研</span>3 つの表（低酸素血症、EtCO₂ の急な低下、低血圧）と症例（シミュレーターのボタンに合わせる） <button type="button" class="ref" data-id="全体-6">全体-6</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-fel" title="専攻医">専</span>患者で変わる係数（妊婦・小児・肥満・高齢者） <button type="button" class="ref" data-id="横断-25">横断-25</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-sen" title="上級">上</span>予想どおりにならなかった試験（目標を上げる・最大にする・予測する） <button type="button" class="ref" data-id="全体-16">全体-16</button> <button type="button" class="ref" data-id="横断-12">横断-12</button> <button type="button" class="ref" data-id="横断-26">横断-26</button></span></div></li><li class=""><div class="row"><span class="mk mk-add" title="新設">＋</span><span class="tx"><span class="chip lv lv-all" title="全レベル">全</span>指針の参照点（章末に 1 行ずつ） <button type="button" class="ref" data-id="横断-28">横断-28</button> <button type="button" class="ref" data-id="PV心肺-23">PV心肺-23</button></span></div></li></ul></li></ul></section>
+  <section class="view" id="v-proposals">
+    <div class="prose"><h2>提案の一覧</h2><p>査読で挙がった提案の全件です。章・レベル・種類などで絞り込めます。札の左端の色はレベル、「検証」は別の担当による再点検の結果です。</p></div>
+    <div class="filters" id="filters">
+      <div class="frow"><span class="lab">章</span><span id="f-chap" class="frow"></span></div>
+      <div class="frow"><span class="lab">レベル</span><span id="f-level" class="frow"></span>
+        <span class="lab" style="margin-left:10px">優先度</span><span id="f-pri" class="frow"></span></div>
+      <div class="frow">
+        <label class="lab" for="f-kind">種類</label><select id="f-kind"></select>
+        <label class="lab" for="f-topic">話題</label><select id="f-topic"></select>
+        <label class="lab" for="f-ver">検証</label><select id="f-ver"></select>
+        <input type="search" id="f-q" placeholder="語句で探す（例：PEEP、Eadyn、無気肺）" aria-label="語句で探す">
+        <button class="tog" id="f-reset" type="button">絞り込みを解除</button>
+      </div>
+    </div>
+    <p class="count" id="count"></p>
+    <div id="list"><p class="empty">読み込み中です。</p></div>
+  </section>
+  <section class="view" id="v-levels"><div class="prose"><h2>レベル分け表</h2>
+<p>各担当が、いまの地図の主な項目を 3 つのレベルのどれに置くかを割り当てた表です。割り当ては提案であり、決まったものではありません。印の付け方の決まりは「要点」の「3 つのレベルの分け方」を見てください。</p></div>
+<h3>全体構成とレベル分け</h3><div class="tablebox"><table><thead><tr><th>項目</th><th>レベル</th><th>補足</th></tr></thead><tbody>
+<tr><td>0 目的：組織における酸素需給バランスの維持</td><td><span class="chip lv lv-res">研修医</span></td><td>カスケード図と DO₂ の式の形まで。臨界 DO₂ と低酸素の型の詳細は専攻医（C1・D）</td></tr>
+<tr><td>A1 マスク換気・A2 挿管</td><td><span class="chip lv lv-res">研修医</span></td><td>既存の挿管研修スライドと 7 章へ参照。地図には前酸素化の橋 1 枚だけ</td></tr>
+<tr><td>A3 DAS</td><td><span class="chip lv lv-res">研修医</span></td><td>7-7 が DAS 2025 を扱うので参照のみ</td></tr>
+<tr><td>A3 ボルテックス【？】</td><td><span class="chip lv lv-fel">専攻医</span></td><td>入れるなら認知補助の比較として</td></tr>
+<tr><td>B1 肺胞気酸素分圧</td><td><span class="chip lv lv-res">研修医</span></td><td>FiO₂ と換気の 2 つで決まる、まで</td></tr>
+<tr><td>B1 肺胞気式（PaCO₂ ÷ 呼吸商の形）</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B1 肺胞気式（0.863 × 酸素消費量 ÷ 肺胞換気量の形）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>需要側（D）と結ぶ式</td></tr>
+<tr><td>B1 PAO₂への影響</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B2 血液ガス交換能（呼吸不全から考える）</td><td><span class="chip lv lv-res">研修医</span></td><td>4 つの機序と「酸素で良くなるか」が核</td></tr>
+<tr><td>B2 酸素解離曲線</td><td><span class="chip lv lv-res">研修医</span></td><td>形と、SpO₂ 90% 付近から急に下がること。移動の因子、P50、含量の式は専攻医</td></tr>
+<tr><td>B2 肺胞低換気</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B2 シャント：酸素負荷が有効か考える</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B2 シャント：体位、HPV、鎮静（PvO2低下）、心拍出量</td><td><span class="chip lv lv-fel">専攻医</span></td><td>シャントの式と等シャント線図もここ</td></tr>
+<tr><td>B2 シャント：無気肺（吸収性）、肺水腫、肺外シャント</td><td><span class="chip lv lv-res">研修医</span></td><td>無気肺と FRC 低下は研修医の核</td></tr>
+<tr><td>B2 低V/Q</td><td><span class="chip lv lv-res">研修医</span></td><td>シャントとの違い（酸素で良くなる）まで</td></tr>
+<tr><td>B2 死腔</td><td><span class="chip lv lv-res">研修医</span></td><td>概念だけ。定量は B3 で専攻医</td></tr>
+<tr><td>B2 拡散障害（Fick の法則、原因）</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>B2 肺胞血液接触時間</td><td><span class="chip lv lv-fel">専攻医</span></td><td>拡散で決まる場面と血流で決まる場面の区別は上級寄り</td></tr>
+<tr><td>B3 CO₂ 排出</td><td><span class="chip lv lv-res">研修医</span></td><td>上がる原因・下がる原因と EtCO₂ の読み方が核</td></tr>
+<tr><td>B3 産生、組織から血液へ、排出経路 3 つ</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>B3 排出生理（Halden、解離曲線）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>D の静脈・動脈 CO₂ 分圧差で再登場</td></tr>
+<tr><td>B3 上昇の原因</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B3 低下の原因</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B3 CO₂が体に与える影響</td><td><span class="chip lv lv-fel">専攻医</span></td><td>pH と脳血流だけ研修医で触れる</td></tr>
+<tr><td>B3 EtCO₂の評価と管理</td><td><span class="chip lv lv-res">研修医</span></td><td>PaCO₂ との差の定量は専攻医</td></tr>
+<tr><td>B4 人工呼吸器設定</td><td><span class="chip lv lv-res">研修医</span></td><td>初期設定と DOPE が核</td></tr>
+<tr><td>B4 陰圧と陽圧のちがい</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B4 運動方程式</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>B4 コンプライアンス：肺と胸壁に分ける</td><td><span class="chip lv lv-fel">専攻医</span></td><td>食道内圧で経肺圧を測って設定を決める話は上級</td></tr>
+<tr><td>B4 圧波形の読み方：最高気道内圧とプラトー圧</td><td><span class="chip lv lv-res">研修医</span></td><td>駆動圧 ＝ プラトー圧 − PEEP まで</td></tr>
+<tr><td>B4 時定数</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>B4 圧容量曲線と FRC</td><td><span class="chip lv lv-fel">専攻医</span></td><td>FRC の概念そのものは研修医で、B2 の前に要る</td></tr>
+<tr><td>B4 一回換気量</td><td><span class="chip lv lv-res">研修医</span></td><td>「一回換気量より駆動圧かも」は専攻医</td></tr>
+<tr><td>B4 換気回数</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B4 吸気時間（流量波形が０に戻るか）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>内因性 PEEP</td></tr>
+<tr><td>B4 FiO₂</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B4 PEEP</td><td><span class="chip lv lv-res">研修医</span></td><td>5 cmH₂O で始める、まで</td></tr>
+<tr><td>B4 PEEP：best PEEPを見つけるには</td><td><span class="chip lv lv-sen">上級</span></td><td>decremental の手順だけ専攻医</td></tr>
+<tr><td>B4 モード</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B4 ガスの流れシミュレータ</td><td><span class="chip lv lv-res">研修医</span></td><td>既存 2-1 と同じ内容</td></tr>
+<tr><td>B4 DOPE</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>B4 メカニカルパワー</td><td><span class="chip lv lv-sen">上級</span></td><td></td></tr>
+<tr><td>B4 自発呼吸が出たら（吸気努力、トラブルシューティング）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>吸気努力の定量と肺傷害の議論は上級</td></tr>
+<tr><td>C1 大循環：oxygen delivery</td><td><span class="chip lv lv-res">研修医</span></td><td>DO₂ の式の形まで</td></tr>
+<tr><td>C1 DO₂</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C1 VO₂、O₂ER（酸素摂取率）</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C1 VO2 max</td><td><span class="chip lv lv-sen">上級</span></td><td>運動負荷試験と嫌気性代謝閾値。外して術前評価に送ってもよい</td></tr>
+<tr><td>C1 DO2とVO2の関係（乳酸産生と代償機構）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>代償があること自体は研修医</td></tr>
+<tr><td>C2 末梢循環：perfusion</td><td><span class="chip lv lv-res">研修医</span></td><td>灌流圧と自己調節だけ</td></tr>
+<tr><td>C2 臓器灌流圧</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C2 ハーゲン・ポアズイユの式</td><td><span class="chip lv lv-fel">専攻医</span></td><td>「半径の 4 乗」の結論だけ研修医</td></tr>
+<tr><td>C2 動脈側：CO ＝（MAP − Pcc）/ Ra</td><td><span class="chip lv lv-sen">上級</span></td><td>C6 へ</td></tr>
+<tr><td>C2 静脈側：VR の式、SBV、USBV</td><td><span class="chip lv lv-fel">専攻医</span></td><td>C3-1 へ統合</td></tr>
+<tr><td>C2 毛細管（毛細血管径、灌流停止）</td><td><span class="chip lv lv-sen">上級</span></td><td>C6 へ</td></tr>
+<tr><td>C2 臓器ごとの自己調節</td><td><span class="chip lv lv-res">研修医</span></td><td>下限の個人差は専攻医</td></tr>
+<tr><td>C2 血圧の構成要素【未記入】</td><td><span class="chip lv lv-res">研修医</span></td><td>MAP − CVP ＝ CO × SVR、CO ＝ HR × SV</td></tr>
+<tr><td>C3 循環を構成する要素</td><td><span class="chip lv lv-res">研修医</span></td><td>4 要素それぞれに【研】の 1〜2 枚</td></tr>
+<tr><td>C3-1 前負荷</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-1 ラプラス（拡張末期壁応力）</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-1 血液の場所</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-1 負荷血液量、無負荷血液量、平均体血管充満圧</td><td><span class="chip lv lv-fel">専攻医</span></td><td>Pmsf をベッドサイドで推定する方法は上級</td></tr>
+<tr><td>C3-1 フランク・スターリング</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-1 ガイトン、循環平衡</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-1 心機能、特に拡張能との関連</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-1 前負荷の病態生理</td><td><span class="chip lv lv-res">研修医</span></td><td>「足りない・戻れない・入らない」と言い換える。曲線の上での説明は専攻医</td></tr>
+<tr><td>C3-1 静的な評価（CVP、LVEDV）</td><td><span class="chip lv lv-res">研修医</span></td><td>CVP では分からない、まで</td></tr>
+<tr><td>C3-1 輸液反応性（fluid challenge、PLR、SVV、PPV）</td><td><span class="chip lv lv-res">研修医</span></td><td>考え方と使える条件。閾値と代わりのテストは専攻医</td></tr>
+<tr><td>C3-1 グリコカリックスと毛細管圧</td><td><span class="chip lv lv-fel">専攻医</span></td><td>改訂スターリングの論争は上級</td></tr>
+<tr><td>C3-1 輸液耐性（VExUS、CVP）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>VExUS の判定は上級</td></tr>
+<tr><td>C3-1 前負荷への介入</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-2 心収縮力（心臓弾性）</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-2 負荷非依存の心収縮力、心臓の形</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-2 心拡張力生理（弛緩と拡張）</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-2 心収縮力・心拡張力の病態生理</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-2 評価：EF（収縮）</td><td><span class="chip lv lv-res">研修医</span></td><td>負荷で変わることは専攻医</td></tr>
+<tr><td>C3-2 評価：TAPSE、E/e′</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-2 評価：左室圧立ち上がり速度</td><td><span class="chip lv lv-sen">上級</span></td><td></td></tr>
+<tr><td>C3-2 心弾性への介入</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-3 後負荷</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-3 ラプラス（収縮末期壁応力）</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-3 SVR</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-3 動脈コンプライアンス、Ea</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-3 特性インピーダンス</td><td><span class="chip lv lv-sen">上級</span></td><td></td></tr>
+<tr><td>C3-3 後負荷の病態生理</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-3 評価：SpO₂ 波形、灌流指標、フロートラック SVR</td><td><span class="chip lv lv-fel">専攻医</span></td><td>末梢が温かいか冷たいかを触る、は研修医</td></tr>
+<tr><td>C3-3 後負荷への介入</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-4 HR</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-4 HR 生理、HR の病態生理（不整脈）、HR への介入</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-4 適切な HR 評価とは（病態別の遅め・早め）</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C4 循環を可視化する</td><td><span class="chip lv lv-fel">専攻医</span></td><td>読み方は C3 の冒頭へ</td></tr>
+<tr><td>C4 PV loop：前負荷依存、後負荷依存</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C4 PV loop：カップリング</td><td><span class="chip lv lv-fel">専攻医</span></td><td>仕事と効率の最適点は上級</td></tr>
+<tr><td>C4 PV loop：心筋仕事</td><td><span class="chip lv lv-sen">上級</span></td><td></td></tr>
+<tr><td>C4 右室</td><td><span class="chip lv lv-fel">専攻医</span></td><td>右室と肺動脈の釣り合いは上級</td></tr>
+<tr><td>C4 シミュレータ</td><td><span class="chip lv lv-res">研修医</span></td><td>ボタンで病態と介入を見せるだけなら研修医から使える</td></tr>
+<tr><td>C5 陽圧換気と循環の関連</td><td><span class="chip lv lv-fel">専攻医</span></td><td>静脈還流だけ研修医</td></tr>
+<tr><td>C5 静脈還流</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C5 右室後負荷、左室充満、左室後負荷</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+</tbody></table></div>
+<h3>B1〜B3 ガス交換</h3><div class="tablebox"><table><thead><tr><th>項目</th><th>レベル</th><th>補足</th></tr></thead><tbody>
+<tr><td>B1 肺胞気式：PAO₂＝PIO₂ − PaCO₂ ÷ 呼吸商</td><td><span class="chip lv lv-res">研修医</span></td><td>簡易式のみ。前提と FiO₂ 1.0 での補正は専攻医</td></tr>
+<tr><td>B1 肺胞気式：PAO₂＝PIO₂ − 0.863 × 酸素消費量 ÷ 肺胞換気量</td><td><span class="chip lv lv-fel">専攻医</span></td><td>単位と導出。PaCO₂ の式と対にする</td></tr>
+<tr><td>B1 PAO₂への影響：上げたい時はFiO₂</td><td><span class="chip lv lv-res">研修医</span></td><td>「換気では稼げない」の理由を添える</td></tr>
+<tr><td>B1 PAO₂への影響：低下の原因は肺胞低換気（換気量固定なら酸素消費も）</td><td><span class="chip lv lv-res">研修医</span></td><td>括弧内は専攻医。「酸素投与で低換気は隠れる」を研修医の核に</td></tr>
+<tr><td>B2 酸素解離曲線</td><td><span class="chip lv lv-res">研修医</span></td><td>形・目印・SpO₂ の限界まで。P50 と Bohr 効果の定量は専攻医、皮膚色と酸素予備能指標は上級</td></tr>
+<tr><td>B2 肺胞低換気（上記の通り）</td><td><span class="chip lv lv-res">研修医</span></td><td>B1 と A-aDO₂ の分岐図に統合して削る</td></tr>
+<tr><td>B2 シャント：酸素負荷が有効か考える</td><td><span class="chip lv lv-res">研修医</span></td><td>「酸素への反応」として格上げ。iso-shunt 図とシャント式は専攻医</td></tr>
+<tr><td>B2 シャント：体位、HPV、鎮静（PvO2低下）、心拍出量</td><td><span class="chip lv lv-fel">専攻医</span></td><td>心拍出量とシャント率の関係は上級</td></tr>
+<tr><td>B2 シャント：無気肺、肺水腫、肺外シャント</td><td><span class="chip lv lv-res">研修医</span></td><td>「麻酔で FRC が減り無気肺ができる」まで。数値と機序は専攻医</td></tr>
+<tr><td>B2 低V/Q</td><td><span class="chip lv lv-res">研修医</span></td><td>「酸素が効く」まで。closing capacity は専攻医</td></tr>
+<tr><td>B2 死腔（肺過膨張、肺塞栓、低心拍出量）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>B3 へ移す。B2 には「無駄な換気」の 1 行だけ残す（研修医）</td></tr>
+<tr><td>B2 拡散障害（Fick の法則、原因、肺胞血液接触時間）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>研修医には「安静時の主因ではない」の 1 行だけ</td></tr>
+<tr><td>B3 産生</td><td><span class="chip lv lv-res">研修医</span></td><td>麻酔中に増える場面の列挙まで。呼吸商は専攻医</td></tr>
+<tr><td>B3 組織から血液へ</td><td><span class="chip lv lv-fel">専攻医</span></td><td>静脈血と動脈血の CO₂ 較差は上級</td></tr>
+<tr><td>B3 排出経路 3 つ（溶存、重炭酸イオン、カルバミノ化合物）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>「運搬形態」に改題。研修医には名前だけ</td></tr>
+<tr><td>B3 排出生理（Haldane 効果、解離曲線）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>「CO₂ の曲線はほぼ直線」を B2 との橋にする</td></tr>
+<tr><td>B3 上昇の原因</td><td><span class="chip lv lv-res">研修医</span></td><td>PaCO₂ の式の項ごとに並べる。死腔の式は専攻医</td></tr>
+<tr><td>B3 低下の原因</td><td><span class="chip lv lv-res">研修医</span></td><td>「肺血流低下（EtCO₂）」は EtCO₂ の項へ移す</td></tr>
+<tr><td>B3 CO₂が体に与える影響</td><td><span class="chip lv lv-res">研修医</span></td><td>pH と脳血流、過換気の害まで。肺血管と右室は専攻医、許容性高 CO₂ の試験は上級</td></tr>
+<tr><td>B3 EtCO₂の評価と管理</td><td><span class="chip lv lv-res">研修医</span></td><td>波形、食道挿管の除外、急な低下まで。PaCO₂ との較差は専攻医、容量カプノグラフィと経皮 CO₂ は上級</td></tr>
+</tbody></table></div>
+<h3>B4 人工呼吸器設定</h3><div class="tablebox"><table><thead><tr><th>項目</th><th>レベル</th><th>補足</th></tr></thead><tbody>
+<tr><td>陰圧と陽圧のちがい</td><td><span class="chip lv lv-res">研修医</span></td><td>換気分布の向きを直し、循環の行を足したうえで。C5 への伏線</td></tr>
+<tr><td>（新設案）麻酔器と呼吸回路・ガスの流れシミュレータ</td><td><span class="chip lv lv-res">研修医</span></td><td>B4 の最初に置く</td></tr>
+<tr><td>（新設案）麻酔で肺に起きること（FRC 低下、無気肺）</td><td><span class="chip lv lv-res">研修医</span></td><td>相関係数などの数値と気道閉塞の話は専攻医</td></tr>
+<tr><td>運動方程式</td><td><span class="chip lv lv-fel">専攻医</span></td><td>研修医には「圧＝流れの分＋ふくらみの分＋PEEP」という言葉だけ</td></tr>
+<tr><td>コンプライアンス：肺と胸壁に分ける</td><td><span class="chip lv lv-fel">専攻医</span></td><td>食道内圧での実測は上級</td></tr>
+<tr><td>圧波形の読み方：最高気道内圧とプラトー圧</td><td><span class="chip lv lv-res">研修医</span></td><td>測り方の落とし穴（内因性 PEEP、胸壁）は専攻医</td></tr>
+<tr><td>時定数</td><td><span class="chip lv lv-fel">専攻医</span></td><td>吸気時間・呼気時間の項と組で話す</td></tr>
+<tr><td>圧容量曲線と FRC</td><td><span class="chip lv lv-fel">専攻医</span></td><td>図は「麻酔で肺に起きること」で研修医にも見せる</td></tr>
+<tr><td>（新設案）何が肺を傷めるか（ストレスとストレイン）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>安全な閾値の議論は上級</td></tr>
+<tr><td>一回換気量</td><td><span class="chip lv lv-res">研修医</span></td><td>予測体重 6〜8 mL/kg。駆動圧の位置づけは専攻医、介入試験の結果は上級</td></tr>
+<tr><td>換気回数</td><td><span class="chip lv lv-res">研修医</span></td><td>代償（呼気時間、メカニカルパワー）は専攻医</td></tr>
+<tr><td>吸気時間</td><td><span class="chip lv lv-fel">専攻医</span></td><td>研修医は「呼気が終わってから次の吸気」だけ。吸気終末ポーズと死腔は上級</td></tr>
+<tr><td>FiO₂</td><td><span class="chip lv lv-res">研修医</span></td><td>導入・覚醒の無気肺まで。高酸素と転帰の議論は上級</td></tr>
+<tr><td>PEEP（best PEEPを見つけるには）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>研修医は「5 から、ゼロにしない」。個別化の試験、電気インピーダンス・トモグラフィ、食道内圧は上級</td></tr>
+<tr><td>（新設案）リクルートメント手技</td><td><span class="chip lv lv-fel">専攻医</span></td><td>ARDS での扱いは上級</td></tr>
+<tr><td>モード</td><td><span class="chip lv lv-res">研修医</span></td><td>VCV と PCV の違いまで。PCV-VG と圧支持換気は専攻医、フロー制御換気は上級</td></tr>
+<tr><td>DOPE</td><td><span class="chip lv lv-res">研修医</span></td><td>圧波形の読み方と組にして「波形とトラブル対応」へ</td></tr>
+<tr><td>メカニカルパワー</td><td><span class="chip lv lv-sen">上級</span></td><td>設定の直後に「まとめの指標」として</td></tr>
+<tr><td>自発呼吸が出たら：吸気努力</td><td><span class="chip lv lv-fel">専攻医</span></td><td>P0.1、自発呼吸による肺傷害、横隔膜の保護は上級</td></tr>
+<tr><td>自発呼吸が出たら：トラブルシューティング</td><td><span class="chip lv lv-res">研修医</span></td><td>DOPE の節に統合</td></tr>
+<tr><td>（新設案）覚醒・抜管、筋弛緩の残存</td><td><span class="chip lv lv-res">研修医</span></td><td>毎回行う操作。試験の数値は専攻医</td></tr>
+<tr><td>（新設案）術後肺合併症の定義とリスク評価</td><td><span class="chip lv lv-fel">専攻医</span></td><td>研修医には ARISCAT の 7 因子だけ</td></tr>
+<tr><td>（新設案）状況ごとの修正（肥満、気腹、片肺、小児、閉塞性）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>表 1 枚</td></tr>
+</tbody></table></div>
+<h3>C1・C2 酸素運搬と灌流</h3><div class="tablebox"><table><thead><tr><th>項目</th><th>レベル</th><th>補足</th></tr></thead><tbody>
+<tr><td>C1 DO₂（DO₂ と含量の式）</td><td><span class="chip lv lv-res">研修医</span></td><td>「× 10」と正常値、3 つのつまみの重みを足す。Hb の項を直下に新設。</td></tr>
+<tr><td>C1 VO₂（Fick の式）</td><td><span class="chip lv lv-res">研修医</span></td><td>式は研修医。中心静脈血での代用や計算上の見かけの相関は専攻医。</td></tr>
+<tr><td>C1 VO2 max</td><td><span class="chip lv lv-fel">専攻医</span></td><td>本線から外し、「需要側を動かす因子」の下の「予備能（術前評価）」へ。</td></tr>
+<tr><td>C1 O₂ER（摂取率）</td><td><span class="chip lv lv-res">研修医</span></td><td>SvO₂ と結びつけて教える。</td></tr>
+<tr><td>C1 DO2とVO2の関係（二相性・臨界 DO₂）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>図 1 枚は研修医にも見せる。臨界値の数字と落とし穴は専攻医。</td></tr>
+<tr><td>C1 乳酸産生と代償機構（代償の順番）</td><td><span class="chip lv lv-res">研修医</span></td><td>摂取率の上昇が先、乳酸は後。</td></tr>
+<tr><td>C1 乳酸産生と代償機構（乳酸の 4 つの機序、CO₂ 較差）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>新設「需給を読む 3 つの数字」に移す。</td></tr>
+<tr><td>C2 臓器灌流圧</td><td><span class="chip lv lv-res">研修医</span></td><td>「入口 − 出口」に修正したうえで研修医。臓器別の式は専攻医。</td></tr>
+<tr><td>C2 流量 ＝ 圧較差 ÷ 抵抗（ハーゲン・ポアズイユの式）</td><td><span class="chip lv lv-res">研修医</span></td><td>半径の 4 乗までは研修医。成り立つ条件、粘度と管径は専攻医。</td></tr>
+<tr><td>C2 動脈側 CO ＝（MAP − Pcc）/ Ra</td><td><span class="chip lv lv-sen">上級</span></td><td>C3-3「SVR」の上級メモへ。</td></tr>
+<tr><td>C2 ＊Ra ＝ ほぼ SVR</td><td><span class="chip lv lv-sen">上級</span></td><td>削除し、恒等式 SVR＝Ra＋Rv＋（Pcc − Pmsf）÷CO に置き換える。</td></tr>
+<tr><td>C2 静脈側 VR ＝（Pmsf − RAP）/ Rv</td><td><span class="chip lv lv-fel">専攻医</span></td><td>C3-1 に統合。</td></tr>
+<tr><td>C2 SBV、USBV</td><td><span class="chip lv lv-fel">専攻医</span></td><td>C3-1 に統合。</td></tr>
+<tr><td>C2 毛細管 &gt; 毛細血管径（7 因子）</td><td><span class="chip lv lv-sen">上級</span></td><td>出典と動物／ヒトの別を付けて C6 へ。</td></tr>
+<tr><td>C2 Pcc 上昇ではなく、細静脈抵抗の上昇による動静脈圧較差で灌流停止</td><td><span class="chip lv lv-sen">上級</span></td><td>外圧モデルの結論として書き換え、C6 へ。</td></tr>
+<tr><td>C2 臓器ごとの自己調節</td><td><span class="chip lv lv-res">研修医</span></td><td>概念と下限は研修医。臓器差と麻酔薬は専攻医。個別化の試験は上級。</td></tr>
+<tr><td>C2 DO₂ は代償機構があるが、血圧は保たねばならん → 血圧の構成要素</td><td><span class="chip lv lv-res">研修医</span></td><td>MAP＝CO×SVR＋CVP と 4 つの血圧は研修医。Pcc を含む式は上級。</td></tr>
+</tbody></table></div>
+<h3>C3 循環の 4 要素</h3><div class="tablebox"><table><thead><tr><th>項目</th><th>レベル</th><th>補足</th></tr></thead><tbody>
+<tr><td>【？】心臓特性（HR、心弾性）と 心外部（血液、血管）で分けたほうがいい？</td><td><span class="chip lv lv-res">研修医</span></td><td>章立てにせず、冒頭の 4 要素の地図の色分けとして使う</td></tr>
+<tr><td>C3-1 前負荷生理 ＞ ラプラス／拡張末期壁応力</td><td><span class="chip lv lv-fel">専攻医</span></td><td>C3 冒頭の定義に集約し、ここは参照にする</td></tr>
+<tr><td>C3-1 前負荷生理 ＞ 血液の場所</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-1 前負荷生理 ＞ 負荷血液量、無負荷血液量</td><td><span class="chip lv lv-res">研修医</span></td><td>概念と 70%・30% まで。交感神経による動員量は専攻医</td></tr>
+<tr><td>C3-1 前負荷生理 ＞ 平均体血管充満圧（式、コンプライアンス、Pmsf の値）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>数値を修正してから使う</td></tr>
+<tr><td>C3-1 前負荷生理 ＞ フランク・スターリング</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-1 前負荷生理 ＞ ガイトン</td><td><span class="chip lv lv-fel">専攻医</span></td><td>モデルの論争は上級</td></tr>
+<tr><td>C3-1 前負荷生理 ＞ 循環平衡</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-1 前負荷生理 ＞ 心機能、特に拡張能との関連</td><td><span class="chip lv lv-fel">専攻医</span></td><td>1 行の参照に縮める</td></tr>
+<tr><td>C3-1 前負荷の病態生理 ＞ Pmsf低下：出血、導入、区域麻酔</td><td><span class="chip lv lv-res">研修医</span></td><td>絶対的と相対的に分けるのは専攻医</td></tr>
+<tr><td>C3-1 前負荷の病態生理 ＞ 静脈抵抗上昇：下大静脈の圧迫、気腹</td><td><span class="chip lv lv-res">研修医</span></td><td>気腹の二相性は上級</td></tr>
+<tr><td>C3-1 前負荷の病態生理 ＞ 充満障害：肥大心、虚血、タンポナーデ、高胸腔内圧</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-1 評価 ＞ 静的な評価：CVP、LVEDV</td><td><span class="chip lv lv-res">研修医</span></td><td>CVP の使い道の言い分けは専攻医</td></tr>
+<tr><td>C3-1 評価 ＞ 輸液反応性：fluid challenge、PLR、SVV、PPV</td><td><span class="chip lv lv-res">研修医</span></td><td>PPV の読み方と条件が核。各テストの成績表は専攻医</td></tr>
+<tr><td>C3-1 評価 ＞ グリコカリックスと毛細管圧</td><td><span class="chip lv lv-fel">専攻医</span></td><td>グリコカリックスの根拠の議論は上級</td></tr>
+<tr><td>C3-1 評価 ＞ 輸液耐性：VExUS、CVP</td><td><span class="chip lv lv-fel">専攻医</span></td><td>VExUS の根拠の割れは上級</td></tr>
+<tr><td>C3-1 前負荷への介入 ＞ Pmsf（増やす・減らす）</td><td><span class="chip lv lv-res">研修医</span></td><td>昇圧薬の静脈への作用のデータは専攻医、主要試験と容量動態は上級</td></tr>
+<tr><td>C3-1 前負荷への介入 ＞ 静脈抵抗（圧迫解除）</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-1 前負荷への介入 ＞ 右房圧（増やす・減らす）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>見出しを直し、陽圧換気は病態側へ</td></tr>
+<tr><td>C3-2 心収縮力生理 ＞ 負荷非依存の心収縮力</td><td><span class="chip lv lv-fel">専攻医</span></td><td>単拍推定は上級</td></tr>
+<tr><td>C3-2 心収縮力生理 ＞ 心臓の形</td><td><span class="chip lv lv-fel">専攻医</span></td><td>「形と壁応力」に改名</td></tr>
+<tr><td>C3-2 心拡張力生理 ＞ 弛緩と拡張</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-2 心収縮力・心拡張力の病態生理：麻酔薬、虚血、アシドーシス、敗血症</td><td><span class="chip lv lv-res">研修医</span></td><td>麻酔薬 × 4 要素の表は専攻医</td></tr>
+<tr><td>C3-2 評価 ＞ EF（収縮）</td><td><span class="chip lv lv-res">研修医</span></td><td>負荷に依存するという注記は専攻医</td></tr>
+<tr><td>C3-2 評価 ＞ TAPSE</td><td><span class="chip lv lv-fel">専攻医</span></td><td>C4 右室へ移す</td></tr>
+<tr><td>C3-2 評価 ＞ 脈圧（収縮）</td><td><span class="chip lv lv-res">研修医</span></td><td>C3-3 へ移す</td></tr>
+<tr><td>C3-2 評価 ＞ E/e′</td><td><span class="chip lv lv-fel">専攻医</span></td><td>拡張と充満圧の箱へ</td></tr>
+<tr><td>C3-2 評価 ＞ 左室圧立ち上がり速度</td><td><span class="chip lv lv-sen">上級</span></td><td></td></tr>
+<tr><td>C3-2 心弾性への介入：強心薬、原因の除去</td><td><span class="chip lv lv-res">研修医</span></td><td>順番を原因の除去 → 負荷の調整 → 強心薬に。試験は上級</td></tr>
+<tr><td>C3-3 後負荷生理 ＞ ラプラス／収縮末期壁応力</td><td><span class="chip lv lv-fel">専攻医</span></td><td>C3 冒頭の定義に集約</td></tr>
+<tr><td>C3-3 後負荷生理 ＞ SVR</td><td><span class="chip lv lv-res">研修医</span></td><td>文言を修正</td></tr>
+<tr><td>C3-3 後負荷生理 ＞ 動脈コンプライアンス：SV/脈圧</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-3 後負荷生理 ＞ 特性インピーダンス</td><td><span class="chip lv lv-sen">上級</span></td><td>反射波と一緒に</td></tr>
+<tr><td>C3-3 後負荷生理 ＞ Ea：収縮末期圧/SV</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-3 後負荷の病態生理（低下：麻酔、敗血症、アナフィラキシー／上昇：痛み、遮断、弁狭窄）</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-3 評価 ＞ SpO₂ 波形</td><td><span class="chip lv lv-res">研修医</span></td><td>指先の血管トーンとして</td></tr>
+<tr><td>C3-3 評価 ＞ 灌流指標</td><td><span class="chip lv lv-fel">専攻医</span></td><td></td></tr>
+<tr><td>C3-3 評価 ＞ フロートラック SVR</td><td><span class="chip lv lv-fel">専攻医</span></td><td>二重の推定値と注記</td></tr>
+<tr><td>C3-3 後負荷への介入：収縮薬、拡張薬</td><td><span class="chip lv lv-res">研修医</span></td><td>薬の名前と使い分けを足す</td></tr>
+<tr><td>C3-4 HR 生理 ＞ HR 上昇の影響／HR 低下の影響</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-4 HR 生理 ＞ 拡張期の長さ、心房収縮</td><td><span class="chip lv lv-fel">専攻医</span></td><td>定性的な一言は研修医</td></tr>
+<tr><td>C3-4 HR の病態生理 ＞ 不整脈（AF、除細動を要する、徐脈）</td><td><span class="chip lv lv-res">研修医</span></td><td>徐脈・頻脈・心房収縮の喪失・反射に組み直す</td></tr>
+<tr><td>C3-4 適切な HR 評価 ＞ 遅め／早め</td><td><span class="chip lv lv-fel">専攻医</span></td><td>根拠の更新は上級</td></tr>
+<tr><td>C3-4 適切な HR 評価 ＞ 普段の心拍数</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+<tr><td>C3-4 HR への介入：薬剤、除細動、ペーシング</td><td><span class="chip lv lv-res">研修医</span></td><td></td></tr>
+</tbody></table></div>
+<h3>C4・C5 PV loop と心肺相互作用</h3><div class="tablebox"><table><thead><tr><th>項目</th><th>レベル</th><th>補足</th></tr></thead><tbody>
+<tr><td>C4 循環を可視化する（中項目全体）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>研修医には「読み方」と「3 つのつまみでの形の変化」だけ。題は統合であることが分かる名に</td></tr>
+<tr><td>C4 &gt; PV loop（読み方）</td><td><span class="chip lv lv-res">研修医</span></td><td>C3 冒頭に前倒しする 1〜2 枚。C4 には復習 1 枚</td></tr>
+<tr><td>C4 &gt; PV loop &gt; 前負荷依存</td><td><span class="chip lv lv-res">研修医</span></td><td>「前負荷を動かしたときの形」は研修医。前負荷予備能の考え方は専攻医</td></tr>
+<tr><td>C4 &gt; PV loop &gt; 後負荷依存</td><td><span class="chip lv lv-fel">専攻医</span></td><td>後負荷不適合。弱い心臓ほど後負荷に敏感、を式で示す</td></tr>
+<tr><td>C4 &gt; PV loop &gt; カップリング</td><td><span class="chip lv lv-fel">専攻医</span></td><td>比の向き、EF との関係、台地、加齢と HFpEF まで。Ea dyn の解釈は上級</td></tr>
+<tr><td>C4 &gt; PV loop &gt; 心筋仕事</td><td><span class="chip lv lv-fel">専攻医</span></td><td>SW・PVA・効率（改名を提案）。エコーの myocardial work は上級</td></tr>
+<tr><td>C4 &gt; 右室</td><td><span class="chip lv lv-fel">専攻医</span></td><td>独立した中項目に。研修医には「後負荷に弱い・避けるもの・血圧を保つ」の 1 枚。代用指標と急性肺性心は上級</td></tr>
+<tr><td>C4 &gt; シミュレータ</td><td><span class="chip lv lv-res">研修医</span></td><td>全レベルで通して使う道具。「示せないこと」の枚は上級</td></tr>
+<tr><td>C5 陽圧換気と循環の関連（中項目全体）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>研修医には「陽圧換気で血圧が下がる 2 つの理由」と場面集の導入・抜管</td></tr>
+<tr><td>C5 &gt; 静脈還流</td><td><span class="chip lv lv-res">研修医</span></td><td>結論（血液量が少ないほど下がる）は研修医。Pmsf も上がるという機序の議論は上級</td></tr>
+<tr><td>C5 &gt; 右室後負荷</td><td><span class="chip lv lv-fel">専攻医</span></td><td>肺容量と肺血管抵抗の U 字、PEEP は両刃。右室を守る換気は上級</td></tr>
+<tr><td>C5 &gt; 左室充満</td><td><span class="chip lv lv-fel">専攻医</span></td><td>直列・並列・押し出しの 3 経路に分ける</td></tr>
+<tr><td>C5 &gt; 左室後負荷</td><td><span class="chip lv lv-fel">専攻医</span></td><td>経壁圧で定義。陰圧性肺水腫は研修医にも</td></tr>
+<tr><td>新設案：経壁圧と 2 つの経路、圧の伝わりやすさ（C5 冒頭）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>B4「肺と胸壁に分ける」の回収</td></tr>
+<tr><td>新設案：PPV の原理（C3-1 に 1 枚）</td><td><span class="chip lv lv-res">研修医</span></td><td>未決の提案の採用。使える条件の一覧つき</td></tr>
+<tr><td>新設案：1 呼吸の中の時間経過と PPV の成立条件（C5）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>偽陽性・偽陰性・灰色域・代替の試験</td></tr>
+<tr><td>新設案：Ea dyn（C3-3 後負荷の評価）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>使い方は専攻医。「Ea とは別物」という解釈は上級（C4 に注意書き）</td></tr>
+<tr><td>新設案：自発呼吸との対比・離脱時の心不全（C5）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>陽圧と陰圧を対にする</td></tr>
+<tr><td>新設案：病態のループ／薬と麻酔のループ（C4）</td><td><span class="chip lv lv-fel">専攻医</span></td><td>導入時のループ 1 枚は研修医</td></tr>
+<tr><td>新設案：麻酔中に効いてくる場面（C5 後半）</td><td><span class="chip lv lv-res">研修医</span></td><td>導入直後・auto-PEEP・抜管は研修医。開胸・気腹での PPV の読みは専攻医</td></tr>
+<tr><td>新設案：補助循環のループ、ベッドサイドでの推定（C4 末尾）</td><td><span class="chip lv lv-sen">上級</span></td><td>形と臨床試験を分けて示す</td></tr>
+<tr><td>新設案：右室・肺動脈カップリングの代用指標、急性肺性心と右室を守る換気</td><td><span class="chip lv lv-sen">上級</span></td><td>根拠の水準と限界を同じ枚に書く</td></tr>
+</tbody></table></div></section>
+  <section class="view" id="v-glossary"><div class="prose"><h2>略語</h2><p>このページと提案の中に出てくる略語です。</p><div class="tablebox"><table><thead><tr><th>略語</th><th>フルスペル</th><th>日本語</th></tr></thead><tbody><tr><td><b>A-aDO₂</b></td><td>alveolar–arterial oxygen difference</td><td>肺胞気動脈血酸素分圧較差</td></tr><tr><td><b>ARDS</b></td><td>acute respiratory distress syndrome</td><td>急性呼吸窮迫症候群</td></tr><tr><td><b>AUC</b></td><td>area under the curve</td><td>曲線下面積（予測の正確さ。1 に近いほど正確、0.5 は当てずっぽう）</td></tr><tr><td><b>CO</b></td><td>cardiac output</td><td>心拍出量</td></tr><tr><td><b>COPD</b></td><td>chronic obstructive pulmonary disease</td><td>慢性閉塞性肺疾患</td></tr><tr><td><b>CPAP</b></td><td>continuous positive airway pressure</td><td>持続気道陽圧</td></tr><tr><td><b>CVP</b></td><td>central venous pressure</td><td>中心静脈圧</td></tr><tr><td><b>DAS</b></td><td>Difficult Airway Society</td><td>英国の困難気道学会</td></tr><tr><td><b>DO₂</b></td><td>oxygen delivery</td><td>酸素運搬量</td></tr><tr><td><b>DOPE</b></td><td>displacement, obstruction, pneumothorax, equipment</td><td>チューブの位置異常・閉塞・気胸・機器（換気トラブルの確認項目）</td></tr><tr><td><b>dP/dt</b></td><td>rate of pressure rise</td><td>圧の立ち上がり速度</td></tr><tr><td><b>Ea</b></td><td>effective arterial elastance</td><td>実効動脈エラスタンス（収縮末期圧 ÷ 1 回拍出量）</td></tr><tr><td><b>Eadyn</b></td><td>dynamic arterial elastance</td><td>動的動脈エラスタンス（脈圧変動 ÷ 1 回拍出量変動）</td></tr><tr><td><b>EDPVR</b></td><td>end-diastolic pressure–volume relationship</td><td>拡張末期圧容量関係</td></tr><tr><td><b>Ees</b></td><td>end-systolic elastance</td><td>収縮末期エラスタンス</td></tr><tr><td><b>EF</b></td><td>ejection fraction</td><td>駆出率</td></tr><tr><td><b>ESPVR</b></td><td>end-systolic pressure–volume relationship</td><td>収縮末期圧容量関係</td></tr><tr><td><b>EtCO₂</b></td><td>end-tidal carbon dioxide</td><td>呼気終末二酸化炭素</td></tr><tr><td><b>FiO₂</b></td><td>fraction of inspired oxygen</td><td>吸入酸素濃度</td></tr><tr><td><b>FRC</b></td><td>functional residual capacity</td><td>機能的残気量</td></tr><tr><td><b>Hb</b></td><td>hemoglobin</td><td>ヘモグロビン</td></tr><tr><td><b>HFpEF／HFrEF</b></td><td>heart failure with preserved／reduced ejection fraction</td><td>駆出率の保たれた／低下した心不全</td></tr><tr><td><b>HPI</b></td><td>Hypotension Prediction Index</td><td>低血圧予測指標</td></tr><tr><td><b>HPV</b></td><td>hypoxic pulmonary vasoconstriction</td><td>低酸素性肺血管収縮</td></tr><tr><td><b>HR</b></td><td>heart rate</td><td>心拍数</td></tr><tr><td><b>ICU</b></td><td>intensive care unit</td><td>集中治療室</td></tr><tr><td><b>LVEDV</b></td><td>left ventricular end-diastolic volume</td><td>左室拡張末期容量</td></tr><tr><td><b>MAC</b></td><td>minimum alveolar concentration</td><td>最小肺胞濃度</td></tr><tr><td><b>MAP</b></td><td>mean arterial pressure</td><td>平均動脈圧</td></tr><tr><td><b>NIV</b></td><td>non-invasive ventilation</td><td>非侵襲的換気</td></tr><tr><td><b>O₂ER</b></td><td>oxygen extraction ratio</td><td>酸素摂取率</td></tr><tr><td><b>PaCO₂</b></td><td>arterial partial pressure of carbon dioxide</td><td>動脈血二酸化炭素分圧</td></tr><tr><td><b>PAO₂／PaO₂</b></td><td>alveolar／arterial partial pressure of oxygen</td><td>肺胞気／動脈血酸素分圧</td></tr><tr><td><b>Pcc</b></td><td>critical closing pressure</td><td>臨界閉鎖圧</td></tr><tr><td><b>PCV／VCV</b></td><td>pressure-controlled／volume-controlled ventilation</td><td>従圧式／従量式換気</td></tr><tr><td><b>PEEP</b></td><td>positive end-expiratory pressure</td><td>呼気終末陽圧</td></tr><tr><td><b>P/F 比</b></td><td>PaO₂/FiO₂ ratio</td><td>動脈血酸素分圧 ÷ 吸入酸素濃度</td></tr><tr><td><b>PIO₂</b></td><td>inspired partial pressure of oxygen</td><td>吸入気酸素分圧</td></tr><tr><td><b>PLR</b></td><td>passive leg raising</td><td>受動的下肢挙上</td></tr><tr><td><b>Pmsf</b></td><td>mean systemic filling pressure</td><td>平均体血管充満圧</td></tr><tr><td><b>PPV</b></td><td>pulse pressure variation</td><td>脈圧変動（心肺相互作用の文脈では positive pressure ventilation、陽圧換気の略にも使われる）</td></tr><tr><td><b>PV loop</b></td><td>pressure–volume loop</td><td>圧容量ループ</td></tr><tr><td><b>PVA</b></td><td>pressure–volume area</td><td>圧容量面積</td></tr><tr><td><b>PvO₂</b></td><td>mixed venous partial pressure of oxygen</td><td>混合静脈血酸素分圧</td></tr><tr><td><b>RAP</b></td><td>right atrial pressure</td><td>右房圧</td></tr><tr><td><b>SaO₂／SpO₂</b></td><td>arterial／peripheral oxygen saturation</td><td>動脈血酸素飽和度／経皮的動脈血酸素飽和度</td></tr><tr><td><b>SBV／USBV</b></td><td>stressed／unstressed blood volume</td><td>負荷血液量／無負荷血液量</td></tr><tr><td><b>SvO₂／ScvO₂</b></td><td>mixed venous／central venous oxygen saturation</td><td>混合静脈血／中心静脈血酸素飽和度</td></tr><tr><td><b>SV</b></td><td>stroke volume</td><td>1 回拍出量</td></tr><tr><td><b>SVR</b></td><td>systemic vascular resistance</td><td>体血管抵抗</td></tr><tr><td><b>SVV</b></td><td>stroke volume variation</td><td>1 回拍出量変動</td></tr><tr><td><b>SW</b></td><td>stroke work</td><td>1 回仕事量</td></tr><tr><td><b>TAPSE</b></td><td>tricuspid annular plane systolic excursion</td><td>三尖弁輪収縮期移動距離</td></tr><tr><td><b>TEE</b></td><td>transesophageal echocardiography</td><td>経食道心エコー</td></tr><tr><td><b>TOF</b></td><td>train-of-four</td><td>四連反応</td></tr><tr><td><b>VExUS</b></td><td>venous excess ultrasound</td><td>静脈うっ血の超音波評価</td></tr><tr><td><b>VO₂</b></td><td>oxygen consumption</td><td>酸素消費量</td></tr><tr><td><b>V/Q</b></td><td>ventilation–perfusion ratio</td><td>換気血流比</td></tr><tr><td><b>VTI</b></td><td>velocity–time integral</td><td>速度時間積分</td></tr></tbody></table></div></div></section>
+</div></main>
+<footer><div class="wrap">このページは、構成マップ（2026 年 12 月 7 日 0 時 2 分時点、231 項目）を読み取り専用で査読した結果です。文献の書誌と抄録は PubMed で照合しました。出典の表記は各提案の「根拠の文献」にあります（リンク先は DOI）。作成：Claude（Anthropic）。医学的な判断は、必ず原著と最新の指針で確かめてください。</div></footer>
+<script>
+(function(){
+  var VIEWS=['summary','outline','proposals','levels','glossary'];
+  var DATA=null, IDS=null, state={chap:'',level:{},pri:{},kind:'',topic:'',ver:'',q:''};
+  var LV={'研修医':['研','lv-res'],'専攻医':['専','lv-fel'],'上級':['上','lv-sen'],'全レベル':['全','lv-all']};
+  function $(id){return document.getElementById(id);}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function show(){
+    var h=(location.hash||'').replace('#','');
+    if(VIEWS.indexOf(h)<0) h='summary';
+    VIEWS.forEach(function(v){$('v-'+v).classList.toggle('on',v===h);});
+    Array.prototype.forEach.call(document.querySelectorAll('nav.tabs a'),function(a){
+      if(a.getAttribute('data-view')===h) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');
+    });
+    if(h==='proposals') ensure();
+  }
+  window.addEventListener('hashchange',function(){show();window.scrollTo(0,0);});
+  function save(){try{localStorage.setItem('mapReviewFilters',JSON.stringify(state));}catch(e){}}
+  function load(){try{var s=JSON.parse(localStorage.getItem('mapReviewFilters')||'null');if(s&&typeof s==='object'){for(var k in state){if(k in s) state[k]=s[k];}}}catch(e){}}
+  function ensure(){
+    if(DATA) return render();
+    fetch('proposals.json').then(function(r){if(!r.ok) throw new Error(r.status);return r.json();}).then(function(d){DATA=d;IDS={};d.proposals.forEach(function(p){IDS[p.id]=1;});build();render();})
+    .catch(function(){ $('list').innerHTML='<p class="empty">提案のデータを読み込めませんでした。ページを開き直してください。</p>'; });
+  }
+  function tog(label,key,group,title){
+    var b=document.createElement('button');b.type='button';b.className='tog';b.textContent=label;if(title)b.title=title;
+    b.setAttribute('aria-pressed',group==='chap'?String(state.chap===key):String(!!state[group][key]));
+    b.addEventListener('click',function(){
+      if(group==='chap'){state.chap=(state.chap===key?'':key);}
+      else{state[group][key]=!state[group][key];}
+      syncTogs();save();render();
+    });
+    b.dataset.group=group;b.dataset.key=key;return b;
+  }
+  function syncTogs(){
+    Array.prototype.forEach.call(document.querySelectorAll('.tog[data-group]'),function(b){
+      var g=b.dataset.group,k=b.dataset.key;
+      b.setAttribute('aria-pressed',g==='chap'?String(state.chap===k):String(!!state[g][k]));
+    });
+    $('f-kind').value=state.kind;$('f-topic').value=state.topic;$('f-ver').value=state.ver;$('f-q').value=state.q;
+  }
+  function opts(sel,first,arr){sel.innerHTML='<option value="">'+first+'</option>'+arr.map(function(x){return '<option value="'+esc(x)+'">'+esc(x)+'</option>';}).join('');}
+  function build(){
+    var fc=$('f-chap');fc.innerHTML='';
+    DATA.chapters.forEach(function(c){fc.appendChild(tog(c.short,c.key,'chap',c.label));});
+    var fl=$('f-level');fl.innerHTML='';['研修医','専攻医','上級','全レベル'].forEach(function(l){fl.appendChild(tog(l,l,'level'));});
+    var fp=$('f-pri');fp.innerHTML='';['高','中','低'].forEach(function(l){fp.appendChild(tog(l,l,'pri'));});
+    opts($('f-kind'),'すべて',DATA.kinds);opts($('f-topic'),'すべて',DATA.topics);opts($('f-ver'),'すべて',DATA.verdicts);
+    $('f-kind').addEventListener('change',function(e){state.kind=e.target.value;save();render();});
+    $('f-topic').addEventListener('change',function(e){state.topic=e.target.value;save();render();});
+    $('f-ver').addEventListener('change',function(e){state.ver=e.target.value;save();render();});
+    $('f-q').addEventListener('input',function(e){state.q=e.target.value;save();render();});
+    $('f-reset').addEventListener('click',function(){state={chap:'',level:{},pri:{},kind:'',topic:'',ver:'',q:''};syncTogs();save();render();});
+    syncTogs();
+  }
+  function any(o){for(var k in o){if(o[k]) return true;}return false;}
+  function match(p){
+    if(state.chap&&p.chapter!==state.chap) return false;
+    if(any(state.level)&&!state.level[p.level]) return false;
+    if(any(state.pri)&&!state.pri[p.priority]) return false;
+    if(state.kind&&p.kind!==state.kind) return false;
+    if(state.topic&&p.topics.indexOf(state.topic)<0) return false;
+    if(state.ver&&p.vlabel!==state.ver) return false;
+    if(state.q){
+      if(IDS&&IDS[state.q.trim()]) return p.id===state.q.trim();
+      var q=state.q.toLowerCase().trim().split(/\s+/);
+      var hay=(p.id+' '+p.where+' '+p.proposal+' '+p.reason+' '+p.evidence.map(function(e){return e.source+' '+e.claim;}).join(' ')).toLowerCase();
+      for(var i=0;i<q.length;i++){if(q[i]&&hay.indexOf(q[i])<0) return false;}
+    }
+    return true;
+  }
+  var EVS={ok:['書誌は PubMed と一致。主張の数値は抄録に出てくる（機械照合）','v-ok'],read:['抄録と読み比べ：一致','v-ok'],part:['抄録と読み比べ：部分一致','v-fix'],bad:['抄録と読み比べ：不一致','v-no'],
+           full:['書誌は一致。数値は抄録になく本文由来（本文は未照合）','v-na'],noabs:['書誌は一致。PubMed に抄録なし（内容は未照合）','v-na'],none:['文献の特定なし（未照合）','v-na'],num:['書誌は一致。数値の一部が抄録にない（未判定）','v-na']};
+  function card(p){
+    var lv=LV[p.level]||LV['全レベル'];
+    var pri={'高':'●●●','中':'●●○','低':'●○○'}[p.priority]||'';
+    var vcls={'採用可':'v-ok','修正して採用可':'v-fix','不採用':'v-no'}[p.vlabel]||'v-na';
+    var h='<article class="card '+lv[1]+'-b" id="p-'+esc(p.id)+'">';
+    h+='<div class="meta"><span class="chip lv '+lv[1]+'">'+esc(p.level)+'</span><span class="chip">'+esc(p.kind)+'</span>'+
+       '<span class="chip" title="優先度 '+esc(p.priority)+'">優先度 <span class="pri">'+pri+'</span></span>'+
+       '<span class="chip vb '+vcls+'">検証：'+esc(p.vlabel)+'</span><span class="id">'+esc(p.id)+'</span></div>';
+    h+='<div class="where">場所：'+esc(p.where)+'</div>';
+    h+='<div class="body">'+esc(p.proposal)+'</div>';
+    h+='<div class="why"><b>理由　</b>'+esc(p.reason)+'</div>';
+    if(p.v&&(p.v.corrected||p.v.conflict||(p.v.check&&p.v.check!=='問題なし'))){
+      var cls=p.vlabel==='不採用'?'bad':(p.vlabel==='採用可'?'ok':'');
+      h+='<div class="vbox '+cls+'">';
+      if(p.v.check&&p.v.check!=='問題なし') h+='<b>再点検での指摘　</b>'+esc(p.v.check)+'\n';
+      if(p.v.corrected) h+='<b>直す点　</b>'+esc(p.v.corrected)+'\n';
+      if(p.v.conflict) h+='<b>以前の決定との関係　</b>'+esc(p.v.conflict);
+      h+='</div>';
+    }
+    if(p.note){h+='<div class="vbox ok"><b>まとめ役の注記　</b>'+esc(p.note)+'</div>';}
+    if(p.evidence.length){
+      h+='<details class="ev"><summary>根拠の文献 '+p.evidence.length+' 件</summary><ol>';
+      p.evidence.forEach(function(e){
+        var s=EVS[e.m]||EVS.none;
+        h+='<li>'+esc(e.claim)+'<span class="evs">'+(e.url?'<a href="'+esc(e.url)+'" target="_blank" rel="noopener">'+esc(e.source)+'</a>':esc(e.source))+
+           (e.pmid?'　PMID '+esc(e.pmid):'')+(e.caveat?'　／注意：'+esc(e.caveat):'')+'</span>'+
+           '<span class="evs"><span class="st '+s[1]+'">'+s[0]+'</span>'+(e.anote?'　'+esc(e.anote):'')+'</span></li>';
+      });
+      h+='</ol></details>';
+    }
+    return h+'</article>';
+  }
+  function render(){
+    if(!DATA) return;
+    var rows=DATA.proposals.filter(match), out='', n=0;
+    DATA.chapters.forEach(function(c){
+      var g=rows.filter(function(p){return p.chapter===c.key;});
+      if(!g.length) return;
+      out+='<h3 class="chaphead">'+esc(c.label)+'<span class="chip" style="margin-left:10px;vertical-align:middle">'+g.length+' 件</span></h3>';
+      if(c.lead) out+='<p class="chaplead">'+esc(c.lead)+'</p>';
+      g.forEach(function(p){out+=card(p);n++;});
+    });
+    $('count').textContent='表示 '+n+' 件 ／ 全 '+DATA.proposals.length+' 件';
+    $('list').innerHTML=out||'<p class="empty">条件に合う提案はありません。絞り込みを解除してください。</p>';
+  }
+  // 章立て案などの ID の札から、提案の札へ飛ぶ
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('.ref');
+    if(!b) return;
+    var id=b.getAttribute('data-id');
+    state={chap:'',level:{},pri:{},kind:'',topic:'',ver:'',q:id};
+    if(DATA) syncTogs();
+    save();
+    if((location.hash||'')==='#proposals'){ensure();window.scrollTo(0,0);} else {location.hash='#proposals';}
+  });
+  load();show();
+})();
+</script>
+</body>
+</html>
