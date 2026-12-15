@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>構成マップ見直し提案 第2回</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=BIZ+UDPMincho:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* 配置の考え方：上に題と 5 つの見出し、下に 1 段の本文。提案は「左端の色帯＝レベル」の札を縦に並べ、上の帯で絞り込む。 */
+:root{
+  --bg:#f2f5f4; --surface:#ffffff; --sunk:#e8eeec; --ink:#14212a; --muted:#51626b; --line:#cfd9d8;
+  --accent:#0b6a72; --accent-ink:#ffffff;
+  --res:#00795a; --fel:#00609c; --sen:#b04600; --all:#5a6871;
+  --ok:#00795a; --warn:#9a6a00; --bad:#b3261e;
+  --display:"BIZ UDPMincho","Hiragino Mincho ProN","Yu Mincho",serif;
+  --body:"BIZ UDPGothic","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;
+  --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1618; --surface:#162125; --sunk:#1d2b30; --ink:#e4edef; --muted:#9bb0b7; --line:#2c3c42;
+    --accent:#5fc7ce; --accent-ink:#06282b;
+    --res:#4fd0a7; --fel:#6db8ee; --sen:#ffa466; --all:#a4b3ba;
+    --ok:#4fd0a7; --warn:#e6bd55; --bad:#ff8f86;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1618; --surface:#162125; --sunk:#1d2b30; --ink:#e4edef; --muted:#9bb0b7; --line:#2c3c42;
+  --accent:#5fc7ce; --accent-ink:#06282b;
+  --res:#4fd0a7; --fel:#6db8ee; --sen:#ffa466; --all:#a4b3ba;
+  --ok:#4fd0a7; --warn:#e6bd55; --bad:#ff8f86;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.8;font-variant-numeric:tabular-nums}
+a{color:var(--accent);text-underline-offset:3px}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+header.top{padding:28px 0 0}
+header.top h1{font-family:var(--display);font-weight:700;font-size:clamp(26px,4.2vw,36px);line-height:1.3;margin:0;text-wrap:balance}
+header.top p.sub{margin:6px 0 0;color:var(--muted);font-size:14px}
+nav.tabs{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin-top:16px}
+nav.tabs .wrap{display:flex;gap:4px;overflow-x:auto}
+nav.tabs a{flex:none;padding:12px 14px;color:var(--muted);text-decoration:none;font-weight:700;font-size:15px;border-bottom:3px solid transparent;white-space:nowrap}
+nav.tabs a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--accent)}
+main{padding:24px 0 80px}
+section.view{display:none}
+section.view.on{display:block}
+h2{font-family:var(--display);font-size:24px;line-height:1.4;margin:36px 0 10px;text-wrap:balance}
+h2:first-child{margin-top:0}
+h3{font-size:18px;line-height:1.5;margin:26px 0 6px}
+h4{font-size:16px;margin:18px 0 4px}
+p{margin:8px 0}
+.prose > *{max-width:46em}
+.prose > .tablebox{max-width:none}
+.tablebox table{min-width:620px}
+.tablebox td:first-child{min-width:8.5em}
+.prose ul,.prose ol{padding-left:1.4em;margin:8px 0}
+.prose li{margin:4px 0}
+.lead{font-size:17px}
+.note{background:var(--sunk);border-left:4px solid var(--accent);padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:15px}
+.tablebox{overflow-x:auto;margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:15px;background:var(--surface)}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.65}
+th{background:var(--sunk);font-weight:700;white-space:nowrap}
+code,.id{font-family:var(--mono);font-size:.86em}
+/* 札 */
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:12.5px;line-height:1.7;white-space:nowrap;background:var(--surface);color:var(--ink)}
+.lv{font-weight:700;border-width:2px}
+.lv-res{color:var(--res);border-color:var(--res)}
+.lv-fel{color:var(--fel);border-color:var(--fel)}
+.lv-sen{color:var(--sen);border-color:var(--sen)}
+.lv-all{color:var(--all);border-color:var(--all)}
+.ref{border:0;background:var(--sunk);color:var(--accent);cursor:pointer;font-family:var(--mono);font-size:11.5px;padding:1px 7px;border-radius:4px;line-height:1.7}
+.ref:hover{text-decoration:underline}
+/* 章立て案 */
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13.5px;color:var(--muted);margin:10px 0 18px}
+.legend b{color:var(--ink)}
+.tree,.tree ul{list-style:none;margin:0;padding:0}
+.tree ul{margin-left:14px;padding-left:14px;border-left:1px solid var(--line)}
+.tree li{margin:6px 0}
+.tree .row{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
+.tree .mk{flex:none;width:1.5em;text-align:center;font-weight:700;border-radius:4px;font-size:13px;line-height:1.6}
+.mk-add{background:var(--ok);color:var(--surface)}
+.mk-move{background:var(--fel);color:var(--surface)}
+.mk-edit{background:var(--warn);color:var(--surface)}
+.mk-del{background:var(--bad);color:var(--surface)}
+.mk-keep{background:var(--sunk);color:var(--muted)}
+.tree .tx{flex:1 1 20em;min-width:0}
+.tree li.h1>.row>.tx{font-family:var(--display);font-size:20px;font-weight:700}
+.tree li.h2>.row>.tx{font-size:17px;font-weight:700}
+.tree li.h1{margin-top:22px}
+.tree li.h2{margin-top:14px}
+/* 提案一覧 */
+.filters{position:sticky;top:49px;z-index:4;background:var(--bg);padding:12px 0;border-bottom:1px solid var(--line);display:grid;gap:10px}
+.frow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.frow>span.lab{font-size:13px;color:var(--muted);min-width:3.2em}
+.tog{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;padding:4px 10px;font:inherit;font-size:13.5px;cursor:pointer;line-height:1.5}
+.tog[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+select,input[type=search]{font:inherit;font-size:14px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);max-width:100%}
+input[type=search]{flex:1 1 12em;min-width:0}
+.count{font-size:14px;color:var(--muted);margin:14px 0 6px}
+.chaphead{font-family:var(--display);font-size:21px;margin:30px 0 4px;padding-top:6px;border-top:2px solid var(--ink)}
+.chaplead{color:var(--muted);font-size:14.5px;margin:0 0 10px;max-width:46em}
+.card{background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--all);border-radius:8px;padding:14px 16px;margin:12px 0}
+.card.lv-res-b{border-left-color:var(--res)} .card.lv-fel-b{border-left-color:var(--fel)} .card.lv-sen-b{border-left-color:var(--sen)}
+.card .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+.card .where{font-size:13.5px;color:var(--muted);margin:2px 0 8px;overflow-wrap:anywhere}
+.card .body{white-space:pre-wrap;overflow-wrap:anywhere;max-width:48em}
+.card .why{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:14.5px;margin-top:8px;max-width:50em}
+.card .why b{color:var(--ink)}
+.pri{letter-spacing:1px}
+.vbox{margin-top:10px;padding:8px 12px;border-radius:6px;background:var(--sunk);font-size:14.5px;white-space:pre-wrap;overflow-wrap:anywhere;border-left:4px solid var(--warn)}
+.vbox.bad{border-left-color:var(--bad)} .vbox.ok{border-left-color:var(--ok)}
+.vb{font-weight:700}
+.v-ok{color:var(--ok)} .v-fix{color:var(--warn)} .v-no{color:var(--bad)} .v-na{color:var(--muted)}
+details.ev{margin-top:10px;font-size:14px}
+details.ev summary{cursor:pointer;color:var(--accent);font-weight:700}
+details.ev ol{margin:8px 0 0;padding-left:1.6em}
+details.ev li{margin:8px 0;overflow-wrap:anywhere}
+.evs{font-size:12.5px;color:var(--muted);display:block}
+.st{font-weight:700}
+.empty{padding:30px 0;color:var(--muted)}
+footer{border-top:1px solid var(--line);padding:18px 0 40px;color:var(--muted);font-size:13px}
+@media (max-width:600px){
+  body{font-size:15.5px}
+  .wrap{padding:0 16px}
+  .filters{position:static}
+  .card{padding:12px 12px}
+}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important}}
+
+.unitbar{position:sticky;top:49px;z-index:4;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.unit{display:none}
+.unit.on{display:block}
+.unit h2{margin-top:22px}
+.sub{color:var(--muted);font-size:14.5px}
+.tree .nt{color:var(--muted);font-size:13.5px;flex:1 1 100%;margin-left:2.1em}
+.item{background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--all);border-radius:8px;padding:12px 14px;margin:10px 0}
+.item.st-none{border-left-color:var(--bad)}
+.item.st-part{border-left-color:var(--warn)}
+.item.st-have{border-left-color:var(--line)}
+.item .hd{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px}
+.item .tp{font-weight:700;font-size:16.5px;flex:1 1 16em;min-width:0}
+.item .wh{max-width:50em;overflow-wrap:anywhere}
+.st{font-weight:700}
+.st-none-c{color:var(--bad);border-color:var(--bad)}
+.st-part-c{color:var(--warn);border-color:var(--warn)}
+.st-have-c{color:var(--muted)}
+.srcs{margin:6px 0 0;padding:0;list-style:none;font-size:13.5px;color:var(--muted)}
+.srcs li{margin:3px 0;overflow-wrap:anywhere}
+.mk2{display:inline-block;min-width:1.4em;text-align:center;font-weight:700}
+.err{background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--bad);border-radius:8px;padding:12px 14px;margin:10px 0}
+.err.sev2{border-left-color:var(--warn)}
+.err .q{font-family:var(--mono);font-size:13.5px;background:var(--sunk);padding:6px 10px;border-radius:6px;overflow-wrap:anywhere;margin:6px 0}
+.err .fx{margin-top:6px}
+.err .fx b,.err .pb b{white-space:nowrap}
+.refs{padding-left:1.3em}
+.refs li{margin:6px 0;overflow-wrap:anywhere}
+.hide{display:none!important}
+@media (max-width:600px){.unitbar{position:static}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <h1>構成マップ見直し提案 第2回</h1>
+  <p class="sub">{{SUBTITLE}}</p>
+</div></header>
+<nav class="tabs" aria-label="見出し"><div class="wrap">
+  <a href="#summary" data-view="summary">要点と助言</a>
+  <a href="#units" data-view="units">章ごとの提案</a>
+  <a href="#outline" data-view="outline">全体の章立て</a>
+  <a href="#glossary" data-view="glossary">略語</a>
+</div></nav>
+<main><div class="wrap">
+  <section class="view" id="v-summary"><div class="prose">{{SUMMARY}}</div></section>
+  <section class="view" id="v-units">
+    <div class="unitbar">
+      <div class="frow"><span class="lab">章</span><span id="ubtn" class="frow">{{UNITBUTTONS}}</span></div>
+      <div class="frow"><span class="lab">内容</span>
+        <button type="button" class="tog" data-f="gap" aria-pressed="false">漏れだけ表示</button>
+        <span class="lab" style="margin-left:10px">レベル</span>
+        <button type="button" class="tog" data-lv="研修医" aria-pressed="false">研修医</button>
+        <button type="button" class="tog" data-lv="専攻医" aria-pressed="false">専攻医</button>
+        <button type="button" class="tog" data-lv="上級" aria-pressed="false">上級</button>
+      </div>
+    </div>
+    {{UNITS}}
+  </section>
+  <section class="view" id="v-outline">{{OVERALL}}</section>
+  <section class="view" id="v-glossary"><div class="prose">{{GLOSSARY}}</div></section>
+</div></main>
+<footer><div class="wrap">{{FOOTER}}</div></footer>
+<script>
+(function(){
+  var VIEWS=['summary','units','outline','glossary'];
+  var st={unit:'',gap:false,lv:{}};
+  function $(id){return document.getElementById(id);}
+  function save(){try{localStorage.setItem('mapReview2',JSON.stringify(st));}catch(e){}}
+  function load(){try{var s=JSON.parse(localStorage.getItem('mapReview2')||'null');if(s&&typeof s==='object'){for(var k in st){if(k in s) st[k]=s[k];}}}catch(e){}}
+  function show(){
+    var h=(location.hash||'').replace('#','');
+    if(VIEWS.indexOf(h)<0) h='summary';
+    VIEWS.forEach(function(v){$('v-'+v).classList.toggle('on',v===h);});
+    Array.prototype.forEach.call(document.querySelectorAll('nav.tabs a'),function(a){
+      if(a.getAttribute('data-view')===h) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');
+    });
+  }
+  function any(o){for(var k in o){if(o[k]) return true;}return false;}
+  function apply(){
+    var units=document.querySelectorAll('.unit');
+    if(!st.unit&&units.length) st.unit=units[0].getAttribute('data-unit');
+    Array.prototype.forEach.call(units,function(u){u.classList.toggle('on',u.getAttribute('data-unit')===st.unit);});
+    Array.prototype.forEach.call(document.querySelectorAll('#ubtn .tog'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-unit')===st.unit));});
+    Array.prototype.forEach.call(document.querySelectorAll('.tog[data-f]'),function(b){b.setAttribute('aria-pressed',String(!!st.gap));});
+    Array.prototype.forEach.call(document.querySelectorAll('.tog[data-lv]'),function(b){b.setAttribute('aria-pressed',String(!!st.lv[b.getAttribute('data-lv')]));});
+    var lvOn=any(st.lv);
+    Array.prototype.forEach.call(document.querySelectorAll('.item'),function(it){
+      var hide=(st.gap&&it.getAttribute('data-status')==='地図にある')||(lvOn&&!st.lv[it.getAttribute('data-level')]);
+      it.classList.toggle('hide',hide);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.unit'),function(u){
+      var c=u.querySelector('.cnt'); if(!c) return;
+      c.textContent='表示 '+u.querySelectorAll('.item:not(.hide)').length+' 件 ／ 全 '+u.querySelectorAll('.item').length+' 件';
+    });
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('.tog');
+    if(b){
+      if(b.hasAttribute('data-unit')){st.unit=b.getAttribute('data-unit');window.scrollTo(0,0);}
+      else if(b.hasAttribute('data-f')){st.gap=!st.gap;}
+      else if(b.hasAttribute('data-lv')){var k=b.getAttribute('data-lv');st.lv[k]=!st.lv[k];}
+      save();apply();return;
+    }
+    var j=e.target.closest&&e.target.closest('[data-goto]');
+    if(j){st.unit=j.getAttribute('data-goto');save();apply();if(location.hash!=='#units'){location.hash='#units';}else{window.scrollTo(0,0);}}
+  });
+  window.addEventListener('hashchange',function(){show();window.scrollTo(0,0);});
+  load();show();apply();
+})();
+</script>
+</body>
+</html>
