@@ -55,6 +55,16 @@ module.exports = function (t, u) {
   t.ok((bleed0.cycle.co - bleed.cycle.co) / bleed0.cycle.co > (ppv.cycle.co - peep12.cycle.co) / ppv.cycle.co,
     '循環血液量が少ないほど陽圧の影響が大きい');
 
+  t.section('PEEP 10 cmH2O での心拍出量の低下（正常血液量で 1〜2 割程度。半減しない）');
+  var ppv0 = st({ vent: 'ppv' }), ppv10 = st({ vent: 'ppv', peepCm: 10 });
+  var drop = (1 - ppv10.cycle.co / ppv0.cycle.co) * 100;
+  t.log('陽圧換気 ' + ppv0.cycle.co.toFixed(2) + ' → PEEP 10 で ' + ppv10.cycle.co.toFixed(2) +
+    ' L/分（低下 ' + drop.toFixed(1) + '%）');
+  t.ok(drop > 8 && drop < 22, 'PEEP 10 での低下が 1〜2 割程度（' + drop.toFixed(1) + '%）');
+  var bleedDrop = (1 - st({ vent: 'ppv', peepCm: 10, tbv: 4200 }).cycle.co /
+    st({ vent: 'ppv', tbv: 4200 }).cycle.co) * 100;
+  t.ok(bleedDrop > drop, '出血があると PEEP の影響が大きくなる（' + bleedDrop.toFixed(1) + '%）');
+
   t.section('肺気量と肺血管抵抗');
   t.near(p10.cycle.rapMean / D.rap, 1 + D.pvrLungK * (10 * crs / D.cl), 0.03,
     'PEEP 10 での実効の肺血管抵抗が rap·(1 + pvrLungK·PL) に一致');

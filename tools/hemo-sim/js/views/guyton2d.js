@@ -165,6 +165,92 @@
     return true;
   }
 
+
+
+  /* ---------- 注記の置き場所（線とも重ならない位置を選ぶ） ----------
+   * plot-kit の note は注記どうしの重なりだけを避ける。教科書の図では線の上に文字が乗ると読みにくいので、
+   * 描いた線（画面の座標の線分）も避ける。 */
+  function makePlacer(p, ctx, th, fs) {
+    var segs = [], rects = [];
+    function segHit(s, r) {
+      if (Math.max(s[0], s[2]) < r.x || Math.min(s[0], s[2]) > r.x + r.w || Math.max(s[1], s[3]) < r.y || Math.min(s[1], s[3]) > r.y + r.h) return false;
+      var t0 = 0, t1 = 1, dx = s[2] - s[0], dy = s[3] - s[1];
+      var P = [-dx, dx, -dy, dy], Q = [s[0] - r.x, r.x + r.w - s[0], s[1] - r.y, r.y + r.h - s[1]];
+      for (var i = 0; i < 4; i++) {
+        if (P[i] === 0) { if (Q[i] < 0) return false; continue; }
+        var u = Q[i] / P[i];
+        if (P[i] < 0) { if (u > t1) return false; if (u > t0) t0 = u; }
+        else { if (u < t0) return false; if (u < t1) t1 = u; }
+      }
+      return true;
+    }
+    function overlap(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
+    var ANCHOR_DIRS = { right: ['r', 'ur', 'dr', 'u', 'd', 'l'], above: ['u', 'ur', 'ul', 'r', 'l', 'd'], left: ['l', 'ul', 'dl', 'u', 'd', 'r'], below: ['d', 'dr', 'dl', 'r', 'l', 'u'] };
+    var DIRS = { r: [1, 0], l: [-1, 0], u: [0, -1], d: [0, 1], ur: [0.75, -0.75], ul: [-0.75, -0.75], dr: [0.75, 0.75], dl: [-0.75, 0.75] };
+    return {
+      rects: rects,
+      line: function (pts) {
+        var prev = null, i, q;
+        for (i = 0; i < (pts ? pts.length : 0); i++) {
+          q = pts[i];
+          if (!q || !isFinite(q[0]) || !isFinite(q[1])) { prev = null; continue; }
+          var c = [p.X(q[0]), p.Y(q[1])];
+          if (!prev) { prev = c; continue; }
+          if (Math.abs(c[0] - prev[0]) + Math.abs(c[1] - prev[1]) > 2 || i === pts.length - 1) { segs.push([prev[0], prev[1], c[0], c[1]]); prev = c; }
+        }
+      },
+      reserve: function (xv, yv, r) { var x = p.X(xv), y = p.Y(yv); rects.push({ x: x - r, y: y - r, w: r * 2, h: r * 2 }); },
+      // 注記を置く。o: { dirs: ['ur', ...] か anchor, offset, size, color, weight, box, optional, far, leader }
+      place: function (xv, yv, text, o) {
+        o = o || {};
+        var px = p.X(xv), py = p.Y(yv);
+        if (!isFinite(px) || !isFinite(py)) return null;
+        var size = o.size || fs * 0.86;
+        ctx.save();
+        ctx.font = (o.weight ? o.weight + ' ' : '') + size + 'px ' + p.FONT_UI;
+        var tw = ctx.measureText(text).width, pad = size * 0.3, w = tw + pad * 2, h = size * 1.3 + pad;
+        var dirs = o.dirs || ANCHOR_DIRS[o.anchor] || ['ur', 'r', 'u', 'ul', 'dr', 'l', 'd', 'dl'];
+        var d1 = o.offset != null ? o.offset : size * 0.6, dists = o.far === false ? [d1] : [d1, d1 + size * 2.2, d1 + size * 4.5];
+        var best = null, bestPen = Infinity, k, j, m;
+        for (k = 0; k < dists.length; k++) {
+          for (j = 0; j < dirs.length; j++) {
+            var dv = DIRS[dirs[j]], dd = dists[k];
+            if (!dv) continue;
+            var cx = px + dv[0] * dd, cy = py + dv[1] * dd;
+            var x = dv[0] > 0 ? cx : dv[0] < 0 ? cx - w : cx - w / 2;
+            var y = dv[1] > 0 ? cy : dv[1] < 0 ? cy - h : cy - h / 2;
+            var r = { x: x, y: y, w: w, h: h }, pen = k * 3 + j * 0.5;
+            if (r.x < p.x0) pen += 1000 + (p.x0 - r.x); if (r.x + r.w > p.x1) pen += 1000 + (r.x + r.w - p.x1);
+            if (r.y < p.y1) pen += 1000 + (p.y1 - r.y); if (r.y + r.h > p.y0) pen += 1000 + (r.y + r.h - p.y0);
+            for (m = 0; m < rects.length; m++) if (overlap(r, rects[m])) pen += 300;
+            var hits = 0, ri = { x: r.x - 2, y: r.y - 2, w: r.w + 4, h: r.h + 4 };
+            for (m = 0; m < segs.length && hits < 8; m++) if (segHit(segs[m], ri)) hits++;
+            pen += hits * 60;
+            if (pen < bestPen) { bestPen = pen; best = { r: r, k: k }; }
+          }
+          if (bestPen < 30) break;
+        }
+        if (!best || (o.optional && bestPen >= 60)) { ctx.restore(); return null; }
+        var R = best.r;
+        // 枠の中へ押し込む
+        if (R.x < p.x0) R.x = p.x0; if (R.x + R.w > p.x1) R.x = p.x1 - R.w;
+        if (R.y < p.y1) R.y = p.y1; if (R.y + R.h > p.y0) R.y = p.y0 - R.h;
+        rects.push(R);
+        if (best.k > 0 && o.leader !== false) {
+          var ex = clamp(px, R.x, R.x + R.w), ey = clamp(py, R.y, R.y + R.h);
+          ctx.strokeStyle = o.color || th.ink2; ctx.globalAlpha = 0.7; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(ex, ey); ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        if (o.box !== false) { ctx.fillStyle = th.paper; ctx.globalAlpha = 0.86; ctx.fillRect(R.x, R.y, R.w, R.h); ctx.globalAlpha = 1; }
+        ctx.fillStyle = o.color || th.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(text, R.x + pad, R.y + R.h / 2 + size * 0.04);
+        ctx.restore();
+        return R;
+      }
+    };
+  }
+
   /* ---------- 描画 ---------- */
 
   function draw(ctx, env) {
@@ -288,26 +374,24 @@
       return;
     }
 
+    var pl = makePlacer(p, ctx, th, fs);
     p.clip();
 
     /* 頭打ちの領域（右房圧の図だけ） */
     var knee = S.knee;
-    if (!lapMode && vrShow && knee > xLo) {
-      p.band('x', xLo, knee, { color: th.aux, alpha: 0.08 });
-    }
+    if (!lapMode && vrShow && knee > xLo) p.band('x', xLo, knee, { color: th.aux, alpha: 0.08 });
 
     /* 記録（細い線。線種と色で区別） */
     var snapMarks = [];
     snaps.forEach(function (s, kk) {
-      var c = S['snap' + kk], col = th.snaps[kk], dash = plot.SNAP_DASH[kk];
+      var c = S['snap' + kk], col = th.snaps[kk], dash = plot.SNAP_DASH[kk], ln;
       if (!c) return;
-      if (!lapMode && c.vrT) p.line(tablePts(c.vrT, xLo, xHi, 0), { color: col, dash: dash, lw: lw * 1.1 });
-      if (lapMode && c.slT) p.line(tablePts(c.slT, xLo, xHi, 0), { color: col, dash: dash, lw: lw * 1.1 });
+      if (!lapMode && c.vrT) { ln = tablePts(c.vrT, xLo, xHi, 0); p.line(ln, { color: col, dash: dash, lw: lw * 1.1 }); pl.line(ln); }
+      if (lapMode && c.slT) { ln = tablePts(c.slT, xLo, xHi, 0); p.line(ln, { color: col, dash: dash, lw: lw * 1.1 }); pl.line(ln); }
       var cc = lapMode ? c.cLap : c.cRap;
-      if (cc && cc.length > 1) p.line(cc, { color: col, dash: dash, lw: lw * 1.1 });
+      if (cc && cc.length > 1) { p.line(cc, { color: col, dash: dash, lw: lw * 1.1 }); pl.line(cc); }
       var sp = s.eq && s.eq.point;
       if (sp && fin(sp.co) && fin(lapMode ? sp.lap : sp.rap)) {
-        p.dot(lapMode ? sp.lap : sp.rap, sp.co, { color: col, r: lw * 1.7, shape: 'diamond' });
         snapMarks.push({ x: lapMode ? sp.lap : sp.rap, y: sp.co, name: s.name, color: col });
       }
     });
@@ -327,17 +411,19 @@
     var vrLine = null;
     if (!lapMode && vrShow) {
       vrLine = tablePts(vrShow, xLo, Math.min(xHi, (pmsf != null ? pmsf : xHi) + 0.15), 0);
-      // 平均体血管充満圧より右は流量 0（逆向きには流れない）。横軸の上を細く延ばす
       p.line(vrLine, { color: th.vr, lw: lw * 1.9 });
+      pl.line(vrLine);
+      // 平均体血管充満圧より右は流量 0（逆向きには流れない）。横軸の上を細く延ばす
       if (pmsf != null && pmsf < xHi) p.line([[pmsf, 0], [xHi, 0]], { color: th.vr, lw: lw * 0.9, alpha: 0.7 });
     }
     if (lapMode && slShow) {
       vrLine = tablePts(slShow, xLo, xHi, 0);
       p.line(vrLine, { color: th.vr, lw: lw * 1.9 });
+      pl.line(vrLine);
     }
 
     /* 心機能曲線（計算中は前の曲線を薄く） */
-    if (cXY.length > 1) p.line(cXY, { color: th.co, lw: lw * 1.9, alpha: cAlpha });
+    if (cXY.length > 1) { p.line(cXY, { color: th.co, lw: lw * 1.9, alpha: cAlpha }); pl.line(cXY); }
 
     /* 平衡点から軸への補助線 */
     if (ptOk) {
@@ -348,28 +434,30 @@
     /* 平均体血管充満圧の印と「還流を押す圧の差」のかっこ（右房圧の図だけ） */
     var bracket = null;
     if (!lapMode && pmsf != null && pmsf > xLo && pmsf < xHi) {
-      p.dot(pmsf, 0, { color: th.vr, r: lw * 1.9, shape: 'square' });
-      if (ptOk && pmsf > ptShow.rap + 0.3) {
-        var yb = yHi * (small ? 0.08 : 0.07);
-        var bx0 = p.X(Math.max(ptShow.rap, xLo)), bx1 = p.X(pmsf), by = p.Y(yb), tick = fs * 0.35;
+      if (ptOk && pmsf > ptShow.rap + 0.2) {
+        var yb = (fs * 1.1) / (p.y0 - p.y1) * yHi;     // 横軸のすぐ上
+        var bx0 = p.X(Math.max(ptShow.rap, xLo)), bx1 = p.X(pmsf), by = p.Y(yb), tick = fs * 0.4;
         ctx.save();
-        ctx.strokeStyle = th.ink2; ctx.lineWidth = Math.max(1, lw * 0.7);
+        ctx.strokeStyle = th.ink2; ctx.lineWidth = Math.max(1.2, lw * 0.75);
         ctx.beginPath();
         ctx.moveTo(bx0, by - tick); ctx.lineTo(bx0, by + tick);
         ctx.moveTo(bx1, by - tick); ctx.lineTo(bx1, by + tick);
         ctx.moveTo(bx0, by); ctx.lineTo(bx1, by);
-        // 両端の矢じり
         var ah = Math.min(fs * 0.45, (bx1 - bx0) / 3);
         ctx.moveTo(bx0 + ah, by - ah * 0.55); ctx.lineTo(bx0, by); ctx.lineTo(bx0 + ah, by + ah * 0.55);
         ctx.moveTo(bx1 - ah, by - ah * 0.55); ctx.lineTo(bx1, by); ctx.lineTo(bx1 - ah, by + ah * 0.55);
         ctx.stroke();
         ctx.restore();
-        bracket = { x: (ptShow.rap + pmsf) / 2, y: yb, d: pmsf - ptShow.rap, wpx: bx1 - bx0 };
+        pl.line([[Math.max(ptShow.rap, xLo), yb], [pmsf, yb]]);
+        bracket = { x0: Math.max(ptShow.rap, xLo), x1: pmsf, y: yb, d: pmsf - ptShow.rap };
       }
+      p.dot(pmsf, 0, { color: th.vr, r: lw * 1.9, shape: 'square' });
+      pl.reserve(pmsf, 0, lw * 2.4);
     }
 
-    /* 平衡点 */
-    if (ptOk) p.dot(lapMode ? ptShow.lap : ptShow.rap, ptShow.co, { color: th.eq, r: lw * 2.6 });
+    /* 記録の平衡点と、いまの平衡点 */
+    snapMarks.forEach(function (m) { p.dot(m.x, m.y, { color: m.color, r: lw * 1.7, shape: 'diamond' }); pl.reserve(m.x, m.y, lw * 2.2); });
+    if (ptOk) { p.dot(lapMode ? ptShow.lap : ptShow.rap, ptShow.co, { color: th.eq, r: lw * 2.6 }); pl.reserve(lapMode ? ptShow.lap : ptShow.rap, ptShow.co, lw * 3.2); }
 
     /* ホバーの読み取り */
     var probe = null;
@@ -388,83 +476,73 @@
     }
     p.unclip();
 
-    /* --- 注記（重ならない位置に置く） --- */
+    /* --- 注記（線にも、ほかの注記にも重ならない位置に置く） --- */
+    var xPt = ptOk ? (lapMode ? ptShow.lap : ptShow.rap) : null;
+    // 補助循環のときの縦軸の意味と、曲線の計算中の知らせ（いちばん上に、図の右上へ）
+    var foot = [];
+    if (assist) foot.push(small ? '縦軸は心臓を通る流量（補助の ' + fmt(ecmo, 1) + ' L/分 を含まない）'
+      : '縦軸は心臓を通る流量（静脈脱血・動脈送血の ' + fmt(ecmo, 1) + ' L/分 は含まない）');
+    if (pending || !pts) foot.push(pts ? '心機能曲線を計算中（薄い線は前の曲線）' : '心機能曲線を計算中');
+    foot.forEach(function (s, j) {
+      ctx.save(); ctx.font = (nf * 0.95) + 'px ' + p.FONT_UI;
+      var s2 = fitText(ctx, s, p.x1 - p.x0 - fs);
+      ctx.restore();
+      pl.place(xHi, p.invY(p.y1 + fs * 0.2 + j * nf * 1.6), s2, { dirs: ['dl'], offset: 1, far: false, size: nf * 0.95, color: th.ink2 });
+    });
     if (ptOk) {
-      p.note(lapMode ? ptShow.lap : ptShow.rap, ptShow.co,
-        small ? '平衡点' : '平衡点 ' + fmt(lapMode ? ptShow.lap : ptShow.rap, 1) + ' mmHg・' + fmt(ptShow.co, 1) + ' L/分',
-        { color: th.ink, weight: 600, box: true, size: nf, anchor: small ? 'auto' : 'auto' });
+      pl.place(xPt, ptShow.co, small ? '平衡点' : '平衡点 ' + fmt(xPt, 1) + ' mmHg・' + fmt(ptShow.co, 1) + ' L/分',
+        { color: th.ink, weight: 600, size: nf, offset: lw * 3.4, dirs: ['ur', 'ul', 'dr', 'r', 'u', 'l', 'dl', 'd'] });
     }
     if (!lapMode) {
       if (pmsf != null && pmsf > xLo && pmsf < xHi) {
-        p.note(pmsf, 0, (small ? '平均体血管充満圧 ' : '平均体血管充満圧 ') + fmt(pmsf, 1) + ' mmHg',
-          { color: th.ink2, box: true, size: nf, anchor: 'above', offset: fs * 1.6 });
+        pl.place(pmsf, 0, (small ? '平均体血管充満圧 ' : '平均体血管充満圧 ') + fmt(pmsf, 1) + ' mmHg',
+          { color: th.ink2, size: nf, offset: lw * 2.6, dirs: ['ur', 'u', 'ul'] });
       }
       if (bracket) {
         ctx.save();
         ctx.font = nf + 'px ' + p.FONT_UI;
         var long = '還流を押す圧の差（平均体血管充満圧 − 右房圧）' + fmt(bracket.d, 1) + ' mmHg';
         var mid = '還流を押す圧の差 ' + fmt(bracket.d, 1) + ' mmHg';
-        var txt = ctx.measureText(long).width < (p.x1 - p.x0) * 0.62 ? long : mid;
+        var room = p.X(bracket.x0) - p.x0;
+        var txt = ctx.measureText(long).width < room - fs ? long : mid;
         ctx.restore();
-        p.note(bracket.x, bracket.y, txt, { color: th.ink2, box: true, size: nf, anchor: 'above', offset: fs * 0.45 });
+        pl.place(bracket.x0, bracket.y, txt, { color: th.ink2, size: nf, offset: fs * 0.5, dirs: ['l', 'ul', 'u', 'ur', 'r'] });
       }
-      // 傾き ＝ −1／静脈還流抵抗
-      if (g && fin(g.rvr) && g.rvr > 0 && vrShow && ptOk) {
+      // 傾き ＝ −1／静脈還流抵抗（平衡点と平均体血管充満圧の間で）
+      if (g && fin(g.rvr) && g.rvr > 0 && vrShow && ptOk && pmsf != null) {
         var rvrMin = g.rvr * 1000 / 60;             // mmHg·秒/mL → mmHg·分/L
-        var xs = Math.max(xLo + 0.5, Math.max(S.knee, ptShow.rap - 0.25 * Math.max(1, (pmsf || ptShow.rap + 4) - ptShow.rap)));
-        xs = Math.min(xs, (pmsf || xHi) - 0.5);
+        var xs = ptShow.rap + (pmsf - ptShow.rap) * 0.55;
         var ys = tableAt(vrShow, xs);
         if (ys != null && ys > 0) {
-          p.note(xs, ys, small ? '傾き −1／静脈還流抵抗' : '傾き ＝ −1／静脈還流抵抗（' + fmt(rvrMin, 2) + ' mmHg·分/L）',
-            { color: th.vr, box: true, size: nf * 0.95, anchor: 'below', offset: fs * 0.9 });
+          pl.place(xs, ys, small ? '傾き ＝ −1／静脈還流抵抗' : '傾き ＝ −1／静脈還流抵抗（' + fmt(rvrMin, 2) + ' mmHg·分/L）',
+            { color: th.vr, size: nf * 0.95, dirs: ['ur', 'r', 'dr', 'dl', 'l', 'u'] });
         }
       }
       // 頭打ちの領域
       if (vrShow && knee > xLo + 0.8 && g && fin(g.plateau)) {
-        p.note(xLo + 0.2, Math.min(g.plateau, yHi * 0.95), small ? '頭打ち' : '頭打ち（右房圧が 0 未満では大静脈がつぶれる）',
-          { color: th.ink3, size: nf * 0.92, anchor: 'above', offset: fs * 0.5, box: true });
+        pl.place((xLo + knee) / 2, Math.min(g.plateau, yHi * 0.95), small ? '頭打ち' : '頭打ち（右房圧が低いと大静脈がつぶれる）',
+          { color: th.ink3, size: nf * 0.92, dirs: ['u', 'ur', 'd', 'dr'], optional: true });
       }
     } else if (pt && fin(pt.rap) && slShow) {
-      var xl = xLo + (xHi - xLo) * 0.7, yl = tableAt(slShow, xl);
+      var xl = xLo + (xHi - xLo) * 0.72, yl = tableAt(slShow, xl);
       if (yl != null && yl > 0) {
-        p.note(xl, yl, small ? '右房圧 ' + fmt(pt.rap, 1) + ' mmHg で切った線' : '静脈還流平面を、いまの右房圧 ' + fmt(pt.rap, 1) + ' mmHg で切った線',
-          { color: th.vr, box: true, size: nf * 0.95, anchor: 'above' });
+        pl.place(xl, yl, small ? '右房圧 ' + fmt(pt.rap, 1) + ' mmHg での切り口' : '静脈還流平面を、いまの右房圧 ' + fmt(pt.rap, 1) + ' mmHg で切った線',
+          { color: th.vr, size: nf * 0.95, dirs: ['dl', 'd', 'ur', 'u', 'dr'] });
       }
     }
     // 凡例が落ちたときは、線のそばに名前を直接書く
     if (p.legendDropped) {
       if (vrLine && vrLine.length > 4) {
-        var a = vrLine[Math.floor(vrLine.length * 0.25)];
-        p.note(a[0], a[1], lapMode ? '静脈還流' : '静脈還流曲線', { color: th.vr, size: nf, box: true });
+        var a = vrLine[Math.floor(vrLine.length * 0.3)];
+        pl.place(a[0], a[1], lapMode ? '静脈還流' : '静脈還流曲線', { color: th.vr, size: nf });
       }
       if (cXY.length > 4) {
-        var b2 = cXY[Math.floor(cXY.length * 0.8)];
-        if (b2[0] < xHi) p.note(b2[0], b2[1], lapMode ? '左心の曲線' : '心機能曲線', { color: th.co, size: nf, box: true });
+        var b2 = null;
+        for (i = cXY.length - 1; i >= 0; i--) if (cXY[i][0] < xHi - (xHi - xLo) * 0.1) { b2 = cXY[i]; break; }
+        if (b2) pl.place(b2[0], b2[1], lapMode ? '左心の曲線' : '心機能曲線', { color: th.co, size: nf });
       }
     }
-    snapMarks.forEach(function (m) { p.note(m.x, m.y, m.name, { color: m.color, weight: 600, box: true, size: nf }); });
-
-    // 補助循環：縦軸の意味を書く
-    var foot = [];
-    if (assist) foot.push('縦軸は心臓を通る流量（静脈脱血・動脈送血の ' + fmt(ecmo, 1) + ' L/分 は含まない）');
-    if (pending || !pts) foot.push(pts ? '心機能曲線を計算中（薄い線は前の曲線）' : '心機能曲線を計算中');
-    if (foot.length) {
-      ctx.save();
-      ctx.font = (nf * 0.95) + 'px ' + p.FONT_UI;
-      ctx.textAlign = 'right'; ctx.textBaseline = 'top';
-      var fy = p.y1 + fs * 0.3;
-      foot.forEach(function (s) {
-        var w = ctx.measureText(s).width;
-        var s2 = fitText(ctx, s, p.x1 - p.x0 - fs * 0.6);
-        ctx.globalAlpha = 0.85; ctx.fillStyle = th.paper;
-        var tw = Math.min(w, p.x1 - p.x0 - fs * 0.6);
-        ctx.fillRect(p.x1 - fs * 0.4 - tw - fs * 0.25, fy - fs * 0.12, tw + fs * 0.5, nf * 1.35);
-        ctx.globalAlpha = 1; ctx.fillStyle = th.ink2;
-        ctx.fillText(s2, p.x1 - fs * 0.4, fy);
-        fy += nf * 1.45;
-      });
-      ctx.restore();
-    }
+    snapMarks.forEach(function (m) { pl.place(m.x, m.y, m.name, { color: m.color, weight: 600, size: nf, offset: lw * 2.4 }); });
 
     // ホバーの読み取りの値
     if (probe) {
@@ -480,11 +558,11 @@
       var bh = lines.length * pf * 1.4 + pf * 0.5;
       var bxp = env.hover.x + fs; if (bxp + bw > p.x1) bxp = env.hover.x - fs - bw;
       var byp = clamp(env.hover.y - bh - fs * 0.5, p.y1 + 2, p.y0 - bh - 2);
-      ctx.fillStyle = th.paper; ctx.globalAlpha = 0.92;
+      ctx.fillStyle = th.paper; ctx.globalAlpha = 0.94;
       ctx.fillRect(bxp, byp, bw, bh);
       ctx.globalAlpha = 1; ctx.strokeStyle = th.line; ctx.lineWidth = 1;
       ctx.strokeRect(bxp + 0.5, byp + 0.5, bw - 1, bh - 1);
-      ctx.fillStyle = th.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       lines.forEach(function (s, j) { ctx.fillStyle = j === 0 ? th.ink : th.ink2; ctx.fillText(s, bxp + pf * 0.6, byp + pf * 0.35 + j * pf * 1.4); });
       ctx.restore();
     }

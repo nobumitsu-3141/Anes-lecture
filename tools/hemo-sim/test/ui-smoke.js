@@ -14,9 +14,31 @@
 'use strict';
 
 var path = require('path');
+var http = require('http');
+var fs = require('fs');
 var { chromium } = require('playwright');
 
-var FILE = 'file://' + path.resolve(__dirname, '..', 'index.html');
+var ROOT = path.resolve(__dirname, '..');
+var FILE = 'file://' + path.join(ROOT, 'index.html');
+var TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+
+/* Worker の経路を試すための、小さな静的サーバー（127.0.0.1 の空きポート。終わったら止める）。
+ * file:// では Worker を作れないので、曲線は画面側で 1 点ずつ計算される。 */
+function startServer() {
+  return new Promise(function (res) {
+    var srv = http.createServer(function (req, rep) {
+      var rel = decodeURIComponent(req.url.split('?')[0]);
+      if (rel === '/') rel = '/index.html';
+      var file = path.join(ROOT, path.normalize(rel));
+      if (file.indexOf(ROOT) !== 0 || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { rep.writeHead(404); rep.end('no'); return; }
+      rep.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+      fs.createReadStream(file).pipe(rep);
+    });
+    srv.listen(0, '127.0.0.1', function () {
+      res({ url: 'http://127.0.0.1:' + srv.address().port + '/index.html', stop: function () { return new Promise(function (r) { srv.close(r); }); } });
+    });
+  });
+}
 var WIDTHS = [[1920, 1080], [1440, 900], [1280, 800], [1024, 768], [768, 1024], [390, 844], [360, 740]];
 
 var failures = [];
@@ -53,8 +75,9 @@ function run() {
           .then(function () { return regressions(browser); })
           .then(function () {
             check(errors.length === 0, '操作のあともコンソールにエラーが無い' + (errors.length ? '：' + errors.join(' / ') : ''));
-            return browser.close();
+            return curvePaths(browser);
           })
+          .then(function () { return browser.close(); })
           .then(function () {
             if (failures.length) {
               console.log('\n失敗 ' + failures.length + ' 件');
@@ -179,7 +202,7 @@ function operations(page, errors) {
     .then(function (hr) { check(hr === 120, 'つまみで値を変えられる（心拍数 ' + hr + '）'); })
     // 病態と介入
     .then(function () { return page.click('#tab-presets'); })
-    .then(function () { return page.click('#tabpanel-presets .pills .btn:nth-child(6)'); })
+    .then(function () { return page.click('#tabpanel-presets .pills .btn:has-text("左心不全")'); })
     .then(function () { return page.textContent('#stateName'); })
     .then(function (name) { check(/左心不全/.test(name), '病態を当てられる（' + name + '）'); })
     .then(function () { return page.click('#drugs .btn:first-child'); })
@@ -192,11 +215,70 @@ function operations(page, errors) {
     .then(function () { return page.waitForTimeout(200); })
     .then(function () { return page.$$eval('#measureOut details', function (n) { return n.length; }); })
     .then(function (n) { check(n >= 2, '数値から推定した量と、その求め方が出る（' + n + ' 件）'); })
-    // 酸素
+    // 酸素（つまみを動かすと、数値の帯の混合静脈血酸素飽和度も変わる）
     .then(function () { return page.click('#tab-oxygen'); })
     .then(function () { return page.$$eval('#oxyNumbers tr', function (n) { return n.length; }); })
-    .then(function (n) { check(n >= 5, '酸素の数値が出る'); })
+    .then(function (n) { check(n >= 5, '酸素の数値が出る（' + n + ' 行）'); })
+    .then(function () {
+      return page.evaluate(function () {
+        var before = window.__hemo.store.o2.svo2;
+        var r = document.getElementById('oxy-hb');
+        r.value = 8; r.dispatchEvent(new Event('input', { bubbles: true }));
+        return [before, window.__hemo.store.o2.svo2, window.__hemo.store.beat.svo2];
+      });
+    })
+    .then(function (r) {
+      check(r[1] < r[0] - 2 && Math.abs(r[1] - r[2]) < 1e-9,
+        'ヘモグロビンを下げると混合静脈血酸素飽和度が下がる（' + r[0].toFixed(0) + ' → ' + r[1].toFixed(0) + '%）');
+      return page.evaluate(function () {
+        var r = document.getElementById('oxy-hb');
+        r.value = 14; r.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    })
     .then(function () { return page.click('#tab-knobs'); })
+    // 換気（第 2 版のつまみ）：陽圧換気にすると脈圧変動の枠が出て、換気の数値が埋まる
+    .then(function () {
+      return page.evaluate(function () {
+        var A = window.HemoApp;
+        A.set('vent', 'ppv'); A.set('peepCm', 10);
+        A._ui.store.sim.settle(40, 0.001);
+        A._ui.engine.sync(true);
+        A._ui.shell.updateReadout();
+        return true;
+      });
+    })
+    .then(function () { return page.waitForTimeout(100); })
+    .then(function () {
+      return page.evaluate(function () {
+        var s = window.__hemo.store;
+        return { ppvTile: !document.querySelector('#readout .tile:last-child').hidden, vent: s.vent, ppv: s.cycle.ppv, pit: s.cycle.pit };
+      });
+    })
+    .then(function (r) {
+      check(r.ppvTile && isFinite(r.ppv) && r.ppv > 0, '陽圧換気で脈圧変動の枠が出る（' + r.ppv.toFixed(1) + '%）');
+      check(r.vent && r.vent.peak > r.vent.plateau - 0.01 && r.vent.peepSet === 10,
+        '換気の数値が出る（最高気道内圧 ' + r.vent.peak.toFixed(1) + '、プラトー圧 ' + r.vent.plateau.toFixed(1) + ' cmH₂O）');
+      // 廃止されたつまみ（第 1 版の pitSwing・peep）は画面に出ない
+      return page.evaluate('[!!document.getElementById("knob-pitSwing"), !!document.getElementById("knob-peep"), !!document.getElementById("knob-peepCm"), !!document.getElementById("knob-vent"), !!document.getElementById("knob-tr"), !!document.getElementById("knob-reflex")]');
+    })
+    .then(function (r) {
+      check(r[0] === false && r[1] === false, '廃止されたつまみ（第 1 版の胸腔内圧の振れ幅・持続的な上昇）が出ていない');
+      check(r[2] && r[3] && r[4] && r[5], '第 2 版のつまみ（換気・PEEP・三尖弁逆流・反射）が出ている');
+      // 反射は 3 段階（切・弱い・入）。折りたたみの中にあるので開いてから押す
+      return page.evaluate(function () {
+        var seg = document.getElementById('knob-reflex'), d = seg && seg.closest('details');
+        if (d) d.open = true;
+      });
+    })
+    .then(function () { return page.click('#knob-reflex .btn:nth-child(2)'); })
+    .then(function () { return page.evaluate('window.__hemo.engine.params().reflex'); })
+    .then(function (v) { check(v === 0.35, '反射を 3 段階（切・弱い・入）で選べる（' + v + '）'); })
+    // 波形の「呼吸」（気道内圧と胸腔内圧。単位が違うので軸を分ける）
+    .then(function () { return page.selectOption('#panel-view-2', 'waves'); })
+    .then(function () { return page.click('#panels .panel:nth-child(3) .panel-head .segmented .btn:nth-child(3)'); })
+    .then(function () { return page.waitForTimeout(300); })
+    .then(function () { return page.getAttribute('#panels .panel:nth-child(3) canvas', 'aria-label'); })
+    .then(function (lab) { check(/気道内圧|呼吸/.test(lab || ''), '波形の「呼吸」を選べる（' + lab + '）'); })
     .then(function () { return page.click('#btnReset'); })
     .then(function () { return page.textContent('#stateName'); })
     .then(function (name) { check(name.indexOf('正常') === 0, '基準に戻せる（' + name + '）'); });
@@ -249,6 +331,76 @@ function setTheme(page, theme) {
   return page.click('#btnMore')
     .then(function () { return page.click('#moreMenu [data-theme-btn="' + theme + '"]'); })
     .then(function () { return page.keyboard.press('Escape'); });
+}
+
+/* 曲線の 2 つの経路：
+ *   file://      Worker を作れないので、画面側で 1 点ずつ（代替の経路）
+ *   http://127…  Worker（別スレッド）
+ * どちらでも「曲線が届く」「store.eq の形が約束どおり」「コンソールにエラーが無い」ことと、
+ * 2 つの経路の曲線が同じ（点の数と値）ことを確かめる。 */
+function curvePaths(browser) {
+  console.log('曲線の経路（代替と Worker）');
+  var got = {};
+  function once(name, url, wantVia) {
+    return browser.newContext({ viewport: { width: 1280, height: 800 } }).then(function (ctx) {
+      return ctx.newPage().then(function (page) {
+        var errors = [];
+        page.on('console', function (m) { if (m.type() === 'error') errors.push(m.text()); });
+        page.on('pageerror', function (e) { errors.push(String(e)); });
+        return page.goto(url)
+          .then(function () { return page.waitForFunction('window.__hemo && window.__hemo.store.beat'); })
+          .then(function () { return page.waitForFunction('!window.__hemo.store.eq.curve.pending', null, { timeout: 90000 }); })
+          .then(function () {
+            return page.evaluate(function () {
+              var s = window.__hemo.store, eq = s.eq, c = eq.curve, p0 = c.points[0] || {};
+              var ok = ['dv', 'rap', 'raPos', 'lap', 'co', 'map', 'sv', 'hr', 'flow', 'vVasc', 'vHeart', 'pit']
+                .every(function (k) { return typeof p0[k] === 'number' && isFinite(p0[k]); });
+              return {
+                n: c.points.length, pending: c.pending, stamp: c.stamp, via: s.curveInfo.via,
+                pointKeysOk: ok, hasPoint: !!(eq.point && isFinite(eq.point.co)),
+                surfOk: !!(eq.surface && typeof eq.surface.co === 'function' && typeof eq.surface.rapOf === 'function'
+                  && typeof eq.surface.raPosOf === 'function' && isFinite(eq.surface.W)),
+                guytonOk: !!(eq.guyton && typeof eq.guyton.vr === 'function' && eq.guyton.points.length > 2),
+                trail: eq.trail.length, measured: eq.measured,
+                cycleOk: !!(s.cycle && isFinite(s.cycle.rap) && isFinite(s.cycle.co)),
+                ventOk: !!(s.vent && isFinite(s.vent.crs)),
+                o2Ok: !!(s.o2 && isFinite(s.o2.svo2) && isFinite(s.o2.do2)),
+                curveCompat: !!(s.curve && s.curve.length === c.points.length),
+                rows: c.points.map(function (p) { return [p.dv, p.rap, p.lap, p.co, p.flow]; })
+              };
+            });
+          })
+          .then(function (r) {
+            got[name] = r;
+            check(r.n >= 5 && !r.pending && r.stamp >= 1, name + '：曲線が届く（' + r.n + ' 点・' + r.via + '）');
+            check(r.via === wantVia, name + '：期待した経路で計算された（' + r.via + '）');
+            check(r.pointKeysOk && r.hasPoint && r.surfOk && r.guytonOk && r.trail > 0 && r.measured === null,
+              name + '：store.eq の形が約束どおり（平衡点・平面・曲線・古典的な図・道筋 ' + r.trail + '）');
+            check(r.cycleOk && r.ventOk && r.o2Ok && r.curveCompat,
+              name + '：store.cycle・vent・o2 と互換の store.curve がそろっている');
+            check(errors.length === 0, name + '：コンソールにエラーが無い' + (errors.length ? '：' + errors.join(' / ') : ''));
+            return ctx.close();
+          }, function (err) { return ctx.close().then(function () { throw err; }); });
+      });
+    });
+  }
+  var server;
+  return once('代替の経路（file://）', FILE, 'main')
+    .then(function () { return startServer(); })
+    .then(function (s) { server = s; return once('Worker の経路（http://127.0.0.1）', s.url, 'worker'); })
+    .then(function () { return server.stop(); }, function (err) { return (server ? server.stop() : Promise.resolve()).then(function () { throw err; }); })
+    .then(function () {
+      var a = got['代替の経路（file://）'], b = got['Worker の経路（http://127.0.0.1）'];
+      var same = a.rows.length === b.rows.length;
+      var worst = 0;
+      if (same) {
+        a.rows.forEach(function (row, i) {
+          row.forEach(function (v, j) { worst = Math.max(worst, Math.abs(v - b.rows[i][j])); });
+        });
+      }
+      check(same && worst < 1e-9, '2 つの経路の曲線が同じ（点の数 ' + a.rows.length + '／' + b.rows.length
+        + '、最大の差 ' + worst.toExponential(1) + '）');
+    });
 }
 
 // 点検で見つかった不具合が戻っていないか（それぞれ新しいページで確かめる）

@@ -7,8 +7,15 @@ module.exports = function (t, u) {
 
   t.section('心膜とタンポナーデ');
   m = u.run({ effusion: 250 }); u.line('心嚢液 250', m);
-  t.ok(m.flow < B.flow * 0.8 && m.cvp > B.cvp + 4 && m.edv < B.edv && Math.abs(m.cvp - m.pla) < 4,
-    'タンポナーデ → 流量↓・中心静脈圧↑・拡張末期容量↓・左右の充満圧が近づく');
+  // 反射なし・総血液量一定では、右房圧は「体循環の平均充満圧」へ向かって等圧化するので、
+  // 上がりうる幅の上限は基準の還流の圧較差（平均充満圧 − 右房圧。第 2 パスの較正で約 3 mmHg）。
+  // 第 1 パスの期待値（＋4 mmHg）はこの較正の前の圧較差（約 6 mmHg）に合わせたものだった。
+  t.ok(m.flow < B.flow * 0.8 && m.cvp > B.cvp + 2.5 && m.edv < B.edv && Math.abs(m.cvp - m.pla) < 1.5,
+    'タンポナーデ → 流量↓・中心静脈圧↑・拡張末期容量↓・左右の充満圧がほぼ等しくなる');
+  t.ok((m.pmsfSys - m.cvp) < (B.pmsfSys - B.cvp) * 0.6,
+    '右房圧が体循環の平均充満圧へ近づく（還流の圧較差が基準の ' +
+    ((m.pmsfSys - m.cvp) / (B.pmsfSys - B.cvp) * 100).toFixed(0) + '% に縮む。' +
+    '右房圧 ' + m.cvp.toFixed(1) + '、平均充満圧 ' + m.pmsfSys.toFixed(1) + ' mmHg）');
   t.ok(m.pperi > B.pperi + 4, '心嚢内圧が上がる（' + m.pperi.toFixed(1) + ' mmHg）');
 
   t.section('補助循環');

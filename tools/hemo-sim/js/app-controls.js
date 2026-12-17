@@ -236,13 +236,17 @@
     var s0 = el('section', 'ctl-section');
     s0.appendChild(el('h3', 'section-title', '見本の数値'));
     var samp = el('div', 'pills');
-    Object.keys(d.SAMPLES).forEach(function (name) {
+    var SAMP = d.samples();
+    Object.keys(SAMP).forEach(function (name) {
       var b = el('button', 'btn small', name);
       b.type = 'button';
       b.onclick = function () {
-        var s = d.SAMPLES[name], k;
+        var s = SAMP[name], k;
         clearMeasure();
-        for (k in s) if (measureInputs[k]) measureInputs[k].value = String(s[k]);
+        for (k in s) {
+          if (measureInputs[k]) measureInputs[k].value = String(s[k]);
+          else if (measureChoice['_' + k]) setChoice(k, s[k]);
+        }
         toast(name + ' の見本を入れました。');
       };
       samp.appendChild(b);
@@ -250,7 +254,7 @@
     s0.appendChild(samp);
     host.appendChild(s0);
 
-    d.MEASURE.forEach(function (g) {
+    d.measure().forEach(function (g) {
       var det = el('details', 'knob-group');
       det.open = !!g.open;
       det.appendChild(el('summary', null, g.group));
@@ -274,12 +278,25 @@
       + '入力した数値は保存しません。'));
   }
 
+  // 選択肢の項目を、外から（見本の数値で）選び直す
+  function setChoice(key, value) {
+    var seg = measureChoice['_' + key];
+    if (!seg) return;
+    measureChoice[key] = (value === '' || value == null) ? undefined : value;
+    Array.prototype.forEach.call(seg.children, function (x) {
+      x.setAttribute('aria-pressed', String(measureChoice[key] != null && x.dataset.v === String(value)));
+    });
+  }
+
   function buildField(it) {
     var id = 'measure-' + it.key;
-    if (it.type === 'choice') {
+    // 'choice'（いまの土台）と 'select'（js/patient.js の定義）はどちらも切り替えのボタンにする
+    if (it.type === 'choice' || it.type === 'select') {
       var row = el('div', 'field choice');
       row.appendChild(el('span', 'lab', it.lab));
-      var seg = segmented(it.lab, it.options, function (o, b) {
+      // 値が空の選択肢（「入力しない」）は、同じものをもう一度押すことで表せるので出さない
+      var opts = (it.options || []).filter(function (o) { return o.value !== '' && o.value != null; });
+      var seg = segmented(it.lab, opts, function (o, b) {
         var on = measureChoice[it.key] !== o.value;          // 同じものをもう一度押すと「入力しない」
         measureChoice[it.key] = on ? o.value : undefined;
         Array.prototype.forEach.call(seg.children, function (x) { x.setAttribute('aria-pressed', String(on && x === b)); });
@@ -287,6 +304,7 @@
       seg.id = id;
       measureChoice['_' + it.key] = seg;
       row.appendChild(seg);
+      if (it.hint || it.how) row.appendChild(el('div', 'desc', it.hint || it.how));
       return row;
     }
     var row2 = el('div', 'field');
@@ -301,7 +319,7 @@
     inp.setAttribute('aria-label', it.lab + (it.unit ? '（' + it.unit + '）' : ''));
     row2.appendChild(inp);
     row2.appendChild(el('span', 'unit', it.unit || ''));
-    if (it.how) row2.appendChild(el('div', 'desc', it.how));
+    if (it.hint || it.how) row2.appendChild(el('div', 'desc', it.hint || it.how));
     measureInputs[it.key] = inp;
     return row2;
   }
@@ -371,11 +389,11 @@
   /* 入力した測定値の点（右房圧・左房圧・流量が 3 つそろったときだけ）を循環平衡の図に渡す。
    * 左房圧は肺動脈楔入圧で代用する（CONTRACT_V2 4 章の store.eq.measured）。 */
   function setMeasuredPoint(v, derived) {
-    var co = v.coTd;
+    var co = v.tdCo != null ? v.tdCo : v.coTd;
     if (co == null) {
-      derived.forEach(function (d) { if (d.key === 'co' && co == null) co = d.value; });
+      derived.forEach(function (d) { if ((d.key === 'co' || d.key === 'sv') && d.key === 'co' && co == null) co = d.value; });
     }
-    var lap = v.pawp != null ? v.pawp : v.lap;
+    var lap = v.pcwp != null ? v.pcwp : (v.pawp != null ? v.pawp : v.lap);
     var rap = v.cvp;
     store.eq.measured = (rap != null && lap != null && co != null && isFinite(co))
       ? { rap: rap, lap: lap, co: co } : null;
@@ -386,11 +404,17 @@
     var v = measureValues(), out = $('measureOut');
     clear(out);
     if (!Object.keys(v).length) { out.appendChild(el('p', 'note caution', '数値がまだ入っていません。')); return; }
-    var derived = deriveLocal(v);
+    var derived = deriveLocal(v), notes = [], notice = null;
     if (window.Patient && window.Patient.derive) {
-      try { derived = window.Patient.derive(v) || derived; } catch (e) { /* 失敗したら直接計算の分だけ */ }
+      try {
+        // js/patient.js は { items, warnings, notice } を返す（配列を返す形も受ける）
+        var r = window.Patient.derive(v);
+        if (r && r.items && r.items.length) { derived = r.items; notes = r.warnings || []; notice = r.notice || null; }
+        else if (Array.isArray(r) && r.length) derived = r;
+      } catch (e) { /* 失敗したら直接計算の分だけ */ }
     }
     setMeasuredPoint(v, derived);
+    notes.forEach(function (w) { out.appendChild(el('p', 'note caution', typeof w === 'string' ? w : (w.text || w.message || ''))); });
     out.appendChild(el('h3', 'section-title', '入力から直接求めた量（開くと求め方が出ます）'));
     derived.forEach(function (d) {
       var det = el('details', 'knob-group');
@@ -399,16 +423,26 @@
         + (d.unit ? ' ' + d.unit : '') + '（確かさ ' + (d.reliability || '不明') + '）'));
       var inner = el('div', 'inner');
       var dl = el('dl');
+      function one(x) {
+        if (x == null) return '';
+        if (typeof x === 'object') {
+          // 使った入力は { label, value, unit } の形のことがある
+          return (x.label || x.name || '') + (x.value != null ? ' ' + x.value + (x.unit ? ' ' + x.unit : '') : '');
+        }
+        return String(x);
+      }
       function pair(k, val) {
         if (!val || (val.length === 0)) return;
         dl.appendChild(el('dt', null, k));
-        dl.appendChild(el('dd', null, Array.isArray(val) ? val.join('、') : String(val)));
+        dl.appendChild(el('dd', null, Array.isArray(val) ? val.map(one).join('、') : one(val)));
       }
       pair('式・求め方', d.formula || d.method);
       pair('使った入力', d.inputsUsed);
       pair('仮定', d.assumptions);
       pair('確かさ', d.reliability);
-      pair('出典', (d.sourceIds && d.sourceIds.length) ? d.sourceIds : '未記入（内容の担当が入れます）');
+      pair('確かさの根拠', d.reliabilityWhy);
+      var src = (d.sources && d.sources.length) ? d.sources : d.sourceIds;
+      pair('出典', (src && src.length) ? src : '未記入（内容の担当が入れます）');
       inner.appendChild(dl);
       det.appendChild(inner);
       out.appendChild(det);

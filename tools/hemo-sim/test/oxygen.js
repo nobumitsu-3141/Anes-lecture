@@ -20,6 +20,30 @@ module.exports = function (t, u) {
   t.ok(p50 > 25 && p50 < 29, '飽和度 50% の酸素分圧が 25〜29 mmHg（標準の血液の P50）');
   t.ok(O2.satFromPo2(100) > 0.96 && O2.satFromPo2(100) < 0.99, '酸素分圧 100 mmHg で飽和度 96〜99%');
 
+  t.section('出典つきの定数（仕様 3.3、B6）');
+  t.log('酸素摂取率の境目 ' + O2.CONST.erMax + '（Ronco 1993 の臨界の酸素摂取率 ' +
+    O2.CONST.ronco.erCritNonSepsis + '〜' + O2.CONST.ronco.erCritSepsis + ' に合わせた値）、' +
+    'ヘモグロビン 1 g あたり ' + O2.CONST.hufner + ' mL、' +
+    '混合静脈血酸素飽和度の正常範囲 ' + O2.CONST.svo2Normal.join('〜') + '%');
+  t.near(O2.CONST.erMax, 0.6, 1e-12, '酸素摂取率の境目が 0.6');
+  t.near(O2.DEFAULTS.erMax, O2.CONST.erMax, 1e-12, '既定値が定数と同じ');
+  t.ok(O2.CONST.ronco.pmid === '8411504' && /Ronco/.test(O2.CONST.ronco.cite),
+    '境目の出典（Ronco 1993、PMID 8411504）が定数に入っている');
+  t.ok(O2.CONST.erMax >= O2.CONST.ronco.erCritNonSepsis - 0.02 &&
+    O2.CONST.erMax <= O2.CONST.ronco.erCritSepsis + 0.02,
+    '境目が報告された臨界の酸素摂取率の範囲にある');
+  t.ok(O2.CONST.erMax < O2.CONST.ronco.erMaxSepsis,
+    '境目は報告された最大の摂取率（' + O2.CONST.ronco.erMaxSepsis + '）より小さい');
+  t.near(O2.CONST.hufner, 1.34, 1e-12, 'ヘモグロビン 1 g あたりの酸素結合量が 1.34 mL/g');
+  t.ok(O2.CONST.svo2Normal[0] === 65 && O2.CONST.svo2Normal[1] === 75,
+    '混合静脈血酸素飽和度の正常範囲が 65〜75%');
+  t.ok(O2.CONST.severinghaus.satError === 0.0055, '酸素解離曲線の式の誤差（飽和度 ±0.0055）が入っている');
+  t.ok(O2.CONST.do2CritPerBsa === 330, '麻酔下のヒトの臨界の酸素運搬量の目安（330 mL/分/m^2）が入っている');
+  // 境目を下げた分、同じ需要なら臨界の酸素運搬量は上がる
+  var critNow = O2.compute(5.2, { hb: 14, sao2: 98, vo2: 250 }).do2Critical;
+  t.near(critNow, 250 / 0.6, 1e-9, '需要 250 mL/分のときの臨界の酸素運搬量が 417 mL/分');
+  t.ok(critNow > 250 / 0.7, '第 1 パス（境目 0.7）より臨界の酸素運搬量が上がった');
+
   t.section('基準の状態');
   var r = O2.compute(5.2, { hb: 14, sao2: 98, vo2: 250 });
   t.log('動脈血酸素含量 ' + r.cao2.toFixed(1) + ' mL/dL、酸素運搬量 ' + r.do2.toFixed(0) +

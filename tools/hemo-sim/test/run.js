@@ -11,6 +11,7 @@ var FILES = [
   ['換気', 'vent.js'],
   ['弁膜症・調律', 'valves.js'],
   ['補助循環・反射・心膜', 'support.js'],
+  ['心室中隔を介した相互作用', 'septum.js'],
   ['循環平衡（平面の式）', 'plane.js'],
   ['循環平衡（統合心拍出量曲線・平衡点）', 'equilibrium.js'],
   ['酸素の需給', 'oxygen.js'],

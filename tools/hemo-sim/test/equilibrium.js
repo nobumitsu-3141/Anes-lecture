@@ -60,7 +60,12 @@ module.exports = function (t, u) {
 
   t.section('左心不全では左房圧だけが大きく上がる（仕様 3.6 の 4）');
   var base = u.settled({}, null, 200, 0.0005);
-  var hf = u.settled({ eesLv: D.eesLv * 0.3 }, null, 200, 0.0005);
+  // eesLv は第 2 パスから「左室自由壁」の値なので、同じ倍率でも心室全体の実効の
+  // 収縮性の下がり方は第 1 パスより小さい。ここは「重い左心不全」を作る節なので、
+  // 心室全体の実効のエラスタンスが基準の約 1/4 になる倍率にする。
+  var hf = u.settled({ eesLv: D.eesLv * 0.22 }, null, 200, 0.0005);
+  t.log('左心不全の実効の収縮末期エラスタンス ' + hf.lastBeat.ees.toFixed(2) +
+    ' mmHg/mL（基準 ' + base.lastBeat.ees.toFixed(2) + '、自由壁の設定 ' + hf.e.eesLv.toFixed(2) + '）');
   t.log('基準：右房圧 ' + base.cycle.rap.toFixed(2) + '、左房圧 ' + base.cycle.lap.toFixed(2) +
     ' → 左心不全：右房圧 ' + hf.cycle.rap.toFixed(2) + '、左房圧 ' + hf.cycle.lap.toFixed(2));
   t.ok(hf.cycle.lap - base.cycle.lap > 8, '左房圧が 8 mmHg 以上上がる（' + (hf.cycle.lap - base.cycle.lap).toFixed(2) + '）');

@@ -29,23 +29,33 @@
   var DEFAULTS = {
     hr: 70,            // 心拍数（/分）
     tbv: 5000,         // 全血液量（mL）
-    vu: 3335,          // 無負荷血液量（mL）。tbv − vu が「負荷血液量」
+    vu: 3700,          // 無負荷血液量（mL）。tbv − vu が「負荷血液量」
     // 体循環
     ras: 0.93,         // 細動脈の抵抗（体血管抵抗の大部分）
     rcs: 0.03,         // 大動脈起始部の抵抗（特性インピーダンスに相当）
-    rvs: 0.06,         // 静脈還流の抵抗
+    rvs: 0.02,         // 静脈還流の抵抗（基準で「平均充満圧 − 右房圧」が約 3 mmHg になる値）
     cas: 1.35,         // 動脈コンプライアンス
     cvs: 110,          // 静脈コンプライアンス
     // 肺循環
     rap: 0.055,        // 肺細動脈の抵抗（肺気量の影響を受ける前の値）
     rcp: 0.02, rvp: 0.015, cap: 4.2, cvp: 12,
     // 心腔：ees 収縮末期エラスタンス, v0 無負荷容量, a・b 拡張期の圧容量関係 P = a(exp(b(V−v0))−1)
-    eesLv: 2.63, v0Lv: 10, aLv: 1.72, bLv: 0.0168,
+    // eesLv・eesRv は「自由壁」のエラスタンス。中隔を入れると心室全体の実効の値は
+    // 自由壁 ×（相手の自由壁 ＋ 中隔）÷（自由壁 ＋ 相手の自由壁 ＋ 中隔）になるので、
+    // 第 1 パスの実効の値（左室 2.63）を保つために自由壁の値を約 15% 上げてある。
+    eesLv: 3.019, v0Lv: 10, aLv: 1.72, bLv: 0.0168,
     eesRv: 0.48, v0Rv: 15, aRv: 1.63, bRv: 0.014,
     eesLa: 0.21, v0La: 5, aLa: 0.45, bLa: 0.045,
     eesRa: 0.40, v0Ra: 5, aRa: 0.40, bRa: 0.045,
     stiffLv: 1,        // 左室の拡張期の硬さ（b の倍率）
     stiffRv: 1,
+    // 心室中隔を介した直接の相互作用（3 つのエラスタンス：左室自由壁・右室自由壁・中隔）
+    septOn: 1,         // 1 で中隔を介した相互作用を入れる（0 で切る）
+    esSys: 20.6,       // 収縮期の中隔のエラスタンス（mmHg/mL。左室自由壁の約 6.8 倍：
+                       // 中隔 ÷ 左室自由壁の比をイヌの実測から借りた「モデルの仮定」）
+    esDia: 1.4,        // 拡張期の中隔のエラスタンス（mmHg/mL。実測を確認できていない。
+                       // 「拡張期も中隔と左室自由壁の硬さの比が収縮期と同じ」と仮定し、
+                       // 基準の拡張末期の左室の dP/dV（約 0.2 mmHg/mL）の 6.8 倍とした）
     relax: 1,          // 弛緩にかかる時間の倍率（大きいほど遅い）
     atrial: 1,         // 心房収縮（1 あり, 0 なし）
     // 弁。狭窄 as/ms は 0〜1、逆流 ar/mr/tr も 0〜1
@@ -62,11 +72,13 @@
     vt: 500,           // 1 回換気量（mL）
     rr: 12,            // 呼吸数（/分）
     tiFrac: 0.33,      // 呼吸周期に占める吸気時間の割合
-    cl: 100,           // 肺のコンプライアンス（mL/cmH2O）
-    ccw: 95,           // 胸壁のコンプライアンス（mL/cmH2O）
+    cl: 110,           // 肺のコンプライアンス（mL/cmH2O。麻酔・筋弛緩下の正常成人：肺のエラスタンス 9.3 cmH2O/L）
+    ccw: 180,          // 胸壁のコンプライアンス（mL/cmH2O。同じく胸壁のエラスタンス 5.6 cmH2O/L）
     raw: 10,           // 気道抵抗（cmH2O·秒/L）
     pitBase: -2,       // 弛緩時（気量が機能的残気量）の胸腔内圧（mmHg）
-    pvrLungK: 0.0513,  // 経肺圧 1 cmH2O あたりの肺血管抵抗の増加率（モデルの仮定）
+    pvrLungK: 0.0403,  // 経肺圧 1 cmH2O あたりの肺血管抵抗の増加率（モデルの仮定。
+                       // 「正常の肺で PEEP 10 cmH2O のとき肺血管抵抗が約 25% 増える」から逆算：
+                       // PL ＝ 10·crs/cl ＝ 6.21 cmH2O、0.25 ÷ 6.21 ＝ 0.0403）
     disconnect: 0,     // 1 で回路を外す（送気なし・PEEP 0）
     // 心膜
     effusion: 0,       // 心嚢液（mL）
@@ -159,6 +171,10 @@
     this.Q = { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0, gas: 0 };
     this.pit = this._pit(this.e, this.VL);
     this.pperi = 0; this.ev = 0; this.rapEff = this.e.rap;
+    this.vsept = 0;          // 心室中隔の変位（mL。正なら右室側へ張り出す）
+    this._septIter = 0;      // 中隔の連立を解いた反復の総数（速さの検査用）
+    this._septPL = null; this._septPR = null;   // 連立を解いたときの左室・右室の経壁圧
+    this._septBisect = 0;    // 二分法に切り替えた回数（同上）
     this.paw = 0; this.palv = 0;
     this.volLeak = 0;      // 流れ以外で出入りした量のうち、指示されていない分（検査用）
     this.fault = null;     // 非数が出たときの理由
@@ -257,6 +273,116 @@
     return s * s;
   }
 
+  // ---------------------------------------------------------------- 心室中隔
+
+  /* 心室中隔を介した直接の相互作用（3 つのエラスタンスの考え方）
+   *
+   * 中隔の変位を「容量」で表した量 Vs（mL。正なら右室側へ張り出している）を、
+   * 状態としてではなく、その都度解く量として扱う。
+   *   左室自由壁が囲む容量 ＝ VLV − Vs、 右室自由壁が囲む容量 ＝ VRV ＋ Vs
+   *   中隔は時変のばね：左室の経壁圧 − 右室の経壁圧 ＝ Es(t)·Vs
+   *   Es(t) ＝ esDia ＋ (esSys − esDia)·収縮の活性
+   * 解くべき式（単位はすべて mmHg）：
+   *   g(Vs) ＝ fL(VLV − Vs) − fR(VRV ＋ Vs) − Es·Vs ＝ 0
+   * fL・fR は心室の経壁圧（能動＋受動）。g は Vs について単調減少なので解は 1 つ。
+   * 前の時刻の解から Newton 法で進め、区間から外れたら二分法に切り替える。
+   * 心膜の圧は心臓全体の容量で決まるので Vs では変わらない（両室で打ち消すため）。
+   *
+   * 根拠：Maughan 1987（イヌの摘出心、収縮末期）は、左室自由壁 6.8・中隔 47.2／44.6・
+   * 右室自由壁 2.9 mmHg/mL と測り、相手の心室の圧が自分に及ぶ割合（利得）を
+   * 右室→左室 0.146・0.126、左室→右室 0.08・0.065 とした。上の式では利得は
+   * 「自由壁 ÷（自由壁 ＋ 中隔）」になり、実測とほぼ合う。
+   * 既定値は「中隔 ÷ 左室自由壁の比をイヌの値（約 6.8 倍）から借りた」モデルの仮定。
+   * 拡張期の中隔の硬さ esDia は実測値を確認できていない（モデルの仮定）。
+   */
+
+  var SEPT_LIM = 300;      // Vs の探索範囲（mL）。これを超える変位は起こらない。
+
+  /* 中隔のばねを介した合成で、心室全体として外から見えるエラスタンス（mmHg/mL）。
+   *   実効 ＝ 自由壁 ×（相手の自由壁 ＋ 中隔）÷（自由壁 ＋ 相手の自由壁 ＋ 中隔）
+   * 中隔を切っている（septOn 0）ときは自由壁の値そのもの。 */
+  function septEff(e, own, other, es) {
+    if (!e.septOn) return own;
+    var d = own + other + es;
+    return d > 1e-9 ? own * (other + es) / d : own;
+  }
+
+  // 心室の経壁圧（mmHg）。act 収縮の活性、ees 収縮末期エラスタンス、
+  // v0 無負荷容量、a・b 拡張期の圧容量関係 P ＝ a(exp(b(V−v0))−1)
+  function ventP(v, act, ees, v0, a, b) {
+    var x = v - v0;
+    return act * ees * x + (1 - act) * a * (expc(b * x) - 1);
+  }
+  // 同じ式の容量についての微分 dP/dV（mmHg/mL）。解析的に書く。
+  // exp の引数を上限で止めている範囲では、受動成分の傾きは 0 として扱う。
+  function ventE(v, act, ees, v0, a, b) {
+    var x = v - v0, bx = b * x;
+    var ex = bx < EXPMAX ? Math.exp(bx) : 0;
+    return act * ees + (1 - act) * a * b * ex;
+  }
+
+  /* 中隔の変位 Vs（mL）を解く。guess は前の時刻の値（ここから Newton 法で始める）。
+   * 解けたら this._septPL・this._septPR に、そのときの左室・右室の経壁圧（mmHg）を入れる
+   * （微分の計算で同じ式をもう一度評価しなくて済むように）。
+   * this._septIter に反復回数、this._septBisect に二分法に落ちた回数を足す（速さの検査用）。
+   *
+   * g(Vs) ＝ fL(VLV − Vs) − fR(VRV ＋ Vs) − Es·Vs、
+   * dg/dVs ＝ −( EL(VLV − Vs) ＋ ER(VRV ＋ Vs) ＋ Es ) ＜ 0（単調減少）。
+   * 圧と傾きを 1 回の評価でまとめて出す（exp の呼び出しを半分にするため）。 */
+  Sim.prototype._solveSept = function (e, vlv, vrv, act, guess) {
+    var es = e.esDia + (e.esSys - e.esDia) * act;
+    if (!(es > 1e-6)) es = 1e-6;                 // ばねが 0 だと解が定まらないため
+    var bL = e.bLv * e.stiffLv, bR = e.bRv * e.stiffRv;
+    var pas = 1 - act;                           // 受動成分の重み
+    var aL = pas * e.aLv, aR = pas * e.aRv;
+    var kL = act * e.eesLv, kR = act * e.eesRv;
+    var lo = -SEPT_LIM, hi = SEPT_LIM;
+    var vs = finite(guess) ? clamp(guess, lo, hi) : 0;
+    var i, gv = 0, dgv = 0, next, pL = 0, pR = 0;
+    var x, bx, ex, nIter = 0, done = false;
+    for (i = 0; i < 12; i++) {
+      // 左室自由壁（容量 VLV − Vs）
+      x = vlv - vs - e.v0Lv; bx = bL * x;
+      ex = bx < EXPMAX ? Math.exp(bx) : Math.exp(EXPMAX);
+      pL = kL * x + aL * (ex - 1);
+      dgv = kL + (bx < EXPMAX ? aL * bL * ex : 0);
+      // 右室自由壁（容量 VRV ＋ Vs）
+      x = vrv + vs - e.v0Rv; bx = bR * x;
+      ex = bx < EXPMAX ? Math.exp(bx) : Math.exp(EXPMAX);
+      pR = kR * x + aR * (ex - 1);
+      dgv = -(dgv + kR + (bx < EXPMAX ? aR * bR * ex : 0) + es);
+      gv = pL - pR - es * vs;
+      nIter = i + 1;
+      if (!finite(gv)) break;
+      if (gv > 0) lo = vs; else hi = vs;          // 単調減少なので区間を詰められる
+      // 残差が 1e-8 mmHg なら、Vs の誤差は 1e-9 mL 程度（dg は 2 mmHg/mL 以上）
+      if (Math.abs(gv) < 1e-8) { done = true; break; }
+      next = finite(dgv) && dgv < -1e-12 ? vs - gv / dgv : 0.5 * (lo + hi);
+      if (!(next > lo && next < hi)) next = 0.5 * (lo + hi);   // 外れたら二分法の一歩
+      if (Math.abs(next - vs) < 1e-12) { vs = next; done = true; break; }
+      vs = next;
+    }
+    this._septIter += nIter;
+    if (done) { this._septPL = pL; this._septPR = pR; return vs; }
+    // 収束しなかったときは二分法で確実に詰める（区間の符号は上で確かめてある）
+    this._septBisect++;
+    var bLv = bL, bRv = bR;
+    var f = function (v) {
+      return ventP(vlv - v, act, e.eesLv, e.v0Lv, e.aLv, bLv) -
+        ventP(vrv + v, act, e.eesRv, e.v0Rv, e.aRv, bRv) - es * v;
+    };
+    for (i = 0; i < 60; i++) {
+      vs = 0.5 * (lo + hi);
+      gv = f(vs);
+      if (!finite(gv)) break;
+      if (gv > 0) lo = vs; else hi = vs;
+    }
+    vs = 0.5 * (lo + hi);
+    this._septPL = ventP(vlv - vs, act, e.eesLv, e.v0Lv, e.aLv, bLv);
+    this._septPR = ventP(vrv + vs, act, e.eesRv, e.v0Rv, e.aRv, bRv);
+    return vs;
+  };
+
   // ---------------------------------------------------------------- 微分
 
   // 容量 V・肺気量 VL・拍内時刻 tc・呼吸内時刻 tResp から、圧と流量、容量の変化率を求める。
@@ -279,8 +405,22 @@
       var x = v - v0;
       return act * ees * x + (1 - act) * a * (expc(b * x) - 1) + ext;
     }
-    P[LV] = chamber(V[LV], ev, e.eesLv, e.v0Lv, e.aLv, e.bLv * e.stiffLv);
-    P[RV] = chamber(V[RV], ev, e.eesRv, e.v0Rv, e.aRv, e.bRv * e.stiffRv);
+    // 心室中隔の変位（mL）。正なら右室側へ張り出す。
+    // 中隔を切っている（septOn 0）ときは 0 として、自由壁の容量＝心室の容量になる。
+    var vs = 0;
+    if (e.septOn) {
+      vs = this._solveSept(e, V[LV], V[RV], ev, this.vsept);
+      if (!finite(vs)) { vs = 0; this._septPL = null; }
+    }
+    this.vsept = vs;
+    if (e.septOn && this._septPL !== null) {
+      // 連立を解いたときに求めた経壁圧をそのまま使う
+      P[LV] = this._septPL + ext;
+      P[RV] = this._septPR + ext;
+    } else {
+      P[LV] = ventP(V[LV] - vs, ev, e.eesLv, e.v0Lv, e.aLv, e.bLv * e.stiffLv) + ext;
+      P[RV] = ventP(V[RV] + vs, ev, e.eesRv, e.v0Rv, e.aRv, e.bRv * e.stiffRv) + ext;
+    }
     P[LA] = chamber(V[LA], ea, e.eesLa, e.v0La, e.aLa, e.bLa);
     P[RA] = chamber(V[RA], ea, e.eesRa, e.v0Ra, e.aRa, e.bRa);
     P[AS] = V[AS] / e.cas;
@@ -338,7 +478,8 @@
       lvMax: -1e9, lvMin: 1e9, rvMax: -1e9, rvMin: 1e9,
       pasMax: -1e9, pasMin: 1e9, papMax: -1e9, papMin: 1e9,
       sV: new Float64Array(NS), sP: new Float64Array(NS),
-      sRaPos: 0, sPit: 0, sPperi: 0, sRapEff: 0, sVL: 0,
+      sRaPos: 0, sPit: 0, sPperi: 0, sRapEff: 0, sVL: 0, sVs: 0,
+      vsMin: 1e9, vsMax: -1e9, vsEd: 0,
       qInt: { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0 },
       fwdAo: 0, regAo: 0, fwdMv: 0, regMv: 0, fwdTv: 0, regTv: 0, fwdPv: 0,
       esRatio: -1, esp: 0, esv: 0, edp: 0, edv: 0, rvEsRatio: -1, rvEsp: 0, rvEdp: 0,
@@ -347,7 +488,7 @@
       raDev: [],
       wave: this.trace ? {
         t: [], pLv: [], pAo: [], pLa: [], vLv: [], qAv: [], qMv: [],
-        pRv: [], pPa: [], pRa: [], vRv: [], qPv: [], qTv: [], paw: [], pit: []
+        pRv: [], pPa: [], pRa: [], vRv: [], qPv: [], qTv: [], paw: [], pit: [], vsept: []
       } : null
     };
     this.beat = b;
@@ -368,6 +509,8 @@
       pap: b.sP[AP] / n, pvp: b.sP[VP] / n,
       edp: b.edp, esp: b.esp, rvEsp: b.rvEsp, rvEdp: b.rvEdp,
       pit: b.sPit / n, pperi: b.sPperi / n, rapEff: b.sRapEff / n, vl: b.sVL / n,
+      // 心室中隔の変位（mL。正なら右室側へ張り出す）
+      vsept: { min: b.vsMin, max: b.vsMax, ed: b.vsEd, mean: b.sVs / n },
       swLv: b.swLv, swRv: b.swRv,
       valveT: b.valveT,
       vMean: [], qMean: {}
@@ -386,7 +529,13 @@
     m.pvr = qp > 0.05 ? (m.pam - m.pla) / qp * 80 : 0;
     m.cpp = m.dbp - m.edp;                            // 冠灌流圧の目安
     m.ea = m.svTotal > 1 ? m.esp / m.svTotal : 0;     // 実効動脈エラスタンス
-    m.ees = e.eesLv;
+    // 収縮末期エラスタンス。eesLv・eesRv は「自由壁」の値なので、
+    // 心室全体として外から見える実効の値は中隔のばねを介した合成になる：
+    //   実効 ＝ 自由壁 ×（相手の自由壁 ＋ 中隔）÷（自由壁 ＋ 相手の自由壁 ＋ 中隔）
+    // 画面やループの図が使う m.ees はこの実効の値（中隔を切れば自由壁の値そのもの）。
+    m.eesFw = e.eesLv; m.eesRvFw = e.eesRv;
+    m.ees = septEff(e, e.eesLv, e.eesRv, e.esSys);
+    m.eesRvEff = septEff(e, e.eesRv, e.eesLv, e.esSys);
     m.coupling = m.ees > 0 ? m.ea / m.ees : 0;
     // 収縮末期の位置エネルギー（ループの左側の三角）と圧容量面積
     var x = Math.max(m.esv - e.v0Lv, 0), bb = e.bLv * e.stiffLv;
@@ -424,7 +573,7 @@
     this._cyc = {
       t0: this.t, n: 0,
       sV: new Float64Array(NS), sP: new Float64Array(NS),
-      sRaPos: 0, sPit: 0, sRapEff: 0, sVL: 0, sPperi: 0,
+      sRaPos: 0, sPit: 0, sRapEff: 0, sVL: 0, sPperi: 0, sVs: 0,
       qInt: { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0 },
       ppMax: -1e9, ppMin: 1e9, svMax: -1e9, svMin: 1e9, beats: 0, resp: 0,
       sSv: 0, sHr: 0, sSbp: 0, sDbp: 0, sEdv: 0, sEsv: 0, sEf: 0, sEdp: 0
@@ -455,6 +604,7 @@
       rap: c.sP[RA] / n, raPos: c.sRaPos / n, lap: c.sP[LA] / n,
       pas: c.sP[AS] / n, pap: c.sP[AP] / n, pvp: c.sP[VP] / n, pvs: c.sP[VS] / n,
       pit: c.sPit / n, pperi: c.sPperi / n, rapEff: c.sRapEff / n, vl: c.sVL / n,
+      vsept: c.sVs / n,
       vMean: [], qMean: {},
       hr: c.sHr / nb, sv: c.sSv / nb, sbp: c.sSbp / nb, dbp: c.sDbp / nb,
       edv: c.sEdv / nb, esv: c.sEsv / nb, ef: c.sEf / nb, edp: c.sEdp / nb
@@ -576,6 +726,9 @@
     b.sPperi += this.pperi; c.sPperi += this.pperi;
     b.sRapEff += this.rapEff; c.sRapEff += this.rapEff;
     b.sVL += this.VL; c.sVL += this.VL;
+    b.sVs += this.vsept; c.sVs += this.vsept;
+    if (this.vsept > b.vsMax) b.vsMax = this.vsept;
+    if (this.vsept < b.vsMin) b.vsMin = this.vsept;
     for (key in b.qInt) { var q = Q[key] * dt; b.qInt[key] += q; c.qInt[key] += q; }
     if (P[AS] > b.pasMax) b.pasMax = P[AS];
     if (P[AS] < b.pasMin) b.pasMin = P[AS];
@@ -617,7 +770,7 @@
         w.qAv.push(Q.av); w.qMv.push(Q.mv);
         w.pRv.push(P[RV]); w.pPa.push(P[AP]); w.pRa.push(P[RA]); w.vRv.push(V[RV]);
         w.qPv.push(Q.pv); w.qTv.push(Q.tv);
-        w.paw.push(this.paw); w.pit.push(this.pit);
+        w.paw.push(this.paw); w.pit.push(this.pit); w.vsept.push(this.vsept);
       }
     }
     // 換気の表示用
@@ -639,7 +792,7 @@
     // 心室が収縮を始める直前の圧と容量を「拡張末期」とする
     var tav = 0.14 * Math.sqrt(this.T / 0.857);
     if (!b.edSet && this.tc >= tav) {
-      b.edSet = true; b.edp = P[LV]; b.edv = V[LV]; b.rvEdp = P[RV];
+      b.edSet = true; b.edp = P[LV]; b.edv = V[LV]; b.rvEdp = P[RV]; b.vsEd = this.vsept;
     }
 
     // ---- 呼吸周期の区切り（拍の区切りより先に見る）

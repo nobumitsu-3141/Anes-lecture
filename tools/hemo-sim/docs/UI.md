@@ -58,7 +58,7 @@ HemoApp.registerView({
 ```
 
 戻り値はない。同じ `id` を二重に登録しても、あとの登録は無視される。
-`js/views/placeholder.js` には、まだ無い図（`eq3d`、`guyton2d`、`wiggers`、`schematic`、`trends`、`oxygen`）が `placeholder: true` 付きの「準備中」として登録してある。
+`js/views/placeholder.js` には、まだ無い図（`guyton2d`、`wiggers`、`schematic`、`trends`、`oxygen`。`eq3d` も登録してあるが、本物が入ったので置き換わる）が `placeholder: true` 付きの「準備中」として登録してある。
 本物を同じ `id` で登録すると、**読み込みの順に関係なく本物に置き換わる**（`placeholder.js` より前でも後でもよい。`placeholder.js` を書き換える必要はない）。
 画面の組み立てのあとに登録しても、パネルの選択肢と表示が自動で更新される。
 
@@ -196,15 +196,24 @@ HemoApp.eachWave(function (i, j) { ... });   // 波形を古い順にたどる�
 `applyPreset` の値は**画面の単位**（つまみに出る単位。`app-data.js` の `k` で engine が内部の単位に直す）。
 計算に無いキーは捨てられる（例：心房細動は `{ rhythm: 'af', atrial: 0 }` と両方書いておけば、第 1 版・第 2 版のどちらでも効く）。
 
-### 曲線（HemoApp.curve()・store.curve）
+### 統合心拍出量曲線（store.eq.curve・HemoApp.curve()）
 
-点の形は `{ rap, co, flow }`（右房圧 mmHg、心拍出量 L/分、全身への流量 L/分）。右房圧の小さい順。
-第 2 版の計算では、`docs/ARCHITECTURE.md` の掃引の点のほかの項目（`raPos`、`lap`、`map` など）も同じ名前で付いてくる。
-曲線は画面を止めないよう、Worker（使えれば）か、1 点ずつ手の空いたときに計算され、**あとから届く**。
+**新しい図は `store.eq.curve` を読む**（下の 6.3）。点は `dv`（負荷血液量の差）の小さい順で、
+形は `docs/ARCHITECTURE.md` 2.3 のとおり `{ dv, rap, raPos, lap, co, map, sv, hr, flow, vVasc, vHeart, pit }`。
 
-- つまみを動かすと、手が止まってから 0.45 秒後に計算し直す。そのあいだ `store.curveInfo.pending` が `true`、`store.curve` は前の曲線のまま。図は前の曲線を薄く描けばよい。
-- 届くたびに `store.curveInfo.stamp` が 1 増え、`store.emit('curve')` が出て描き直される。
-- 失敗したら `store.curveInfo.error` に理由が入る（`store.curve` は前のまま。黙って消えない）。
+`HemoApp.curve()`（＝`store.curve`・`env.curve`）は、第 1 版からの互換のために残してある同じ点の配列で、
+**右房圧の小さい順**に並べ替えたもの。項目は同じ。
+
+曲線は画面を止めないよう、**1 点ずつ**計算される。Worker（`js/worker.js`）が使えればそちらで、
+使えない環境（`file://` で開いたとき、Worker の生成が失敗・無応答のとき）では画面側で
+`HemoEq.sweep(snapshot, { deltas: [1 つ] })` を手の空いたときに順に呼ぶ。
+どちらの経路も同じ `snapshot` に同じ呼び方をするので、**結果は点の数も値も同じ**（確認済み）。
+
+- つまみを動かすと、手が止まってから 0.45 秒後に計算し直す（続けて動かしたときは最後の 1 回だけ。古い応答は `id` で捨てる）。
+- そのあいだ `store.eq.curve.pending` が `true`、`points` は前の曲線のまま。図は前の曲線を薄く描けばよい。
+- 届くたびに `store.eq.curve.stamp`（＝`store.curveInfo.stamp`）が 1 増え、`store.emit('curve')` が出て描き直される。
+- 失敗したら `store.curveInfo.error` に理由が入る（前の曲線は残る。黙って消えない）。
+- 計算中は `store.busy` が `{ label, ratio, kind: 'curve' }` になり、上の帯に小さな表示が出る。
 
 ### ポインター・キーの操作（registerView の pointer）
 
@@ -263,42 +272,87 @@ controls: [
 
 | 名前 | 中身 |
 |---|---|
-| `store.beat` | 直近の拍の集計（下） |
+| `store.beat` | 直近の拍の集計（下の 6.1） |
+| `store.cycle` | 周期平均（下の 6.2）。換気中は呼吸 1 周期の平均。**平衡点の表示にはこれを使う** |
+| `store.vent` | 換気の表示用 `{ peak, plateau, peepSet, peepTotal, peepI, driving, vt, rr, crs, pl }`（圧は cmH₂O） |
+| `store.o2` | 酸素の需給（下の 6.4） |
+| `store.eq` | 循環平衡（下の 6.3） |
 | `store.waves` | 波形のリングバッファ |
-| `store.history` | 拍ごとの履歴 `{ i, map, sbp, dbp, co, cvp, lap, pmsf, hr, sv, do2, svo2 }`（最大 900 拍） |
+| `store.history` | 拍ごとの履歴 `{ i, map, sbp, dbp, co, cvp, lap, pmsf, hr, sv, do2, svo2, ppv, pit }`（最大 900 拍） |
 | `store.marks` | 操作の印 `{ beat, text }` |
-| `store.snapshots` | 記録 `{ name, label, beat, params, curve }`（最大 3 つ） |
+| `store.snapshots` | 記録（8 章。最大 3 つ） |
 | `store.scenario` | `{ base, adjusted }` |
 | `store.running`, `store.speed` | 進行の状態 |
-| `store.busy` | 重い計算の進み具合 `{ label, ratio }`（無ければ `null`）。「落ち着くまで進める」のボタンの中に出る |
-| `store.curve`, `store.curveInfo` | 曲線の点（4 章）と `{ pending, stamp, ms, error }` |
+| `store.busy` | 重い計算の進み具合 `{ label, ratio, kind }`（無ければ `null`）。`kind` は `'settle'`（落ち着くまで進める。ボタンの中に出る）か `'curve'`（曲線。上の帯に小さく出る） |
+| `store.curve`, `store.curveInfo` | 互換のための曲線の点（4 章）と `{ pending, stamp, ms, wall, via, maxBlock, error }`。`via` は `'worker'` か `'main'` |
 | `store.prefs` | `{ theme, layout, panels, lecture }`（見た目の好み。localStorage に残す）。枚数を選んだことがなく、画面の高さが 760px 以下なら 2 枚で始まる |
 | `store.viewOpts` | 図ごとの小さな操作の状態 |
-| `store.fault` | 計算が非数などで拍を捨てたときの理由 |
+| `store.fault` | 計算が非数などで拍を捨てたとき `{ reason, beat, at }`（無ければ `null`）。画面の下に短く知らせたあとも残る |
 
-`store.on(function (what, store) {})` で変化の知らせを受け取れる。`what` は `'busy'`、`'curve'`、`'params'`、`'snapshots'`。
+`store.on(function (what, store) {})` で変化の知らせを受け取れる。`what` は `'busy'`、`'curve'`、`'params'`、`'snapshots'`、`'fault'`。
 
-`store.beat` の主な名前（単位は mmHg・mL・L/分）：
+### 6.1 `store.beat`（拍ごと）
+
+`docs/ARCHITECTURE.md` 1.4 の `sim.lastBeat` の項目が**同じ名前で全部**入っている
+（`raPos` `pla` `pvs` `pap` `pvp` `rvEdp` `regTv` `coNative` `swRv` `pe` `vMean` `qMean` `valveT` `wave` など）。
+加えて、画面がそろえた次の名前がある（名前が重なるものはこちらの意味）。
 
 ```
 hr sbp dbp map pp cvp lap papSys papDia papMean edp esp cpp
-co flow sv svFwd ef edv esv rvEdv rvEsv rvSv rvEf rvEsp
-svr pvr ea ees coupling pit pperi ppv svv pmsfSys rvr swLv pva
-regAo regMv ecmo lvad cao2 do2 vo2 er svo2
-lvV lvP rvV rvP     （1 拍ぶんの時系列。圧容量ループ用）
+co flow sv svFwd ef edv esv rvEdv rvEsv rvSv rvEf rvEsp rvEdp
+svr pvr ea ees coupling pit pperi ppv svv pmsfSys rvr swLv swRv pva
+regAo regMv regTv ecmo lvad cao2 do2 vo2 er svo2
+lvV lvP rvV rvP     （1 拍ぶんの時系列。beat.wave の vLv・pLv・vRv・pRv と同じ配列）
 lvRel rvRel         （圧容量関係 { ees, v0, a, b }。収縮末期 P = ees (V − v0)、拡張期 P = a (exp(b (V − v0)) − 1)。
                       どちらも胸腔内圧＋心膜の圧（pit + pperi）を足して描く）
 vent                （換気の種類 'none' | 'spont' | 'ppv'）
 beatIndex           （何拍目か）
 ```
 
-計算を第 2 版に差し替えるときに直すのは `js/app-engine.js`（engine）だけ。
-`store.beat` の名前は変えない。図はこの名前にだけ依存してよい（`env.effective`・`env.params` は互換のために残しているが、新しい図は読まない）。
+- `beat.wave`：1 拍ぶんの時系列（`t` `pLv` `pAo` `pLa` `vLv` `qAv` `qMv` `pRv` `pPa` `pRa` `vRv` `qPv` `qTv` `paw` `pit`。4 ミリ秒ごと）。
+- `beat.valveT`：弁が開いた／閉じた時刻（拍の頭からの秒。まだなら −1）。`{ avOpen, avClose, mvOpen, mvClose, pvOpen, pvClose, tvOpen, tvClose }`。
+- `co` は自己心拍出量、`flow` は全身へ流れた量（補助循環を含む）。
+
+### 6.2 `store.cycle`（周期平均）
+
+`sim.cycle` の写し（`docs/ARCHITECTURE.md` 1.5）。換気中は呼吸 1 周期、無呼吸では 1 拍（心房細動では 8 拍）の平均。
+`{ dur, beats, rap, raPos, lap, pas（＝map）, pap, pvp, pvs, pit, pperi, vl, rapEff, rapMean, co, flow, ecmo, lvad, vMean, qMean, vHeart, vVasc, hr, sv, sbp, dbp, edv, esv, ef, edp, ppv, svv, raDev }`。
+最初の 1 拍が終わるまでは `null`。
+
+### 6.3 `store.eq`（循環平衡）
+
+```js
+store.eq = {
+  point:   { rap, raPos, lap, co, map, flow },   // いまの平衡点（周期平均）
+  surface: { Cs, Cp, Ws, Wp, W, Gs, Gp, rapEff, Vvasc, Vheart, pit, ecmoTerm, residual,
+             co(rap, lap), rapOf(co, lap), raPosOf(rap) },   // 静脈還流平面
+  curve:   { points: [ { dv, rap, raPos, lap, co, map, sv, hr, flow, vVasc, vHeart, pit }, ... ],
+             pending: false, ms: 310, stamp: 12 },
+  guyton:  { pmsfSys, rvr, plateau, vr(rap), points: [ { rap, vr } ], raPosOf },
+  trail:   [ { rap, lap, co, beat } ],   // 平衡点がたどった道筋（直近 120 周期。古い順）
+  measured: null   // 「数値から始める」で入力した測定値の点 { rap, lap, co }（3 つそろったときだけ）
+};
+```
+
+- `co`・`flow` は L/分、圧は mmHg。`surface.co(rap, lap)` の `rap` は「平均右房圧」。
+- `point` と `surface` は周期（拍または呼吸周期）ごとに更新される。図は 0.3〜0.5 秒かけて滑らかに追従させる。
+- `curve` の `points` は、最初の計算が届くまで空の配列（`pending` が `true`）。
+
+### 6.4 `store.o2`（酸素の需給）
+
+`HemoO2.compute(store.cycle.flow, { hb, sao2, vo2 })` の結果（`docs/ARCHITECTURE.md` 3 章の
+`pao2 cao2 do2 vo2Demand vo2 deficit er erMax cvo2 svo2 pvo2 limited do2Critical`）に、
+入力 `hb`・`sao2` と `input: { hb, sao2, vo2 }` を足したもの。`store.beat` の `cao2 do2 vo2 er svo2` もここから入る。
+酸素の計算が読み込まれていないときだけ、Fick の式だけの仮の値になり `provisional: true` が付く。
+
+計算を差し替えるときに直すのは `js/app-engine.js`（engine）だけ。
+上の名前は変えない。図はこの名前にだけ依存してよい（`env.effective`・`env.params` は互換のために残しているが、新しい図は読まない）。
 
 ## 7. 波形と履歴
 
 波形は 5 ミリ秒ごとに 12 秒ぶん（2400 点）。キーは
-`t`（時刻、秒）、`pas`（大動脈圧）、`plv`、`pla`、`pap`（肺動脈圧）、`prv`、`pra`、`pit`（胸腔内圧）、`paw`（気道内圧。第 2 版の計算から入る。無いあいだは非数）。
+`t`（時刻、秒）、`pas`（大動脈圧）、`plv`、`pla`、`pap`（肺動脈圧）、`prv`、`pra`、`pit`（胸腔内圧）、`paw`（気道内圧）。
+圧はすべて mmHg だが、**`paw` だけ cmH₂O**（計算の単位のまま。1 mmHg ＝ 1.36 cmH₂O）。同じ軸に並べるときは換算し、軸か注記で単位を断ること。
 
 ```js
 var pts = [];
@@ -312,8 +366,15 @@ p.line(pts, { color: env.theme.lv, lw: env.lw * 1.5 });
 
 ## 8. 記録（スナップショット）
 
-`env.snapshots` は最大 3 つ。`snap.beat` は記録したときの `store.beat` の写し（`lvV` などの配列も含む）、
-`snap.params` はつまみの値、`snap.curve` はそのときの曲線（計算し直しの最中に記録したときは、届いた時点で入る。それまで `null`）。
+`env.snapshots` は最大 3 つ。1 つの記録は
+`{ name, label, beat, params, curve, eq, cycle, o2, vent }`。
+
+- `snap.beat`：記録したときの `store.beat` の写し（`wave`・`lvV` などの配列も含む）。
+- `snap.params`：つまみの値。
+- `snap.eq`：記録したときの `{ point, surface, curve: { points }, guyton }`（6.3 と同じ形。関数も含む）。
+- `snap.cycle`・`snap.o2`・`snap.vent`：記録したときの写し。
+- `snap.curve`：そのときの曲線（右房圧の順。互換のため）。計算し直しの最中に記録したときは、
+  届いた時点で `snap.curve` と `snap.eq.curve` の両方に入る。それまで `null`。
 色は `env.theme.snaps[k]`、線種は `env.plot.SNAP_DASH[k]`（A 破線・B 一点鎖線・C 点線）。
 
 ```js
@@ -373,12 +434,18 @@ p.done();                                                   // 必ず最後に�
   { key: 'ras', lab: '体血管抵抗（細動脈）', unit: 'dyn·秒/cm⁵', min: 400, max: 3200, step: 20, d: 0, k: 1333 },
   { key: 'vent', type: 'segment', lab: '換気',
     options: [{ value: 'none', label: '無呼吸' }, { value: 'ppv', label: '陽圧換気' }] },
-  { key: 'reflex', type: 'check', lab: '反射を入れる', desc: '短い説明' }
+  // segment の value は文字列でも数値でもよい（反射は 0・0.35・1 の 3 段階）
+  { key: 'reflex', type: 'segment', lab: '圧受容器反射',
+    options: [{ value: 0, label: '切' }, { value: 0.35, label: '弱い' }, { value: 1, label: '入' }] },
+  { key: 'disconnect', type: 'check', lab: '回路を外す', desc: '短い説明' },
+  { key: 'vt', lab: '1 回換気量', unit: 'mL', min: 200, max: 900, step: 10, d: 0, perKg: 70 }
 ] }
 ```
 
-`key` は計算（`sim.p`）のキー。**計算に無いキーは画面に出さない**（第 2 版で増えるキーもあらかじめ書いておける）。
-`d` は小数の桁数、`desc` はつまみの下に出る短い説明。基準値（`Sim.DEFAULTS`）の目印と「基準へ」は自動で付く。
+`key` は計算（`sim.p`）のキー。**計算に無いキーは画面に出さない**（これから計算に増えるキーもあらかじめ書いておける。
+いまは `septOn`・`ts`・`ps`・`pr`・`iabp`・`reflexSet` を書いてある）。
+`d` は小数の桁数、`desc` はつまみの下に出る短い説明、`perKg` は「この体重で割った値も添える」（1 回換気量の mL/kg）。
+基準値（`Sim.DEFAULTS`）の目印と「基準へ」は自動で付く。
 
 ```js
 // 病態：基準に戻してから当てる値（画面の単位。ras・rap は dyn·秒/cm⁵、弁は 0〜100）
@@ -386,6 +453,22 @@ p.done();                                                   // 必ず最後に�
 // 介入：いまの状態に重ねる（mul は掛け算、add は足し算）
 { name: 'ノルアドレナリン', mul: { ras: 1.5, eesLv: 1.2 }, add: { vu: -400 } }
 ```
+
+### 数値の帯と「すべての数値」の行
+
+どちらの関数も `(beat, src)` で呼ばれる。`src` は「いま」なら `store`、記録なら記録そのもの
+（どちらも `cycle`・`vent`・`o2`・`eq` を同じ名前で持つ）。だから、拍ごとでない値もこの 2 つから読める。
+
+```js
+// 数値の帯（app-data.js の TILES）
+{ id: 'svo2', lab: '混合静脈血酸素飽和度', unit: '%',
+  get: function (b, s) { return s.o2 ? s.o2.svo2.toFixed(0) : '—'; },
+  sub: function (b, s) { return s.o2 && s.o2.limited ? '供給依存' : ''; },  // 下に小さく添える
+  diff: function (b, s) { return s.o2 ? s.o2.svo2 : NaN; }, dd: 0,          // 記録 A との差（dd は桁）
+  when: function (b, s) { return true; } }                                  // 偽なら枠ごと出さない
+```
+
+値が無いときは「—」を返すこと（0 を出さない）。
 
 ## 11. 「数値から始める」との約束
 
@@ -402,6 +485,8 @@ p.done();                                                   // 必ず最後に�
   同じ注釈の形で出す。**出典の欄は「未記入」と出る。内容の担当が出典を入れるまで、確かめた事実として扱わない。**
 - 入力の枠は `app-data.js` の `MEASURE`。選択肢の項目（性別 `sex`：`'M'`・`'F'`、呼吸 `vent`：`'spont'`・`'ppv'`）は切り替えのボタンで、値は `js/patient.js` の入力の欄と同じ文字列。
 - 入力した数値は保存しない。氏名などの欄は作らない。
+- 中心静脈圧・肺動脈楔入圧・心拍出量の 3 つがそろったら、その点を `store.eq.measured`（`{ rap, lap, co }`）に入れる。
+  循環平衡の図は、モデルの平衡点と並べて「入力した測定値」を描ける。そろわないとき・入力を消したときは `null`。
 
 ## 12. 守ること
 

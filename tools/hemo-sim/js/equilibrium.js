@@ -218,7 +218,28 @@
   // これより下の点はすべて同じ状態になり、点が重なってしまうため。
   var SBV_FLOOR = 450;
 
+  // 掃引で使う負荷血液量の差（mL）。
+  // 第 1 パスは固定の一覧だったが、負荷血液量が少ない状態（出血に反射が加わった状態など）では
+  // 深い点がすべて SBV_FLOOR に当たって消え、点が足りなくなる。そこで、
+  // 引ける範囲（SBV_FLOOR まで）を 5 等分（下ほど粗く）した負の側 ＋ 現在 ＋ 固定の正の側、
+  // 合わせて 11 点を、そのときの負荷血液量から作る。
+  // DEFAULT_DELTAS は第 1 パスからの互換のために残してある（固定の一覧が要るとき用）。
   var DEFAULT_DELTAS = [-1400, -1100, -800, -550, -350, -180, 0, 200, 450, 750, 1150, 1800];
+  var POS_DELTAS = [200, 450, 750, 1150, 1800];
+  var NEG_N = 5;             // 負の側の点の数
+  var NEG_SHAPE = 1.6;       // 1 より大きいほど 0 の近くが密になる
+  var NEG_MAX = 1400;        // いちばん深い点（mL）
+
+  /* そのときの負荷血液量に合わせた掃引の刻みを作る。e は「いま効いている値」。 */
+  function defaultDeltas(e) {
+    var sbv = e.tbv - e.vu;
+    var dmin = -Math.min(NEG_MAX, Math.max(sbv - SBV_FLOOR, 0));
+    var out = [], i;
+    for (i = NEG_N; i >= 1; i--) out.push(dmin * Math.pow(i / NEG_N, NEG_SHAPE));
+    out.push(0);
+    for (i = 0; i < POS_DELTAS.length; i++) out.push(POS_DELTAS[i]);
+    return out;
+  }
 
   /* 統合心拍出量曲線の掃引。
    * 「いま効いている値」（薬と反射の上乗せを含む）を固定したうえで反射を切り、
@@ -240,7 +261,7 @@
     var c = Sim.fromSnapshot(seed0);
     c.trace = !!opts.trace;
 
-    var deltas = (opts.deltas || DEFAULT_DELTAS).slice().sort(function (a, b) { return a - b; });
+    var deltas = (opts.deltas || defaultDeltas(e)).slice().sort(function (a, b) { return a - b; });
     var dt = opts.dt || 0.002;
     var maxBeats = opts.maxBeats || 30;
     var tol = opts.tol || 0.004;
@@ -376,6 +397,7 @@
     distanceToCurve: distanceToCurve,
     guyton2d: guyton2d,
     raPosFn: raPosFn,
+    defaultDeltas: defaultDeltas,
     DEFAULT_DELTAS: DEFAULT_DELTAS
   };
 });

@@ -50,6 +50,25 @@ module.exports = function (t, u) {
   t.log('いちばん大きい残差 ' + worst.toFixed(2) + ' mL（' + worstName + '）');
   t.ok(cases.length >= 15, '条件の数が 15 以上（' + cases.length + ' 条件）');
 
+  t.section('中隔を介した相互作用を入れても平面の式は変わらない');
+  // 平面の式は血管の性質だけから来るので、心臓の中の話（中隔）で残差は変わらないはず。
+  [['急性の右室圧負荷', { rap: D.rap * 8, eesRv: D.eesRv * 0.7, hr: 100 }],
+  ['タンポナーデ', { effusion: 250 }],
+  ['左室脱血 6 L/分', { eesLv: D.eesLv * 0.3, lvad: 6 }],
+  ['右室圧負荷＋陽圧換気', { rap: D.rap * 6, vent: 'ppv', peepCm: 8 }]].forEach(function (c) {
+    var on = u.settled(c[1], null, 200, 0.0005);
+    var offP = {}, k;
+    for (k in c[1]) offP[k] = c[1][k];
+    offP.septOn = 0;
+    var off = u.settled(offP, null, 200, 0.0005);
+    var rOn = Eq.residual(on, { beats: 24, cycles: 8 });
+    var rOff = Eq.residual(off, { beats: 24, cycles: 8 });
+    t.log(u.pad(c[0], 22) + '中隔あり 残差 ' + rOn.residual.toFixed(2) + ' mL（Vs の拡張末期 ' +
+      on.lastBeat.vsept.ed.toFixed(2) + ' mL）/ 中隔なし 残差 ' + rOff.residual.toFixed(2) + ' mL');
+    t.ok(Math.abs(rOn.residual) < TOL, c[0] + '（中隔あり）：残差 ' + rOn.residual.toFixed(2) + ' mL（< ' + TOL + '）');
+    t.ok(Math.abs(rOff.residual) < TOL, c[0] + '（中隔なし）：残差 ' + rOff.residual.toFixed(2) + ' mL（< ' + TOL + '）');
+  });
+
   t.section('画面が使う周期平均（sim.cycle）からの残差');
   // 画面は重い meanState ではなく sim.cycle を使う。窓が呼吸周期の整数倍から
   // 半拍ぶんずれるので残差はこちらのほうが大きいが、流量に直すと十分小さいことを示す。

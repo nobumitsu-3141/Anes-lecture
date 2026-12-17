@@ -312,9 +312,25 @@
     { term: '呼気終末陽圧（positive end-expiratory pressure：PEEP）', text: '呼気の終わりにも気道に残す陽圧。' }
   ];
 
+  /* 「数値から始める」の入力の枠と見本：js/patient.js があれば、そちらの定義を正とする
+   * （入力の欄の名前が食い違わないように）。無いあいだは下の MEASURE・SAMPLES を使う。 */
+  function measure() {
+    var P = window.Patient;
+    return (P && P.fields && P.fields.length) ? P.fields : MEASURE;
+  }
+  function samples() {
+    var P = window.Patient, out = {};
+    if (P && P.samples && P.samples.length) {
+      P.samples.forEach(function (s) { out[s.name || s.id] = s.inputs || {}; });
+      return out;
+    }
+    return SAMPLES;
+  }
+
   ui.data = {
     KNOBS: KNOBS, knobK: knobK, PATHO: PATHO, DRUGS: DRUGS, VOLUMES: VOLUMES,
     TILES: TILES, ALL_ROWS: ALL_ROWS, MEASURE: MEASURE, SAMPLES: SAMPLES, HELP: HELP,
+    measure: measure, samples: samples,
     glossary: function () { return (window.HemoContent && window.HemoContent.glossary) || GLOSSARY; },
     cases: function () {
       return (window.HemoContent && window.HemoContent.cases) || [
