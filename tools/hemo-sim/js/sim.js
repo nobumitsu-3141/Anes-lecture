@@ -63,10 +63,10 @@
     rr: 12,            // 呼吸数（/分）
     tiFrac: 0.33,      // 呼吸周期に占める吸気時間の割合
     cl: 100,           // 肺のコンプライアンス（mL/cmH2O）
-    ccw: 150,          // 胸壁のコンプライアンス（mL/cmH2O）
+    ccw: 95,           // 胸壁のコンプライアンス（mL/cmH2O）
     raw: 10,           // 気道抵抗（cmH2O·秒/L）
     pitBase: -2,       // 弛緩時（気量が機能的残気量）の胸腔内圧（mmHg）
-    pvrLungK: 0.0417,  // 経肺圧 1 cmH2O あたりの肺血管抵抗の増加率（モデルの仮定）
+    pvrLungK: 0.0513,  // 経肺圧 1 cmH2O あたりの肺血管抵抗の増加率（モデルの仮定）
     disconnect: 0,     // 1 で回路を外す（送気なし・PEEP 0）
     // 心膜
     effusion: 0,       // 心嚢液（mL）
@@ -81,11 +81,13 @@
   var TREL = 0.14;     // 心室の弛緩にかかる時間（秒）
   var GBAND = 5;       // 容量がこの値（mL）を下回ると流出を比例して絞る
   var EXPMAX = 40;     // exp の引数の上限（無限大を出さないため）
+  var PPV_WIN = 4;     // 脈圧変動を平均する呼吸周期の数
 
   function clone(o) { var r = {}, k; for (k in o) r[k] = o[k]; return r; }
   function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
   function expc(x) { return Math.exp(x < EXPMAX ? x : EXPMAX); }
   function finite(x) { return typeof x === 'number' && isFinite(x); }
+  function mean(a) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return a.length ? s / a.length : 0; }
 
   // 擬似乱数（mulberry32）。種を固定すれば同じ並びになる。
   function makeRng(seed) {
@@ -164,7 +166,8 @@
     this._startBeat();
     this._startCycle();
     this._respMark = { pawMax: -1e9, plateau: 0, peepTot: 0, plateauSet: false };
-    this.ppv = 0; this.svv = 0;
+    this.ppv = 0; this.svv = 0; this.ppvRaw = 0; this.svvRaw = 0;
+    this._ppvHist = []; this._svvHist = [];
     this._safe = null;
     this._snapSafe();
     return this;
@@ -448,13 +451,22 @@
     cy.vVasc = cy.vMean[AS] + cy.vMean[VS] + cy.vMean[AP] + cy.vMean[VP];
     // 実効の肺血管抵抗（周期平均の圧差を周期平均の流量で割ったもの）
     cy.rapMean = cy.qMean.pul > 1e-6 ? (cy.pap - cy.pvp) / cy.qMean.pul : cy.rapEff;
-    // 脈圧変動・1 回拍出量変動（%）
+    // 脈圧変動・1 回拍出量変動（%）。
+    // 心拍と呼吸の周期は割り切れないので、1 周期だけで出すと拍の当たり方で値が揺れる。
+    // 実際のモニターと同じように、直近いくつかの呼吸周期の平均を表示値にする。
     if (c.beats >= 2 && e.vent !== 'none' && !e.disconnect) {
       var pm = (c.ppMax + c.ppMin) / 2, sm = (c.svMax + c.svMin) / 2;
-      this.ppv = pm > 1e-6 ? (c.ppMax - c.ppMin) / pm * 100 : 0;
-      this.svv = sm > 1e-6 ? (c.svMax - c.svMin) / sm * 100 : 0;
-    } else if (e.vent === 'none' || e.disconnect) { this.ppv = 0; this.svv = 0; }
-    cy.ppv = this.ppv; cy.svv = this.svv;
+      this.ppvRaw = pm > 1e-6 ? (c.ppMax - c.ppMin) / pm * 100 : 0;
+      this.svvRaw = sm > 1e-6 ? (c.svMax - c.svMin) / sm * 100 : 0;
+      this._ppvHist.push(this.ppvRaw); this._svvHist.push(this.svvRaw);
+      while (this._ppvHist.length > PPV_WIN) this._ppvHist.shift();
+      while (this._svvHist.length > PPV_WIN) this._svvHist.shift();
+      this.ppv = mean(this._ppvHist); this.svv = mean(this._svvHist);
+    } else if (e.vent === 'none' || e.disconnect) {
+      this.ppv = 0; this.svv = 0; this.ppvRaw = 0; this.svvRaw = 0;
+      this._ppvHist.length = 0; this._svvHist.length = 0;
+    }
+    cy.ppv = this.ppv; cy.svv = this.svv; cy.ppvRaw = this.ppvRaw; cy.svvRaw = this.svvRaw;
     cy.raDev = this.lastBeat ? this.lastBeat.raDev : [];
     this.cycle = cy;
     this.cycleCount++;

@@ -53,23 +53,23 @@
       raPos: 0, pit: 0, rapEff: 0, vl: 0,
       q: { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0 }
     };
-    var n = 0, i, k, g = 0;
+    var n = 0, i, k, g = 0, nb, start;
+    // 平均を取る窓は「拍の切れ目から拍の切れ目まで」にそろえる。
+    // 圧や容量は拍の中で大きく動くので、拍の途中で切ると平均が偏るため。
+    // 換気があるときは、指定した呼吸周期の長さにいちばん近い拍数を使う。
     if (ventOn) {
-      // 呼吸周期の整数倍（既定 4 周期）で平均する。まず周期の切れ目に合わせる。
-      var nc0 = s.cycleCount;
-      while (s.cycleCount === nc0 && g++ < 2000000) s.step(dt);
-      var target = s.cycleCount + (opts.cycles || 4);
-      while (s.cycleCount < target && g++ < 8000000) {
-        s.step(dt); n++;
-        accumulate(acc, s);
-      }
+      var Tr = 60 / e.rr;
+      nb = Math.max(2, Math.round((opts.cycles || 8) * Tr / s.T));
     } else {
-      // 無呼吸では拍の整数倍（既定 8 拍）で平均する
-      var nb = opts.beats || 8, start = s.beatCount;
-      while (s.beatCount - start < nb && g++ < 2000000) {
-        s.step(dt); n++;
-        accumulate(acc, s);
-      }
+      nb = opts.beats || 12;
+    }
+    // まず拍の切れ目に合わせる
+    var nb0 = s.beatCount;
+    while (s.beatCount === nb0 && g++ < 2000000) s.step(dt);
+    start = s.beatCount;
+    while (s.beatCount - start < nb && g++ < 8000000) {
+      s.step(dt); n++;
+      accumulate(acc, s);
     }
     if (n === 0) n = 1;
     var r = { V: [], P: [], q: {}, n: n, sim: s };
