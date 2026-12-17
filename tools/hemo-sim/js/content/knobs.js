@@ -34,13 +34,13 @@
         desc: '体の静脈の伸びやすさ。血液量の大部分をためる場所。', help: 'コンプライアンス' },
       { key: 'rvs', lab: '静脈側の抵抗', unit: 'dyn·秒/cm⁵', min: 5, max: 120, step: 1, d: 0, k: 1333, adv: true,
         desc: '静脈が心臓へ戻るときの抵抗。静脈還流抵抗の主な部分。', help: '静脈還流抵抗' },
-      { key: 'rcs', lab: '大動脈起始部の抵抗', unit: 'mmHg·秒/mL', min: 0.005, max: 0.12, step: 0.005, d: 3, adv: true,
-        desc: '大動脈の入口にある小さな抵抗（波形の形に効く）。' }
+      { key: 'rcs', lab: '大動脈起始部の抵抗', unit: 'dyn·秒/cm⁵', min: 7, max: 160, step: 1, d: 0, k: 1333, adv: true,
+        desc: '大動脈の入口にある小さな抵抗（波形の形に効く）。基準は 40 dyn·秒/cm⁵。' }
     ] },
 
     // ── 3. 体循環（後負荷） ─────────────────────────
     { name: '体循環（後負荷）', open: true, items: [
-      { key: 'ras', lab: '体血管抵抗（細動脈）', unit: 'dyn·秒/cm⁵', min: 300, max: 3200, step: 20, d: 0, k: 1333,
+      { key: 'ras', lab: '体血管抵抗（細動脈）', unit: 'dyn·秒/cm⁵', min: 350, max: 3200, step: 20, d: 0, k: 1333,
         desc: '末梢の細い動脈の抵抗。血管収縮薬で上がり、血管拡張で下がる。', help: '体血管抵抗' },
       { key: 'cas', lab: '動脈コンプライアンス', unit: 'mL/mmHg', min: 0.5, max: 3, step: 0.05, d: 2,
         desc: '大動脈の伸びやすさ。小さいほど同じ 1 回拍出量でも脈圧が大きくなる。', help: '動脈コンプライアンス' }
@@ -48,16 +48,16 @@
 
     // ── 4. 肺循環 ───────────────────────────────────
     { name: '肺循環', open: false, items: [
-      { key: 'rap', lab: '肺血管抵抗', unit: 'dyn·秒/cm⁵', min: 20, max: 800, step: 10, d: 0, k: 1333,
-        desc: '肺の細い動脈の抵抗。肺高血圧・肺塞栓で上がる。', help: '肺血管抵抗' },
+      { key: 'rap', lab: '肺血管抵抗（細動脈）', unit: 'dyn·秒/cm⁵', min: 20, max: 800, step: 10, d: 0, k: 1333,
+        desc: '肺の細い動脈の抵抗。肺高血圧・肺塞栓で上がる。数値の帯に出る「肺血管抵抗」は、これに肺動脈起始部・肺静脈側の抵抗と肺気量の影響を足した値なので、このつまみより大きい（基準で 73 に対し 93〜106）。', help: '肺血管抵抗' },
       { key: 'cap', lab: '肺動脈コンプライアンス', unit: 'mL/mmHg', min: 1, max: 10, step: 0.1, d: 1,
         desc: '肺動脈の伸びやすさ。' },
       { key: 'cvp', lab: '肺静脈コンプライアンス', unit: 'mL/mmHg', min: 5, max: 30, step: 1, d: 0,
         desc: '肺静脈の伸びやすさ（左房へ戻る側）。つまみの key は cvp だが、病態の expect や症例の watch に出てくる cvp は中心静脈圧のことで、まったく別のもの。' },
-      { key: 'rvp', lab: '肺静脈側の抵抗', unit: 'mmHg·秒/mL', min: 0.005, max: 0.08, step: 0.005, d: 3, adv: true,
-        desc: '肺静脈から左房へ戻るときの抵抗。' },
-      { key: 'rcp', lab: '肺動脈起始部の抵抗', unit: 'mmHg·秒/mL', min: 0.005, max: 0.08, step: 0.005, d: 3, adv: true,
-        desc: '肺動脈の入口にある小さな抵抗。' },
+      { key: 'rvp', lab: '肺静脈側の抵抗', unit: 'dyn·秒/cm⁵', min: 7, max: 107, step: 1, d: 0, k: 1333, adv: true,
+        desc: '肺静脈から左房へ戻るときの抵抗。基準は 20 dyn·秒/cm⁵。' },
+      { key: 'rcp', lab: '肺動脈起始部の抵抗', unit: 'dyn·秒/cm⁵', min: 7, max: 107, step: 1, d: 0, k: 1333, adv: true,
+        desc: '肺動脈の入口にある小さな抵抗。基準は 27 dyn·秒/cm⁵。' },
       { key: 'pvrLungK', lab: '肺気量による抵抗の増え方', unit: '/cmH₂O', min: 0, max: 0.09, step: 0.005, d: 3, adv: true,
         desc: '経肺圧が 1 cmH₂O 上がるごとに肺血管抵抗が増える割合（モデルの仮定）。', help: '経肺圧' }
     ] },
@@ -123,14 +123,14 @@
       { key: 'tr', lab: '三尖弁逆流', unit: '%', min: 0, max: 100, step: 5, d: 0, k: 100, desc: '収縮期に右室から右房へ逆流する。', help: '三尖弁逆流の最高流速' },
       { key: 'ps', lab: '肺動脈弁狭窄', unit: '%', min: 0, max: 100, step: 5, d: 0, k: 100, desc: '右室から肺動脈への駆出が妨げられる。' },
       { key: 'pr', lab: '肺動脈弁逆流', unit: '%', min: 0, max: 100, step: 5, d: 0, k: 100, desc: '拡張期に肺動脈から右室へ逆流する。' },
-      { key: 'rMv', lab: '僧帽弁の順方向の抵抗', unit: 'mmHg·秒/mL', min: 0.001, max: 0.02, step: 0.001, d: 3, adv: true, desc: '正常でもわずかにある、充満のときの抵抗。' },
-      { key: 'rTv', lab: '三尖弁の順方向の抵抗', unit: 'mmHg·秒/mL', min: 0.001, max: 0.02, step: 0.001, d: 3, adv: true, desc: '右側について同じもの。' }
+      { key: 'rMv', lab: '僧帽弁の順方向の抵抗', unit: 'dyn·秒/cm⁵', min: 1, max: 27, step: 1, d: 0, k: 1333, adv: true, desc: '正常でもわずかにある、充満のときの抵抗。基準は 3 dyn·秒/cm⁵。' },
+      { key: 'rTv', lab: '三尖弁の順方向の抵抗', unit: 'dyn·秒/cm⁵', min: 1, max: 27, step: 1, d: 0, k: 1333, adv: true, desc: '右側について同じもの。基準は 3 dyn·秒/cm⁵。' }
     ] },
 
     // ── 10. 心膜・心嚢液 ────────────────────────────
     { name: '心膜・心嚢液', open: false, items: [
-      { key: 'effusion', lab: '心嚢液', unit: 'mL', min: 0, max: 600, step: 10, d: 0,
-        desc: '心膜の中にたまった液。増えると 4 つの心腔が外から押される。', help: '心タンポナーデ' },
+      { key: 'effusion', lab: '心嚢液', unit: 'mL', min: 0, max: 300, step: 10, d: 0,
+        desc: '心膜の中にたまった液。増えると 4 つの心腔が外から押される。ほかを基準のままにして 300 mL まで入れると平均動脈圧は 38 mmHg、350 mL で 25 mmHg、400 mL で循環が止まるので、上限を 300 mL にしてある（病態「心タンポナーデ」の重い段がこの値）。', help: '心タンポナーデ' },
       { key: 'periV0', lab: '心膜が張り始める容量', unit: 'mL', min: 150, max: 500, step: 10, d: 0, adv: true,
         desc: '心臓と心嚢液の合計がこれを超えると心膜の圧が急に立ち上がる。', help: '心膜' },
       { key: 'periPhi', lab: '心膜の立ち上がりの鋭さ', unit: 'mL', min: 20, max: 160, step: 5, d: 0, adv: true,
@@ -169,7 +169,8 @@
       { key: 'mapSet', lab: '反射の目標の平均動脈圧', unit: 'mmHg', min: 50, max: 130, step: 1, d: 0,
         desc: '反射が保とうとする平均動脈圧。', help: '平均動脈圧' },
       { key: 'reflexSet', lab: '目標の上書き', unit: 'mmHg', min: 50, max: 130, step: 1, d: 0, adv: true,
-        desc: '目標を別の値にしたいときだけ使う。基準へ戻すと目標は上の値になる。' }
+        nullable: true, nullLabel: '既定の目標を使う',
+        desc: '目標を別の値にしたいときだけ使う。既定は「未設定」（空）で、そのときは上の「反射の目標の平均動脈圧」が目標になる。未設定に戻すと、また上の値を使う。' }
     ] },
 
     // ── 13. 補助循環 ────────────────────────────────

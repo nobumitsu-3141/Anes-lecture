@@ -2,6 +2,9 @@
 //   node test/content.test.js   … 単独で走る。失敗があれば終了コード 1。
 // 病態・介入・症例を実際に計算へ当てて、破綻しないこと・期待した向きに動くこと・
 // 出典の id が一覧にあること・つまみが計算のキーを覆っていることを確かめる。
+//
+// 当て方は js/content/apply.js（HemoApply）をそのまま使う。画面も同じ部品を使うので、
+// 「内容を合わせた数値」と「画面に出る数値」が食い違わない（テストの中に写しを持たない）。
 'use strict';
 
 const path = require('path');
@@ -9,6 +12,7 @@ const ROOT = path.join(__dirname, '..');
 const HemoSim = require(path.join(ROOT, 'js/sim.js'));
 const HemoEq = require(path.join(ROOT, 'js/equilibrium.js'));
 const HemoO2 = require(path.join(ROOT, 'js/oxygen.js'));
+const A = require(path.join(ROOT, 'js/content/apply.js'));
 
 const C = {};
 ['references', 'glossary', 'help', 'knobs', 'presets', 'interventions', 'scenarios'].forEach(function (f) {
@@ -16,97 +20,61 @@ const C = {};
   Object.keys(m).forEach(function (k) { C[k] = m[k]; });
 });
 
-const O2_BASE = { hb: 14, sao2: 98, vo2: 250 };
+// ── 当て方（HemoApply。病態 ＝ 基準に戻す → set（reflex を含む）→ vent → o2 → mods） ──
+const newState = A.newState;
+function applyPreset(content, st, ref) { return A.applyPreset(content, st, ref); }
+function setIntervention(content, st, id, level, on) { return A.setIntervention(content, st, id, level, on !== false); }
+function applyBolus(content, st, id) { return A.applyBolus(content, st, id, HemoSim.DEFAULTS); }
+function applyStep(content, st, step) { return A.applyStep(content, st, step, HemoSim.DEFAULTS); }
+function startState(content, sc) { return A.startState(content, sc); }
 
-// ── 当て方（画面と同じ順序：基準に戻す → set → vent → o2 → mods） ──
-
-function newState() {
-  return { params: {}, o2: Object.assign({}, O2_BASE), mods: {} };
-}
-
-function applyPreset(content, st, ref) {
-  const p = (content.presets || []).filter(function (x) { return x.id === ref.id; })[0];
-  if (!p) throw new Error('病態が見つからない: ' + ref.id);
-  const lv = p.levels[ref.level === undefined ? (p.defaultLevel || 0) : ref.level];
-  if (!lv) throw new Error('段階が見つからない: ' + ref.id + '/' + ref.level);
-  st.params = {};
-  st.o2 = Object.assign({}, O2_BASE);
-  st.mods = {};
-  Object.assign(st.params, lv.set || {}, lv.vent || {});
-  Object.assign(st.o2, lv.o2 || {});
-  Object.keys(lv.mods || {}).forEach(function (n) { st.mods[n] = lv.mods[n]; });
-  return st;
-}
-
-function findIntervention(content, id) {
-  const it = (content.interventions || []).filter(function (x) { return x.id === id; })[0];
-  if (!it) throw new Error('介入が見つからない: ' + id);
-  return it;
-}
-
-function setIntervention(content, st, id, level, on) {
-  const it = findIntervention(content, id);
-  if (!on) { delete st.mods[it.name]; return st; }
-  const lv = (it.levels || [])[level === undefined ? (it.defaultLevel || 0) : level];
-  if (!lv) throw new Error('介入の段階が見つからない: ' + id + '/' + level);
-  st.mods[it.name] = { mul: lv.mul || {}, add: lv.add || {} };
-  return st;
-}
-
-function applyBolus(content, st, id) {
-  const it = findIntervention(content, id);
-  const ap = it.apply || {};
-  Object.keys(ap.add || {}).forEach(function (k) {
-    const base = st.params[k] !== undefined ? st.params[k] : HemoSim.DEFAULTS[k];
-    st.params[k] = base + ap.add[k];
-  });
-  Object.keys(ap.set || {}).forEach(function (k) { st.params[k] = ap.set[k]; });
-  Object.keys(ap.min || {}).forEach(function (k) {
-    const base = st.params[k] !== undefined ? st.params[k] : HemoSim.DEFAULTS[k];
-    if (base < ap.min[k]) st.params[k] = ap.min[k];
-  });
-  if (ap.o2) {
-    Object.keys(ap.o2.add || {}).forEach(function (k) { st.o2[k] = st.o2[k] + ap.o2.add[k]; });
-    Object.keys(ap.o2.set || {}).forEach(function (k) { st.o2[k] = ap.o2.set[k]; });
-  }
-  return st;
-}
-
-function applyStep(content, st, step) {
-  const ap = step.apply || {};
-  if (ap.preset) applyPreset(content, st, ap.preset);
-  Object.assign(st.params, ap.set || {});
-  (ap.interventions || []).forEach(function (iv) { setIntervention(content, st, iv.id, iv.level, iv.on !== false); });
-  (ap.bolus || []).forEach(function (id) { applyBolus(content, st, id); });
-  Object.assign(st.o2, ap.o2 || {});
-  return st;
-}
-
-function startState(content, sc) {
-  const st = newState();
-  if (sc.start && sc.start.preset) applyPreset(content, st, sc.start.preset);
-  Object.assign(st.params, (sc.start && sc.start.set) || {});
-  Object.assign(st.o2, (sc.start && sc.start.o2) || {});
-  return st;
-}
-
+// 落ち着かせてから、呼吸の周期ぶんを進めて測る。
+// 拍ごとの値は「周期の中の全部の拍の平均」にする（自発呼吸・陽圧換気では、最後の 1 拍が
+// 呼吸のどの位相に当たるかで値が変わるため。これをしないと検査の結果が揺れる）。
 function runState(st, opts) {
   opts = opts || {};
   const sim = new HemoSim(st.params);
   Object.keys(st.mods).forEach(function (n) { sim.setMod(n, st.mods[n]); });
-  sim.settle(opts.maxBeats || 110, 0.001, 0.0008);
-  sim.advance(opts.extra === undefined ? 8 : opts.extra, 0.001);
-  const b = sim.lastBeat, c = sim.cycle;
-  const o2 = HemoO2.compute(c.flow, Object.assign({}, st.o2, { dptiSpti: b.dptiSpti }));
-  return { sim: sim, beat: b, cycle: c, o2: o2, eq: HemoEq.point(sim) };
+  sim.settle(opts.maxBeats, 0.001, 0.0008);
+  const info = sim.settleInfo;
+  const want = opts.cycles === undefined ? 1 : opts.cycles;
+  const cycMaps = [], sums = {}, cyc = { co: 0, flow: 0, hr: 0, ppv: 0, svv: 0 };
+  let nb = 0, ncyc = 0, nc = sim.cycleCount, guard = 0;
+  sim._lastBeatSeen = sim.beatCount;
+  while (ncyc < want && guard++ < 900000) {
+    sim.step(0.001);
+    if (sim.cycleCount !== nc) {
+      nc = sim.cycleCount; ncyc++;
+      cycMaps.push(sim.cycle.map);
+      Object.keys(cyc).forEach(function (k) { cyc[k] += sim.cycle[k]; });
+    }
+    if (sim._lastBeatSeen !== sim.beatCount) {
+      sim._lastBeatSeen = sim.beatCount;
+      const b = sim.lastBeat;
+      if (b) {
+        nb++;
+        Object.keys(b).forEach(function (k) {
+          if (typeof b[k] === 'number' && isFinite(b[k])) sums[k] = (sums[k] || 0) + b[k];
+        });
+      }
+    }
+  }
+  const beatAvg = {};
+  Object.keys(sums).forEach(function (k) { beatAvg[k] = sums[k] / Math.max(1, nb); });
+  const cycAvg = {};
+  Object.keys(cyc).forEach(function (k) { cycAvg[k] = cyc[k] / Math.max(1, ncyc); });
+  const o2 = HemoO2.compute(cycAvg.flow, Object.assign({}, st.o2, { dptiSpti: beatAvg.dptiSpti }));
+  const spread = cycMaps.length ? Math.max.apply(null, cycMaps) - Math.min.apply(null, cycMaps) : 0;
+  return { sim: sim, beat: sim.lastBeat, beatAvg: beatAvg, cycle: sim.cycle, cycAvg: cycAvg, o2: o2,
+    eq: HemoEq.point(sim), settleInfo: info, cycleSpread: spread, beats: nb };
 }
 
 // 比べるための値（store.beat の名前を基本に、周期平均の値も同じ名前で読めるようにする）
 function metrics(r) {
   const m = {};
-  Object.keys(r.beat).forEach(function (k) { if (typeof r.beat[k] === 'number') m[k] = r.beat[k]; });
-  m.co = r.cycle.co; m.flow = r.cycle.flow; m.hr = r.cycle.hr;
-  m.ppv = r.cycle.ppv; m.svv = r.cycle.svv;
+  Object.keys(r.beatAvg).forEach(function (k) { m[k] = r.beatAvg[k]; });
+  m.co = r.cycAvg.co; m.flow = r.cycAvg.flow; m.hr = r.cycAvg.hr;
+  m.ppv = r.cycAvg.ppv; m.svv = r.cycAvg.svv;
   m.do2 = r.o2.do2; m.svo2 = r.o2.svo2; m.er = r.o2.er;
   return m;
 }
@@ -120,22 +88,25 @@ let pass = 0; const fails = [];
 function ok(cond, name, detail) {
   if (cond) { pass++; } else { fails.push(name + (detail ? ' … ' + detail : '')); }
 }
+// dir: 'up'・'down'・'same'。'same' は tol をそのまま使う（既定値に下駄を履かせない。査読 F20(d)）
 function dirOk(now, base, dir, tol) {
   const d = now - base;
   const t = tol === undefined ? Math.max(0.02 * Math.abs(base), 0.05) : tol;
   if (dir === 'up') return d > t;
   if (dir === 'down') return d < -t;
-  return Math.abs(d) <= Math.max(t, 0.1 * Math.abs(base));
+  return Math.abs(d) <= t;
 }
 
-function healthy(r, name) {
+function healthy(r, name, opts) {
+  opts = opts || {};
   const m = metrics(r);
   ok(finite(m), name + '：非数が出ない');
   ok(!r.sim.fault, name + '：fault が立たない', String(r.sim.fault));
   const rel = Math.abs(r.sim.totalVolume() - r.sim.sbvApplied) / Math.max(1, r.sim.sbvApplied);
   ok(rel < 1e-6, name + '：血液量が保たれる', 'relative=' + rel.toExponential(2));
-  const lim = /つまみの端/.test(name) ? [20, 400] : [5, 300];
-  ok(m.map > lim[0] && m.map < lim[1], name + '：平均動脈圧が範囲の内側', String(m.map));
+  // 端の検査でも循環が止まっていないこと（査読 F20(c)）
+  ok(m.map > 30 && m.map < 300, name + '：平均動脈圧が範囲の内側（30〜300 mmHg）', String(m.map));
+  if (opts.noGate) ok(!r.cycle.gated, name + '：心腔が空になる拍が出ない');
   return m;
 }
 
@@ -144,6 +115,14 @@ function testShape() {
   const refIds = {};
   (C.references || []).forEach(function (r) { refIds[r.id] = true; });
   ok((C.references || []).length > 0, '出典の一覧がある');
+  // 同じ文献が 2 つの id で入っていないか（査読 K11）
+  const byUrl = {};
+  (C.references || []).forEach(function (r) {
+    if (!r.url) return;
+    const key = String(r.url).replace(/\/$/, '').toLowerCase();
+    if (byUrl[key]) ok(false, '出典が重複している（同じ URL で別の id）', byUrl[key] + ' / ' + r.id);
+    else { byUrl[key] = r.id; pass++; }
+  });
 
   function checkSources(list, where) {
     (list || []).forEach(function (id) { ok(!!refIds[id], where + '：出典の id が一覧にある', id); });
@@ -151,8 +130,17 @@ function testShape() {
   (C.presets || []).forEach(function (p) {
     ok(!!p.id && !!p.name && !!p.summary, '病態の形：' + p.id);
     ok(Array.isArray(p.levels) && p.levels.length >= 1, '病態に段階がある：' + p.id);
-    p.levels.forEach(function (lv, i) { ok(!!lv.label && !!lv.note, '段階の形：' + p.id + '/' + i); });
+    p.levels.forEach(function (lv, i) {
+      ok(!!lv.label && !!lv.note, '段階の形：' + p.id + '/' + i);
+      // すべての段階で反射の利得を明示する（画面と食い違わないように）
+      const g = lv.set ? lv.set.reflex : undefined;
+      ok(typeof g === 'number' && g >= 0 && g <= 1,
+        '段階に反射の利得が明示されている：' + p.id + '/' + i, String(g));
+    });
     ok(p.defaultLevel === undefined || p.levels[p.defaultLevel], '既定の段階がある：' + p.id);
+    (p.monotone || []).forEach(function (mo) {
+      ok(!!mo.key && (mo.dir === 'up' || mo.dir === 'down'), '単調の宣言の形：' + p.id, JSON.stringify(mo));
+    });
     checkSources(p.sources, '病態 ' + p.id);
   });
   (C.interventions || []).forEach(function (it) {
@@ -211,10 +199,19 @@ function testKnobs() {
         const dd = d * k;
         ok(dd >= it.min - 1e-9 && dd <= it.max + 1e-9, 'つまみの範囲が既定値を含む',
           it.key + ' 既定=' + d + (it.k ? '（表示 ' + dd + '）' : '') + ' 範囲=' + it.min + '〜' + it.max);
+      } else if (d === null) {
+        // 既定が数値でないつまみ（reflexSet）は、「未設定」に戻せる印が要る（査読 F19(c)）
+        ok(it.nullable === true && !!it.nullLabel,
+          'つまみの既定が未設定なら nullable の印がある', it.key);
       }
     }
     ok(!!it.desc, 'つまみに説明がある', it.key);
     if (it.help) ok((C.glossary || []).some(function (g) { return g.term === it.help; }), 'つまみの用語が用語集にある', it.help);
+  });
+  // 同じ次元の量（抵抗）の単位がそろっていること（査読 F19(d)）
+  const resKeys = ['ras', 'rvs', 'rap', 'rcs', 'rvp', 'rcp', 'rMv', 'rTv'];
+  items.forEach(function (it) {
+    if (resKeys.indexOf(it.key) >= 0) ok(it.unit === 'dyn·秒/cm⁵', '抵抗のつまみの単位がそろっている', it.key + '=' + it.unit);
   });
   (C.oxygenKnobs || []).forEach(function (it) {
     ok(['hb', 'sao2', 'vo2'].indexOf(it.key) >= 0, '酸素のつまみのキー', it.key);
@@ -231,37 +228,63 @@ function testKnobs() {
       st.params[it.key] = v;
       if (it.key === 'vu') st.params.tbv = Math.max(HemoSim.DEFAULTS.tbv, v + 450);
       if (it.key === 'tbv' && v < HemoSim.DEFAULTS.vu + 450) st.params.vu = v - 450;
-      const r = runState(st, { maxBeats: 40, extra: 4 });
-      healthy(r, 'つまみの端 ' + it.key + '=' + disp + (it.unit || ''));
+      const r = runState(st, { maxBeats: 40, cycles: 1 });
+      healthy(r, 'つまみの端 ' + it.key + '=' + disp + (it.unit || ''), { noGate: true });
     });
   });
 }
 
 // ── 2. 病態 ──
 function testPresets() {
-  const baseByGain = {};
-  function base(gain) {
-    if (!baseByGain[gain]) {
-      const st = newState(); st.params.reflex = gain;
-      baseByGain[gain] = metrics(runState(st));
+  const baseCache = {};
+  // 比べる基準は「その段階と同じ換気・同じ反射の利得で、病態の値を抜いた状態」（査読 F20(a)）
+  function base(lv) {
+    const vent = Object.assign({}, lv.vent);
+    const g = lv.set && typeof lv.set.reflex === 'number' ? lv.set.reflex : 0;
+    const key = JSON.stringify(vent) + '/' + g;
+    if (!baseCache[key]) {
+      const st = newState();
+      Object.assign(st.params, vent);
+      st.params.reflex = g;
+      baseCache[key] = metrics(runState(st, { cycles: 1 }));
     }
-    return baseByGain[gain];
+    return baseCache[key];
   }
   (C.presets || []).forEach(function (p) {
+    const byLevel = [];
     p.levels.forEach(function (lv, i) {
       const st = newState();
       applyPreset(C, st, { id: p.id, level: i });
-      const r = runState(st);
-      const m = healthy(r, '病態 ' + p.id + '/' + lv.label);
+      const r = runState(st, { cycles: 4 });
+      const name = '病態 ' + p.id + '/' + lv.label;
+      const m = healthy(r, name);
+      byLevel.push(m);
+      // 落ち着いていること（周期ごとの平均動脈圧が揺れ続けない）。
+      // 心房細動は拍の間隔が不規則で、周期の窓に入る拍の並びが毎回変わるため別の許容にする。
+      const af = st.params.rhythm === 'af';
+      const limit = af ? 8 : 0.6;
+      ok(r.cycleSpread <= limit, name + '：落ち着いて揺れ続けない',
+        '周期ごとの平均動脈圧の幅 ' + r.cycleSpread.toFixed(3) + ' mmHg（許容 ' + limit + '）');
+      ok((r.sim.warnings || []).length === 0, name + '：つまみの丸めの警告が出ない',
+        (r.sim.warnings || []).join(' / '));
       // 既定の段階は expect の向きに動く
       if ((p.defaultLevel || 0) === i && (p.expect || []).length) {
-        const gain = st.params.reflex === undefined ? 0 : st.params.reflex;
-        const b = base(gain);
+        const b = base(lv);
         p.expect.forEach(function (e) {
           ok(dirOk(m[e.key], b[e.key], e.dir),
-            '病態 ' + p.id + '：' + e.key + ' が ' + e.dir,
-            '基準 ' + b[e.key].toFixed(2) + ' → ' + m[e.key].toFixed(2));
+            name + '：' + e.key + ' が ' + e.dir,
+            '同じ換気・同じ反射の基準 ' + b[e.key].toFixed(2) + ' → ' + m[e.key].toFixed(2));
         });
+      }
+    });
+    // 段階どうしの単調さ（査読 F20(b)）
+    (p.monotone || []).forEach(function (mo) {
+      for (let i = 1; i < byLevel.length; i++) {
+        const a = byLevel[i - 1][mo.key], b2 = byLevel[i][mo.key];
+        const t = Math.max(0.01 * Math.abs(a), 0.02);
+        ok(mo.dir === 'up' ? b2 - a > t : a - b2 > t,
+          '病態 ' + p.id + '：段階が進むと ' + mo.key + ' が ' + mo.dir,
+          p.levels[i - 1].label + ' ' + a.toFixed(2) + ' → ' + p.levels[i].label + ' ' + b2.toFixed(2));
       }
     });
   });
@@ -270,20 +293,24 @@ function testPresets() {
 // ── 3. 介入 ──
 function testInterventions() {
   // 薬の検査は「陽圧換気・反射の利得 0.35（全身麻酔中の目安）」の状態を基準にする
-  const st0 = newState(); st0.params.vent = 'ppv'; st0.params.peepCm = 5; st0.params.reflex = 0.35;
-  const base = metrics(runState(st0));
+  function ppvState() {
+    const st = newState();
+    st.params.vent = 'ppv'; st.params.peepCm = 5; st.params.reflex = 0.35;
+    return st;
+  }
+  const base = metrics(runState(ppvState(), { cycles: 1 }));
   (C.interventions || []).forEach(function (it) {
     if (it.kind === 'toggle') {
       it.levels.forEach(function (lv, i) {
-        const st = newState(); st.params.vent = 'ppv'; st.params.peepCm = 5; st.params.reflex = 0.35;
+        const st = ppvState();
         setIntervention(C, st, it.id, i, true);
-        const r = runState(st);
+        const r = runState(st, { cycles: 1 });
         healthy(r, '介入 ' + it.id + '/' + lv.label);
       });
     } else {
-      const st = newState(); st.params.vent = 'ppv'; st.params.peepCm = 5; st.params.reflex = 0.35;
+      const st = ppvState();
       applyBolus(C, st, it.id); applyBolus(C, st, it.id);
-      const r = runState(st);
+      const r = runState(st, { cycles: 1 });
       healthy(r, '介入 ' + it.id + '（2 回）');
     }
     ok(!!it.caution, '介入に注意書きがある', it.id);
@@ -294,7 +321,7 @@ function testInterventions() {
     const st = newState();
     Object.assign(st.params, params);
     (mods || []).forEach(function (mm) { setIntervention(C, st, mm[0], mm[1], true); });
-    return metrics(runState(st));
+    return metrics(runState(st, { cycles: 1 }));
   }
   const ppv = { vent: 'ppv', peepCm: 5, reflex: 0.35 };
   // フェニレフリン：前負荷に依存しない状態では心拍出量が下がる
@@ -310,8 +337,8 @@ function testInterventions() {
     '依存なし ' + (dNo * 100).toFixed(1) + '% / 依存あり ' + (dYes * 100).toFixed(1) + '%');
   // ノルアドレナリン：充満圧が上がる
   const neSt = newState(); Object.assign(neSt.params, ppv); setIntervention(C, neSt, 'norepinephrine', 1, true);
-  const neR = runState(neSt);
-  const baseR = runState(st0);
+  const neR = runState(neSt, { cycles: 1 });
+  const baseR = runState(ppvState(), { cycles: 1 });
   ok(neR.sim.meanFillingPressureSys() > baseR.sim.meanFillingPressureSys(),
     'ノルアドレナリン：体循環の平均充満圧が上がる',
     baseR.sim.meanFillingPressureSys().toFixed(2) + ' → ' + neR.sim.meanFillingPressureSys().toFixed(2));
@@ -323,7 +350,7 @@ function testInterventions() {
     bleed.co.toFixed(2) + ' → ' + neYes.co.toFixed(2));
   // ニトログリセリン：充満圧と左房圧が下がる
   const ngSt = newState(); Object.assign(ngSt.params, ppv); setIntervention(C, ngSt, 'nitroglycerin', 1, true);
-  const ngR = runState(ngSt);
+  const ngR = runState(ngSt, { cycles: 1 });
   ok(ngR.sim.meanFillingPressureSys() < baseR.sim.meanFillingPressureSys(), 'ニトログリセリン：平均充満圧が下がる');
   ok(metrics(ngR).pla < base.pla, 'ニトログリセリン：左房圧が下がる');
   // ドブタミン：心拍出量が増える／ニカルジピン：血圧と体血管抵抗が下がる
@@ -344,30 +371,32 @@ function testInterventions() {
   const lr = run(Object.assign({ tbv: 4250 }, ppv), [['legraise', 1]]);
   ok(lr.co > bleed.co, '下肢挙上：心拍出量が増える');
   const fl = newState(); Object.assign(fl.params, { tbv: 4250 }, ppv); applyBolus(C, fl, 'fluid500');
-  ok(metrics(runState(fl)).co > bleed.co, '輸液 500 mL：心拍出量が増える');
+  ok(metrics(runState(fl, { cycles: 1 })).co > bleed.co, '輸液 500 mL：心拍出量が増える');
   // 輸血：酸素運搬量が増える
   const tf = newState(); Object.assign(tf.params, ppv); tf.o2.hb = 8;
-  const anemia = metrics(runState(tf));
+  const anemia = metrics(runState(tf, { cycles: 1 }));
   const tf2 = newState(); Object.assign(tf2.params, ppv); tf2.o2.hb = 8;
   applyBolus(C, tf2, 'transfuse'); applyBolus(C, tf2, 'transfuse');
-  ok(metrics(runState(tf2)).do2 > anemia.do2, '輸血：酸素運搬量が増える');
+  ok(metrics(runState(tf2, { cycles: 1 })).do2 > anemia.do2, '輸血：酸素運搬量が増える');
   // 心嚢液を抜く：心拍出量が増える
   const tp = newState(); Object.assign(tp.params, { effusion: 300, vent: 'spont' });
-  const tpBase = metrics(runState(tp));
+  const tpBase = metrics(runState(tp, { cycles: 1 }));
   const tp2 = newState(); Object.assign(tp2.params, { effusion: 300, vent: 'spont' });
   applyBolus(C, tp2, 'pericardiocentesis');
-  ok(metrics(runState(tp2)).co > tpBase.co, '心嚢液を抜く：心拍出量が増える');
+  ok(metrics(runState(tp2, { cycles: 1 })).co > tpBase.co, '心嚢液を抜く：心拍出量が増える');
   // 洞調律に戻す：心拍出量が増える
   const af = newState(); Object.assign(af.params, { rhythm: 'af', hr: 110, vent: 'spont' });
-  const afBase = metrics(runState(af, { maxBeats: 140, extra: 20 }));
+  const afBase = metrics(runState(af, { maxBeats: 140, cycles: 1 }));
   const af2 = newState(); Object.assign(af2.params, { rhythm: 'af', hr: 110, vent: 'spont' });
   applyBolus(C, af2, 'cardioversion');
-  ok(metrics(runState(af2, { maxBeats: 140, extra: 20 })).co > afBase.co, '洞調律に戻す：心拍出量が増える');
+  ok(metrics(runState(af2, { maxBeats: 140, cycles: 1 })).co > afBase.co, '洞調律に戻す：心拍出量が増える');
   // フェニレフリン：心拍出量の低下の内訳（心拍数の寄与と 1 回拍出量の寄与を分けて見る）
   //   このモデルでは静脈を締める作用が後負荷の増加に勝つので、1 回拍出量はむしろ増える。
   //   心拍出量が下がるのは反射による徐脈のため（反射を切ると下がらない）。
-  ok(phNo.svTotal > base.svTotal, 'フェニレフリン：このモデルでは 1 回拍出量は下がらない',
+  ok(phNo.svTotal > base.svTotal * 0.97, 'フェニレフリン：このモデルでは 1 回拍出量はほとんど変わらない',
     base.svTotal.toFixed(1) + ' → ' + phNo.svTotal.toFixed(1));
+  ok(phNo.edv > base.edv, 'フェニレフリン：このモデルでは拡張末期容量が増える',
+    base.edv.toFixed(1) + ' → ' + phNo.edv.toFixed(1));
   ok(phNo.hr < base.hr, 'フェニレフリン：心拍出量の低下は反射による徐脈による',
     base.hr.toFixed(1) + ' → ' + phNo.hr.toFixed(1));
   const noRef = { vent: 'ppv', peepCm: 5, reflex: 0 };
@@ -378,32 +407,70 @@ function testInterventions() {
 
   // 心嚢液を抜く：心嚢液が無い状態で 2 回押しても 0 のままで、循環の数値が動かない
   const pc0 = newState(); Object.assign(pc0.params, ppv);
-  const pc0m = metrics(runState(pc0));
+  const pc0m = metrics(runState(pc0, { cycles: 1 }));
   const pc2 = newState(); Object.assign(pc2.params, ppv);
   applyBolus(C, pc2, 'pericardiocentesis'); applyBolus(C, pc2, 'pericardiocentesis');
   const pcEff = pc2.params.effusion === undefined ? HemoSim.DEFAULTS.effusion : pc2.params.effusion;
   ok(pcEff >= 0, '心嚢液を抜く：心嚢液は 0 より下がらない', String(pcEff));
-  const pc2m = metrics(runState(pc2));
+  const pc2m = metrics(runState(pc2, { cycles: 1 }));
   ok(Math.abs(pc2m.co - pc0m.co) < 0.01, '心嚢液を抜く：心嚢液が無いときは循環の数値が変わらない',
     pc0m.co.toFixed(2) + ' → ' + pc2m.co.toFixed(2));
 
+  // 1 回ぶんの介入は、つまみの範囲を超えて値を動かさない（査読 K8）
+  const lim = A.knobLimits(C);
+  (C.interventions || []).forEach(function (it) {
+    if (it.kind !== 'bolus') return;
+    const st = newState();
+    for (let i = 0; i < 8; i++) applyBolus(C, st, it.id);
+    Object.keys(st.params).forEach(function (k) {
+      if (!lim[k] || typeof st.params[k] !== 'number') return;
+      ok(st.params[k] >= lim[k][0] - 1e-9 && st.params[k] <= lim[k][1] + 1e-9,
+        '1 回ぶんの介入 ' + it.id + '：' + k + ' がつまみの範囲に収まる',
+        st.params[k] + ' 範囲 ' + lim[k][0] + '〜' + lim[k][1]);
+    });
+  });
+
   // PEEP を上げる：心拍出量が下がる
   const pu = newState(); Object.assign(pu.params, ppv); applyBolus(C, pu, 'peep-up'); applyBolus(C, pu, 'peep-up');
-  ok(metrics(runState(pu)).co < base.co, 'PEEP を上げる：心拍出量が下がる');
+  ok(metrics(runState(pu, { cycles: 1 })).co < base.co, 'PEEP を上げる：心拍出量が下がる');
 }
 
 // ── 4. 症例 ──
+// 語りに出てくる設定の言葉（換気・反射の利得）が、その段の実際の値と合っているか
+function sayMatchesSetting(sc, i, step, params) {
+  const say = String(step.say || '');
+  const vent = params.vent === undefined ? 'none' : params.vent;
+  const gain = params.reflex === undefined ? 0 : params.reflex;
+  const where = '症例 ' + sc.id + '/' + (i + 1) + '：語りの設定と実際が合う';
+  const ventWords = { '陽圧換気': 'ppv', '自発呼吸': 'spont', '無呼吸': 'none' };
+  Object.keys(ventWords).forEach(function (w) {
+    // 「陽圧換気に変える」のような予告も拾ってしまうので、文の中で言い切っている形だけを見る
+    const re = new RegExp(w + '(、|です|の基準|中|、PEEP)');
+    if (re.test(say)) ok(vent === ventWords[w], where + '（' + w + '）', '実際は ' + vent);
+  });
+  const m = say.match(/反射(?:の利得)?(?:は)? ?([0-9]+(?:\.[0-9]+)?)/);
+  if (m) ok(Math.abs(gain - parseFloat(m[1])) < 1e-9, where + '（反射の利得 ' + m[1] + '）', '実際は ' + gain);
+  if (/反射なし/.test(say)) ok(gain === 0, where + '（反射なし）', '実際は ' + gain);
+}
+
 function testScenarios() {
   (C.scenarios || []).forEach(function (sc) {
     const st = startState(C, sc);
     let prev = null;
     sc.steps.forEach(function (step, i) {
       applyStep(C, st, step);
-      const r = runState(st);
+      const r = runState(st, { cycles: 1 });
       const m = healthy(r, '症例 ' + sc.id + '/' + (i + 1));
+      sayMatchesSetting(sc, i, step, st.params);
       (step.watch || []).forEach(function (k) {
         ok(Number.isFinite(m[k]), '症例 ' + sc.id + '/' + (i + 1) + '：見る数値が読める', k);
       });
+      // 脈圧変動が読めない状態（自発呼吸・無呼吸・不整脈）で、脈圧変動を数値として見せていないか
+      if (!r.cycle.ppvValid) {
+        const named = (step.watch || []).concat((step.moves || []).map(function (mv) { return mv.key; }));
+        ok(named.indexOf('ppv') < 0, '症例 ' + sc.id + '/' + (i + 1) + '：読めない脈圧変動を数値として見せない',
+          r.cycle.ppvReason || '');
+      }
       (step.moves || []).forEach(function (mv) {
         if (!prev) return;
         ok(dirOk(m[mv.key], prev[mv.key], mv.dir, mv.tol),

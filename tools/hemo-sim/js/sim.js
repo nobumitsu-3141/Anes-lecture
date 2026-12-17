@@ -147,6 +147,35 @@
    * 平面の式の残差が ±13 → ±3 mL、平衡点と面の差が ±0.19 → ±0.04 L/分 に縮む
    * （lab/pass2b/af.js で実測）。 */
   var AF_CYCLE_BEATS = 24;
+  /* 圧受容器反射の成分ごとの応答の時定数（秒）。向かう先はどの成分も同じ（目標と平均動脈圧の差で
+   * 決まる値）で、近づく速さだけを変える。成分（効果器）を分けて扱う考え方は文献の反射のモデル
+   * （Ursino 1998）にならったが、**値（3・6・8・20 秒）はモデルの仮定**。
+   * 1 つの出力で 4 つを同じ速さ（3 秒）で動かしていたときは、出血 1 L ＋ 利得 1 で
+   * 約 10 秒周期の振動が収まらなかった（第 3 回の修正 C1）。 */
+  var REFLEX_TAU = { hr: 3, res: 6, con: 8, ven: 20 };
+  var REFLEX_TAUS = [REFLEX_TAU.hr, REFLEX_TAU.res, REFLEX_TAU.con, REFLEX_TAU.ven];
+  /* 負になると物理的に意味を失うつまみの下限（第 3 回の修正 C2）。
+   * 薬・介入の上乗せ（mods の add）で負になることがあるので（例：心嚢液 0 で「100 mL 抜く」）、
+   * effective() で下限に丸めて、理由を sim.warnings に残す。
+   * 0 で割るもの（抵抗・コンプライアンスなど）は 0 ではなく小さな正の値を下限にする。
+   * 上限はここでは扱わない（非数は丸めずに通す：非数への備えは別にある）。 */
+  var LOWER = [
+    ['effusion', 0, '心嚢液'],
+    ['as', 0, '大動脈弁狭窄'], ['ar', 0, '大動脈弁逆流'], ['ms', 0, '僧帽弁狭窄'], ['mr', 0, '僧帽弁逆流'],
+    ['ts', 0, '三尖弁狭窄'], ['tr', 0, '三尖弁逆流'], ['ps', 0, '肺動脈弁狭窄'], ['pr', 0, '肺動脈弁逆流'],
+    ['ecmo', 0, '静脈脱血・動脈送血の流量'], ['lvad', 0, '左室脱血の流量'],
+    ['iabpVol', 0, 'バルーンの容量'], ['peepCm', 0, 'PEEP'], ['vt', 0, '1 回換気量'],
+    ['afVar', 0, '心房細動の間隔のばらつき'], ['pvrLungK', 0, '肺気量による肺血管抵抗の増加率'],
+    ['eesLv', 0, '左室の収縮末期エラスタンス'], ['eesRv', 0, '右室の収縮末期エラスタンス'],
+    ['eesLa', 0, '左房のエラスタンス'], ['eesRa', 0, '右房のエラスタンス'], ['esDia', 0, '拡張期の中隔のエラスタンス'],
+    ['periV0', 0, '心膜の無負荷容量'], ['periPhi', 1, '心膜の硬さの尺度'],
+    ['ras', 1e-3, '体血管抵抗'], ['rcs', 1e-3, '大動脈起始部の抵抗'], ['rvs', 1e-3, '静脈還流の抵抗'],
+    ['rap', 1e-3, '肺血管抵抗'], ['rcp', 1e-3, '肺動脈起始部の抵抗'], ['rvp', 1e-3, '肺静脈の抵抗'],
+    ['rMv', 1e-4, '僧帽弁の抵抗'], ['rTv', 1e-4, '三尖弁の抵抗'],
+    ['cas', 0.01, '動脈コンプライアンス'], ['cvs', 0.01, '静脈コンプライアンス'],
+    ['cap', 0.01, '肺動脈のコンプライアンス'], ['cvp', 0.01, '肺静脈のコンプライアンス'],
+    ['stiffLv', 0.05, '左室の拡張期の硬さ'], ['stiffRv', 0.05, '右室の拡張期の硬さ'], ['relax', 0.05, '弛緩の時間の倍率']
+  ];
 
   /* 受動的な圧容積関係 a(exp(b·x)−1)（mmHg）。
    * soft（既定 PSOFT）を超えるところでは、その点の接線（直線）に切り替えて
@@ -244,6 +273,7 @@
   // 基準モデルの体格（成人 70 kg・170 cm。体表面積は Mosteller の式で約 1.82 m²）
   Sim.BODY = { weightKg: 70, heightCm: 170, bsa: Math.sqrt(70 * 170 / 3600) };
   Sim.LIMITS = { dtMax: DT_MAX, dtMin: DT_MIN, pMax: PMAX, pSoft: PSOFT, periSoft: PERI_SOFT };
+  Sim.REFLEX_TAU = REFLEX_TAU;   // 反射の成分ごとの時定数（秒。読むだけ。1.9）
 
   // ---------------------------------------------------------------- 初期化
 
@@ -252,7 +282,10 @@
     this.t = 0;            // 経過時間（秒）
     this.tc = 0;           // 拍の中の時間（秒）
     this.tResp = 0;        // 呼吸周期の中の時間（秒）
-    this.s = 0;            // 反射の出力（−0.6〜1）
+    this.s = 0;            // 反射の出力のうち心拍数の成分（−0.6〜1。時定数 3 秒）
+    this.sRes = 0;         // 同じく体血管抵抗の成分（6 秒）
+    this.sCon = 0;         // 同じく収縮性の成分（8 秒）
+    this.sVen = 0;         // 同じく無負荷血液量（静脈）の成分（20 秒）
     this.mapEma = p.mapSet != null ? p.mapSet : 90;
     this.reflexTarget = null;   // 反射の目標の平均動脈圧（null ＝ まだ決めていない）
     this.warnings = [];    // 設定を黙って丸めたときの理由（F13・A の 8）
@@ -316,14 +349,14 @@
     // 全身麻酔中の目安は 0.3〜0.5（心拍の反射の感度が 50〜73% 下がるという報告から。
     // 血管や静脈の成分まで同じ割合で下がるかは分からない：モデルの仮定として
     // すべての成分に同じ利得を掛ける）。
+    // 出力は成分ごとに持つ（心拍数 s・体血管抵抗 sRes・収縮性 sCon・無負荷血液量 sVen。1.9）。
     var g = this.reflexGain();
     if (g > 0) {
-      var s = this.s || 0;
-      e.hr *= (1 + 0.5 * g * s);
-      e.ras *= (1 + 0.6 * g * s);
-      e.eesLv *= (1 + 0.4 * g * s);
-      e.eesRv *= (1 + 0.4 * g * s);
-      e.vu -= 700 * g * s;             // 無負荷血液量を負荷血液量へ動員（約 10 mL/kg）
+      e.hr *= (1 + 0.5 * g * (this.s || 0));
+      e.ras *= (1 + 0.6 * g * (this.sRes || 0));
+      e.eesLv *= (1 + 0.4 * g * (this.sCon || 0));
+      e.eesRv *= (1 + 0.4 * g * (this.sCon || 0));
+      e.vu -= 700 * g * (this.sVen || 0);   // 無負荷血液量を負荷血液量へ動員（約 10 mL/kg）
     }
     if (e.rhythm === 'af') e.atrial = 0;   // 心房細動では心房の収縮がない
     e.hr = this._clampWarn(e.hr, 20, 220, '心拍数');
@@ -334,6 +367,10 @@
     e.raw = Math.max(e.raw, 0.5);
     e.vu = this._clampWarn(e.vu, 500, e.tbv - 400, '無負荷血液量');
     e.iabp = clamp(e.iabp || 0, 0, 1);
+    for (var li = 0; li < LOWER.length; li++) {
+      var lw = LOWER[li];
+      if (e[lw[0]] < lw[1]) e[lw[0]] = this._clampWarn(e[lw[0]], lw[1], Infinity, lw[2]);
+    }
     this._freeWalls(e);
     return e;
   };
@@ -393,7 +430,10 @@
     if (this.warnings.indexOf(msg) < 0 && this.warnings.length < 12) this.warnings.push(msg);
   };
 
-  function fmtNum(x) { return Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(2); }
+  function fmtNum(x) {
+    if (x !== 0 && Math.abs(x) < 0.01) return String(Number(x.toPrecision(2)));   // 0.001 などを 0.00 と出さない
+    return Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(2);
+  }
 
   /* つまみを 1 つ変える。`sim.p.key = 値` と同じだが、**新しいキーを足すときは
    * 必ずこちらを使う**（effective() がキーの一覧を覚えているため）。 */
@@ -1074,12 +1114,14 @@
   };
 
   Sim.prototype._snapSafe = function () {
-    var i, ok = isFinite(this.VL) && isFinite(this.s) && isFinite(this.mapEma);
+    var i, ok = isFinite(this.VL) && isFinite(this.s) && isFinite(this.sRes) &&
+      isFinite(this.sCon) && isFinite(this.sVen) && isFinite(this.mapEma);
     for (i = 0; i < NS && ok; i++) if (!isFinite(this.V[i]) || this.V[i] < -1e-9) ok = false;
     if (!ok) return false;
     if (!this._safe) this._safe = { V: new Float64Array(NS) };
     this._safe.V.set(this.V);
     this._safe.VL = this.VL; this._safe.s = this.s; this._safe.mapEma = this.mapEma;
+    this._safe.sRes = this.sRes; this._safe.sCon = this.sCon; this._safe.sVen = this.sVen;
     this._safe.tc = this.tc; this._safe.tResp = this.tResp; this._safe.T = this.T;
     this._safe.sbvApplied = this.sbvApplied;
     return true;
@@ -1090,6 +1132,7 @@
     if (this._safe) {
       this.V.set(this._safe.V);
       this.VL = this._safe.VL; this.s = this._safe.s; this.mapEma = this._safe.mapEma;
+      this.sRes = this._safe.sRes; this.sCon = this._safe.sCon; this.sVen = this._safe.sVen;
       this.tc = this._safe.tc; this.tResp = this._safe.tResp; this.T = this._safe.T;
       this.sbvApplied = this._safe.sbvApplied;
     } else {
@@ -1276,17 +1319,28 @@
     if (this.palv < rm.palvMin) rm.palvMin = this.palv;
     if (this.palv > rm.palvMax) rm.palvMax = this.palv;
 
-    // ---- 反射（利得は effective() で掛ける。ここでは出力 s を動かすだけ）
+    // ---- 反射（利得は effective() で掛ける。ここでは成分ごとの出力を動かすだけ）
+    // 4 つの成分は同じ向かう先 target へ、それぞれの時定数で近づく（REFLEX_TAU）。
+    // 反射を切ったときは、それぞれの時定数で 0 へ戻る（効き目は利得 0 で既に消えている）。
     this.mapEma += (P[AS] - this.mapEma) * dt / 1.5;
+    var rgo;
     if (this.reflexGain() > 0) {
       var tgt = this.reflexTargetMap();
-      var target = clamp((tgt - this.mapEma) / 20, -0.6, 1);
-      this.s += (target - this.s) * dt / 3;
+      rgo = clamp((tgt - this.mapEma) / 20, -0.6, 1);
     } else {
       this._capturedMap = null;
-      if (this.s !== 0) {
-        this.s += (0 - this.s) * dt / 3;
+      rgo = 0;
+    }
+    if (rgo !== 0 || this.s !== 0 || this.sRes !== 0 || this.sCon !== 0 || this.sVen !== 0) {
+      this.s += (rgo - this.s) * dt / REFLEX_TAU.hr;
+      this.sRes += (rgo - this.sRes) * dt / REFLEX_TAU.res;
+      this.sCon += (rgo - this.sCon) * dt / REFLEX_TAU.con;
+      this.sVen += (rgo - this.sVen) * dt / REFLEX_TAU.ven;
+      if (rgo === 0) {
         if (Math.abs(this.s) < 1e-4) this.s = 0;
+        if (Math.abs(this.sRes) < 1e-4) this.sRes = 0;
+        if (Math.abs(this.sCon) < 1e-4) this.sCon = 0;
+        if (Math.abs(this.sVen) < 1e-4) this.sVen = 0;
       }
     }
 
@@ -1387,7 +1441,8 @@
    * 有限でも桁外れの値が画面に出るのを防ぐため（独立検証 F1）。 */
   Sim.prototype._checkFinite = function () {
     var i, bad = false, why = '状態に非数または負の容量が出たため、直前の健全な状態に戻しました';
-    if (!finite(this.VL) || !finite(this.s) || !finite(this.mapEma)) bad = true;
+    if (!finite(this.VL) || !finite(this.s) || !finite(this.sRes) || !finite(this.sCon) ||
+      !finite(this.sVen) || !finite(this.mapEma)) bad = true;
     for (i = 0; i < NS && !bad; i++) if (!finite(this.V[i]) || this.V[i] < -1e-6) bad = true;
     if (!bad) {
       for (i = 0; i < NS; i++) {
@@ -1425,16 +1480,23 @@
     return this;
   };
 
-  // 反射がいまどれだけ働いているか（画面に出すため）
+  /* 反射がいまどれだけ働いているか（画面に出すため）。
+   * 倍率・加算は成分ごとの実際の出力から作る（effective() で掛けている値と同じ）。
+   * `s` は心拍数の成分（＝ `sHr`。第 2 段までの名前を残してある）。
+   * `go` は 4 成分が向かう先（いまの目標と平均動脈圧の差から決まる値）。 */
   Sim.prototype.reflexOutputs = function () {
-    var g = this.reflexGain(), s = this.s || 0;
+    var g = this.reflexGain();
+    var sh = this.s || 0, sr = this.sRes || 0, sc = this.sCon || 0, sv = this.sVen || 0;
+    var tgt = g > 0 ? this.reflexTargetMap() : null;
     return {
-      gain: g, s: s, mapEma: this.mapEma,
-      target: g > 0 ? this.reflexTargetMap() : null,
-      hrMul: 1 + 0.5 * g * s,          // 心拍数の倍率
-      rasMul: 1 + 0.6 * g * s,         // 体血管抵抗の倍率
-      eesMul: 1 + 0.4 * g * s,         // 収縮性（自由壁のエラスタンス）の倍率
-      vuAdd: -700 * g * s              // 無負荷血液量への加算（mL。負なら動員）
+      gain: g, s: sh, sHr: sh, sRes: sr, sCon: sc, sVen: sv, mapEma: this.mapEma,
+      target: tgt,
+      go: g > 0 ? clamp((tgt - this.mapEma) / 20, -0.6, 1) : 0,
+      tau: { hr: REFLEX_TAU.hr, res: REFLEX_TAU.res, con: REFLEX_TAU.con, ven: REFLEX_TAU.ven },
+      hrMul: 1 + 0.5 * g * sh,         // 心拍数の倍率
+      rasMul: 1 + 0.6 * g * sr,        // 体血管抵抗の倍率
+      eesMul: 1 + 0.4 * g * sc,        // 収縮性（自由壁のエラスタンス）の倍率
+      vuAdd: -700 * g * sv             // 無負荷血液量への加算（mL。負なら動員）
     };
   };
 
@@ -1442,18 +1504,37 @@
   // 換気中は呼吸 1 周期の平均の流量で、無呼吸では 1 拍ごとの流量で落ち着きを判定する。
   Sim.prototype.settle = function (maxBeats, dt, tol) {
     dt = dt || 0.001;
-    maxBeats = maxBeats || 80;
+    /* 反射が入っているときは、いちばん遅い成分（無負荷血液量。時定数 20 秒）が
+     * 落ち着くまでに 60〜80 秒かかる。既定の 80 拍（約 70 秒）では足りないので、
+     * 反射があるときの既定を 200 拍に伸ばす（明示して呼べばその値が優先）。 */
+    maxBeats = maxBeats || (this.reflexGain() > 0 ? 200 : 80);
     tol = tol || 0.002;
     var prev = -1, stable = 0, start = this.beatCount, guard = 0;
     var nc = this.cycleCount, drift = Infinity, converged = false;
     var maxSteps = Math.ceil(maxBeats * 3.2 / dt);
+    var sPrev = null;
     while (this.beatCount - start < maxBeats && guard++ < maxSteps) {
       this.step(dt);
       if (this.cycleCount !== nc) {
         nc = this.cycleCount;
         var co = this.cycle.co;
         if (prev >= 0) drift = Math.abs(co - prev);
-        if (prev >= 0 && drift < tol * Math.max(co, 0.5)) stable++; else stable = 0;
+        /* 反射の遅い成分（無負荷血液量、時定数 20 秒）が動いている途中で、
+         * 流量の変化が小さいからと落ち着いたことにしない（第 3 回の修正 C1）。
+         * 周期ごとの成分の動き幅から「これから残っている動き」を見積もって判定する。 */
+        var rOK = true;
+        if (this.reflexGain() > 0) {
+          var sNow = [this.s || 0, this.sRes || 0, this.sCon || 0, this.sVen || 0];
+          if (sPrev) {
+            var dur = this.cycle.dur > 0 ? this.cycle.dur : 1;
+            for (var ri = 0; ri < 4; ri++) {
+              // 指数の近づき方なので 残り ≒ 1 周期の動き × 時定数 ÷ 周期の長さ
+              if (Math.abs(sNow[ri] - sPrev[ri]) * REFLEX_TAUS[ri] / dur > 0.01) rOK = false;
+            }
+          } else rOK = false;
+          sPrev = sNow;
+        }
+        if (prev >= 0 && drift < tol * Math.max(co, 0.5) && rOK) stable++; else stable = 0;
         prev = co;
         if (stable >= 3) { converged = true; break; }
       }
@@ -1465,6 +1546,7 @@
     };
     return this.lastBeat;
   };
+
 
   // ---------------------------------------------------------------- 補助
 
@@ -1529,6 +1611,7 @@
       p: clone(this.p), mods: JSON.parse(JSON.stringify(this.mods)),
       V: Array.prototype.slice.call(this.V), VL: this.VL,
       tc: this.tc, tResp: this.tResp, s: this.s, mapEma: this.mapEma, seed: this.rngSeed,
+      sRes: this.sRes, sCon: this.sCon, sVen: this.sVen,
       T: this.T, rngA: this.rngA, capturedMap: this._capturedMap,
       qSign: { av: this._qav, mv: this._qmv, tv: this._qtv, pv: this._qpv },
       ppvHist: this._ppvHist.slice(), svvHist: this._svvHist.slice(),
@@ -1548,6 +1631,10 @@
     for (var i = 0; i < NS; i++) s.V[i] = snap.V[i];
     s.VL = snap.VL;
     s.tc = snap.tc || 0; s.tResp = snap.tResp || 0; s.s = snap.s || 0;
+    // 反射の成分ごとの出力。第 2 段までの snapshot（s 1 つだけ）は、4 成分とも s として読む
+    s.sRes = finite(snap.sRes) ? snap.sRes : s.s;
+    s.sCon = finite(snap.sCon) ? snap.sCon : s.s;
+    s.sVen = finite(snap.sVen) ? snap.sVen : s.s;
     s.mapEma = snap.mapEma != null ? snap.mapEma : (s.p.mapSet != null ? s.p.mapSet : 90);
     s.rngSeed = (snap.seed || s.p.seed) >>> 0;
     s.rngA = finite(snap.rngA) ? (snap.rngA >>> 0) : (s.rngSeed || 1);

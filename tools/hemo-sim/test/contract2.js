@@ -211,6 +211,64 @@ module.exports = function (t, u) {
   w0.settle(10, 0.001, 0.01);
   t.ok(w0.warnings.length === 0, 'ふつうの設定では警告が出ない');
 
+  // ------------------------------------------- 負にできないつまみ（第 3 回の修正 C2）
+  t.section('負になると物理的におかしいつまみは 0（または小さな正の値）に丸める（C2）');
+  /* 介入「心嚢液を 100 mL 抜く」を心嚢液 0 の状態で押すと、上乗せ（add）で負になる。
+   * 負の心嚢液は心膜の圧を下げて「循環が良くなる」ので、0 に丸めて理由を残す。 */
+  var negE = new Sim({ effusion: 0 });
+  negE.trace = false;
+  negE.setMod('心嚢穿刺', { add: { effusion: -100 } });
+  negE.settle(60, 0.001, 0.002);
+  var plain = new Sim({ effusion: 0 });
+  plain.trace = false;
+  plain.settle(60, 0.001, 0.002);
+  t.ok(negE.e.effusion === 0, '心嚢液が 0 未満にならない（' + negE.e.effusion + '）');
+  t.ok(negE.warnings.join('／').indexOf('心嚢液') >= 0,
+    '丸めた理由が sim.warnings に入る（' + negE.warnings.join('／') + '）');
+  t.near(negE.cycle.co, plain.cycle.co, 1e-9, '心嚢液 0 と同じ結果になる（循環が良くならない）');
+
+  /* ほかの「負にすると物理的におかしい」つまみも同じ見方で丸める。
+   * 0 で割るもの（抵抗・コンプライアンス）は 0 ではなく小さな正の値が下限。 */
+  var negCases = [
+    ['effusion', -50, 0, '心嚢液'],
+    ['as', -0.5, 0, '大動脈弁狭窄'], ['ar', -0.5, 0, '大動脈弁逆流'],
+    ['ms', -0.5, 0, '僧帽弁狭窄'], ['mr', -0.5, 0, '僧帽弁逆流'],
+    ['ts', -0.5, 0, '三尖弁狭窄'], ['tr', -0.5, 0, '三尖弁逆流'],
+    ['ps', -0.5, 0, '肺動脈弁狭窄'], ['pr', -0.5, 0, '肺動脈弁逆流'],
+    ['ecmo', -2, 0, '静脈脱血・動脈送血の流量'], ['lvad', -2, 0, '左室脱血の流量'],
+    ['iabpVol', -10, 0, 'バルーンの容量'], ['peepCm', -5, 0, 'PEEP'], ['vt', -100, 0, '1 回換気量'],
+    ['afVar', -0.2, 0, '心房細動の間隔のばらつき'],
+    ['eesLv', -1, 0, '左室の収縮末期エラスタンス'], ['eesRv', -1, 0, '右室の収縮末期エラスタンス'],
+    ['eesLa', -1, 0, '左房のエラスタンス'], ['eesRa', -1, 0, '右房のエラスタンス'],
+    ['periV0', -10, 0, '心膜の無負荷容量'],
+    ['ras', -1, 1e-3, '体血管抵抗'], ['rvs', -1, 1e-3, '静脈還流の抵抗'], ['rap', -1, 1e-3, '肺血管抵抗'],
+    ['cas', -1, 0.01, '動脈コンプライアンス'], ['cvs', -1, 0.01, '静脈コンプライアンス'],
+    ['stiffLv', -1, 0.05, '左室の拡張期の硬さ'], ['relax', -1, 0.05, '弛緩の時間の倍率']
+  ];
+  var negBad = [], negNoWarn = [];
+  negCases.forEach(function (c) {
+    var p = {};
+    p[c[0]] = c[1];
+    var s = new Sim(p);
+    if (s.e[c[0]] !== c[2]) negBad.push(c[0] + ' → ' + s.e[c[0]] + '（' + c[2] + ' のはず）');
+    if (s.warnings.join('／').indexOf(c[3]) < 0) negNoWarn.push(c[0]);
+  });
+  t.ok(negBad.length === 0, negCases.length + ' 個のつまみが下限に丸められる' +
+    (negBad.length ? '（違ったもの：' + negBad.join('、') + '）' : ''));
+  t.ok(negNoWarn.length === 0, 'どれも理由が sim.warnings に残る' +
+    (negNoWarn.length ? '（残らなかったもの：' + negNoWarn.join('、') + '）' : ''));
+  // 丸めたあとも計算が破綻しない（20 秒進めて非数が出ない）
+  var negRun = new Sim({ effusion: -200, ras: -1, cas: -1, eesLv: -1, mr: -0.5, peepCm: -5, vent: 'ppv' });
+  negRun.trace = false;
+  negRun.advance(20, 0.001);
+  var negFin = isFinite(negRun.lastBeat.map) && isFinite(negRun.lastBeat.co) && negRun.fault === null;
+  t.ok(negFin, '負の値をまとめて渡しても非数にならない（平均動脈圧 ' + negRun.lastBeat.map.toFixed(1) + '）');
+  // 正の値はそのまま（余計な丸めをしない）
+  var posOk = new Sim({ effusion: 100, as: 0.3, ras: 1.2, cas: 2, iabpVol: 40 });
+  t.ok(posOk.e.effusion === 100 && posOk.e.as === 0.3 && posOk.e.ras === 1.2 &&
+    posOk.e.cas === 2 && posOk.e.iabpVol === 40 && posOk.warnings.length === 0,
+    'ふつうの正の値には何もしない');
+
   // ------------------------------------------- 平均循環充満圧（F16・検証 F8）
   t.section('平均循環充満圧が胸腔内圧・心膜・心嚢液を含む（第 1 版 F16・独立検証 F8）');
   var mfpBase = u.settled({}, null, 160, 0.0008);

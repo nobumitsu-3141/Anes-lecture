@@ -11,8 +11,12 @@
  *   - 圧の基準：「大気圧基準」（切り替えが切）と「経壁圧」（入）（胸腔内圧と心膜の圧を引いた圧）。
  *
  * 収縮末期の点と収縮末期圧容積関係の線は、同じ定義（経壁圧 ÷（容量 − 無負荷容量）が最大の時点）から作るので、
- * どちらの基準でも点は線の上に乗る。計算が同時点の組（esPoint・edPoint）や実測の傾き（eesMeasured）を
- * 出していればそれを使い、無ければ 1 拍の時系列から同じ定義で求める。
+ * どちらの基準でも点は線の上に乗る。計算が同時点の組（esPoint・edPoint。経壁圧 ptm つき）を出していればそれを使い、
+ * 無ければ 1 拍の時系列から同じ定義で求める。経壁圧は、時系列の胸腔内圧と心膜の圧（wave.pit・wave.pperi）を点ごとに引く。
+ *
+ * 数値の札は、ループと圧容積関係の線を避けた隅に置く。置ける隅が無ければ、図の上の行に 1 行で出す。
+ * 注記は、数値（収縮末期・拡張末期）＞ 時相の名前 ＞ 線の名前 ＞ 弁の名前・記録の名前 の順に置き、重なるものは省く。
+ * prefers-reduced-motion: reduce のときは、回る点と尾を描かず、軸の寄せも止める。
  */
 (function () {
   'use strict';
@@ -21,6 +25,10 @@
   var MMHG_ML_TO_J = 133.322e-6;   // 1 mmHg·mL ＝ 1.333 × 10⁻⁴ J
 
   function fin(v) { return typeof v === 'number' && isFinite(v); }
+  function reducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+    catch (e) { return false; }
+  }
   function num(v, d) { return fin(v) ? v.toFixed(d) : '—'; }
   function pick(o, names) {
     if (!o) return undefined;
@@ -81,14 +89,15 @@
     if (!V || !P || V.length < 4 || P.length !== V.length) return null;
     var n = V.length, i;
     var pitW = w.pit && w.pit.length === n ? w.pit : null;
+    var periW = w.pperi && w.pperi.length === n ? w.pperi : null;
     var pitM = fin(b.pit) ? b.pit : 0, pperi = fin(b.pperi) ? b.pperi : 0;
-    var ext = new Array(n);           // 各時点の「胸腔内圧＋心膜の圧」（心膜の圧は拍平均。時系列が無いため）
-    for (i = 0; i < n; i++) ext[i] = (pitW && fin(pitW[i]) ? pitW[i] : pitM) + pperi;
+    var ext = new Array(n);           // 各時点の「胸腔内圧＋心膜の圧」（時系列があれば点ごと。無ければ拍平均）
+    for (i = 0; i < n; i++) ext[i] = (pitW && fin(pitW[i]) ? pitW[i] : pitM) + (periW && fin(periW[i]) ? periW[i] : pperi);
     var rel = b[S.relKey] || null;
     var v0 = rel && fin(rel.v0) ? rel.v0 : 0;
 
     // 収縮末期：計算の同時点の組があればそれ。無ければ「経壁圧 ÷（容量 − 無負荷容量）が最大」の時点
-    var es = asPoint(pick(b, S.esPoint)), iEs = -1, best = -Infinity;
+    var esRaw = pick(b, S.esPoint), es = asPoint(esRaw), iEs = -1, best = -Infinity;
     if (es) {
       var bd = Infinity;
       for (i = 0; i < n; i++) {
@@ -106,12 +115,13 @@
       if (iEs >= 0) es = { v: V[iEs], p: P[iEs] };
     }
     if (!es) return null;
-    var extEs = iEs >= 0 ? ext[iEs] : pitM + pperi;
+    // 経壁圧：計算が同時点の値（ptm）を出していればそれ。無ければ時系列の同じ時点の胸腔内圧＋心膜の圧を引く
+    var extEs = esRaw && !Array.isArray(esRaw) && fin(esRaw.ptm) ? es.p - esRaw.ptm : iEs >= 0 ? ext[iEs] : pitM + pperi;
     var esTm = es.p - extEs;
     var slope = es.v - v0 > 0.5 ? esTm / (es.v - v0) : NaN;     // 線の傾き（点を必ず通る）
 
     // 拡張末期
-    var ed = asPoint(pick(b, S.edPoint)), iEd = -1;
+    var edRaw = pick(b, S.edPoint), ed = asPoint(edRaw), iEd = -1;
     if (!ed && fin(b[S.edv]) && fin(b[S.edp])) ed = { v: b[S.edv], p: b[S.edp] };
     if (!ed) {   // 右室の拡張末期容量しか無いときは、容量が最大の時点
       var vmx = -Infinity;
@@ -124,7 +134,8 @@
         if (d2 < bd2) { bd2 = d2; iEd = i; }
       }
     }
-    var extEd = iEd >= 0 ? ext[iEd] : pitM + pperi;
+    var edFromSim = !!(edRaw && !Array.isArray(edRaw) && fin(edRaw.ptm) && asPoint(edRaw));
+    var extEd = edFromSim ? ed.p - edRaw.ptm : iEd >= 0 ? ext[iEd] : pitM + pperi;
     // 中隔の変位（拡張末期）。自由壁が囲む容量 ＝ 左室 − 変位 ／ 右室 ＋ 変位（docs/ARCHITECTURE.md 1.8）
     var vsEd = 0;
     if (w.vsept && iEd >= 0 && fin(w.vsept[iEd])) vsEd = w.vsept[iEd];
@@ -201,6 +212,38 @@
     return r.a * (Math.exp(r.b * (V - A.shift - r.v0)) - 1);
   }
 
+  /* ---------- 置き場所の判定（画面の座標） ---------- */
+
+  // 線分が四角に掛かるか（Liang–Barsky）
+  function segHit(x1, y1, x2, y2, r) {
+    if (Math.max(x1, x2) < r.x || Math.min(x1, x2) > r.x + r.w || Math.max(y1, y2) < r.y || Math.min(y1, y2) > r.y + r.h) return false;
+    var t0 = 0, t1 = 1, dx = x2 - x1, dy = y2 - y1;
+    var P = [-dx, dx, -dy, dy], Q = [x1 - r.x, r.x + r.w - x1, y1 - r.y, r.y + r.h - y1];
+    for (var i = 0; i < 4; i++) {
+      if (P[i] === 0) { if (Q[i] < 0) return false; continue; }
+      var u = Q[i] / P[i];
+      if (P[i] < 0) { if (u > t1) return false; if (u > t0) t0 = u; }
+      else { if (u < t0) return false; if (u < t1) t1 = u; }
+    }
+    return true;
+  }
+  // 折れ線の集まり（データの値）のどれかが四角に掛かるか
+  function hitsAny(p, lines, r) {
+    for (var k = 0; k < lines.length; k++) {
+      var L = lines[k];
+      if (!L) continue;
+      var prev = null;
+      for (var i = 0; i < L.length; i++) {
+        if (!L[i]) { prev = null; continue; }
+        var c = [p.X(L[i][0]), p.Y(L[i][1])];
+        if (!isFinite(c[0]) || !isFinite(c[1])) { prev = null; continue; }
+        if (prev && segHit(prev[0], prev[1], c[0], c[1], r)) return true;
+        prev = c;
+      }
+    }
+    return false;
+  }
+
   /* ---------- 描く ---------- */
 
   function draw(ctx, env) {
@@ -252,9 +295,10 @@
     var vMaxT = plot.autoMax(st, key + 'V', needV * 1.12 + 5, S.vStep, S.vFloor);
     var pMaxT = plot.autoMax(st, key + 'P', needP * 1.12 + 2, S.pStep, S.pFloor);
     var pMinT = lowP < -0.5 ? -plot.autoMax(st, key + 'Pn', -lowP + 1, 5, 5) : 0;
-    var vMax = plot.easeTo(st, key + 'Ve', vMaxT, env.exporting);
-    var pMax = plot.easeTo(st, key + 'Pe', pMaxT, env.exporting);
-    var pMin = plot.easeTo(st, key + 'Pne', pMinT, env.exporting);
+    var still = env.exporting || reducedMotion();     // 動きを減らす設定では、軸の寄せも回る点も止める
+    var vMax = plot.easeTo(st, key + 'Ve', vMaxT, still);
+    var pMax = plot.easeTo(st, key + 'Pe', pMaxT, still);
+    var pMin = plot.easeTo(st, key + 'Pne', pMinT, still);
 
     // ---- 凡例（いまの拍と記録だけ。補助の線は線のそばに名前を書く）
     var legend = [{ text: 'いまの拍', color: col, lw: env.lw * 1.8 }];
@@ -273,16 +317,134 @@
       legend.push({ text: '位置エネルギー' + (tiny ? ' ' + J(peV) + ' J' : ''), color: th.aux, fill: true });
     }
 
-    var p = plot.plot(ctx, {
+    // 逆流が 1 mL/拍 を超えるときは、1 回拍出量と駆出率が逆流を含むことを断り、前へ出る 1 回拍出量を足す
+    var regTot = sideKey === 'lv' ? Math.abs(fin(b.regAo) ? b.regAo : 0) + Math.abs(fin(b.regMv) ? b.regMv : 0)
+      : Math.abs(fin(b.regTv) ? b.regTv : 0) + Math.abs(fin(b.regPv) ? b.regPv : 0);
+    var svFwd = sideKey === 'lv' ? b.svFwd : b.rvSvFwd;
+    var withReg = regTot > 1;
+    var efLab = withReg ? '駆出率（逆流を含む）' : '駆出率', svLab = withReg ? '1 回拍出量（逆流を含む）' : '1 回拍出量';
+    var efTxt = fin(A.ef) ? (A.ef * 100).toFixed(0) : '—';
+    // 1 行で出すときの駆出率と 1 回拍出量（逆流があるときは、どちらも逆流を含むと断る）
+    var efSvLine = '駆出率 ' + efTxt + '%・1 回拍出量 ' + num(A.sv, 0) + ' mL' + (withReg ? '（ともに逆流を含む）' : '');
+    // 小さな図の題：1 行目に駆出率と 1 回拍出量、2 行目に（あれば）前へ出る 1 回拍出量と圧容積面積
+    var tinyL2 = [];
+    if (withReg && fin(svFwd)) tinyL2.push('前へ出る 1 回拍出量 ' + svFwd.toFixed(0) + ' mL');
+    if (energy) tinyL2.push('圧容積面積 ' + J(fin(A.pva) ? A.pva : swV + peV) + ' J');
+    // 縦軸の名前：図の高さに入らないとき（講義向けの大きな文字・低い枠）は短くする
+    var yLab = tiny ? (tm ? '経壁圧（mmHg）' : '圧（mmHg）') : tm ? S.name + 'の経壁圧（mmHg）' : S.name + 'の圧（mmHg、大気圧基準）';
+    ctx.save(); ctx.font = plot.fz(env.fs * 0.95) + 'px ' + plot.FONT_UI;
+    if (!tiny && ctx.measureText(yLab).width > env.h - env.fs * 8) yLab = tm ? '経壁圧（mmHg）' : '圧（mmHg）';
+    ctx.restore();
+    var spec = {
       w: env.w, h: env.h, theme: th, fs: env.fs, lw: env.lw,
       x: { min: 0, max: vMax, label: S.name + 'の容量（mL）' },
-      y: { min: pMin, max: pMax, label: tiny ? (tm ? '経壁圧（mmHg）' : '圧（mmHg）') : tm ? S.name + 'の経壁圧（mmHg）' : S.name + 'の圧（mmHg、大気圧基準）' },
+      y: { min: pMin, max: pMax, label: yLab, short: 'mmHg' },
       legend: legend, legendPos: 'top',
-      title: tiny ? (energy ? '圧容積面積 ' + J(fin(A.pva) ? A.pva : swV + peV) + ' J・' : '') + '駆出率 ' + (fin(A.ef) ? (A.ef * 100).toFixed(0) : '—') + '%・1 回拍出量 ' + num(A.sv, 0) + ' mL' : null
-    });
+      title: null
+    };
+    if (tiny) {
+      // 小さな図の題（入りきらなければ省略記号で切る。幅は図の枠の幅の見積もり）
+      ctx.save(); ctx.font = '600 ' + plot.fz(env.fs) + 'px ' + plot.FONT_UI;
+      var twT = env.w - env.fs * 5.2;
+      spec.title = plot.fitText(ctx, efSvLine, twT) + (tinyL2.length ? '\n' + plot.fitText(ctx, tinyL2.join('・'), twT) : '');
+      ctx.restore();
+    }
+    var p = plot.plot(ctx, spec);
     if (!p) return;
     var small = tiny || (p.x1 - p.x0) < 330 || (p.y0 - p.y1) < 200;
     var lwAux = Math.max(1, env.lw * 0.75);
+
+    // ---- 補助の線の形（データの値）。描くのは後で。数値の札の置き場所を決めるのにも使う
+    var espLine = null, labelESP = null, dia = null, labelEDP = null;
+    if (fin(A.slope) && A.slope > 0) {
+      var vTop = A.v0 + (pMax - (tm ? 0 : A.extEs)) / A.slope;
+      var vEnd = Math.min(vTop, vMax);
+      espLine = [[A.v0, espvrAt(A, A.v0)], [vEnd, espvrAt(A, vEnd)]];
+      // 名前は線の上の方（収縮末期の点より上）
+      var vLab = A.es.v + (vEnd - A.es.v) * 0.55;
+      labelESP = [vLab, espvrAt(A, vLab)];
+    }
+    if (A.rel) {
+      dia = [];
+      var nn = 80, vLo = Math.max(0, A.v0 + A.shift), vHi = vMax, lastIn = null;
+      for (i = 0; i <= nn; i++) {
+        var v1 = vLo + (vHi - vLo) * i / nn, pv1 = edpvrAt(A, v1);
+        if (!fin(pv1)) continue;
+        dia.push([v1, pv1]);
+        if (pv1 < pMax * 0.9) lastIn = [v1, pv1];
+        if (pv1 > pMax * 1.2) break;
+      }
+      labelEDP = lastIn;
+    }
+    var edvLine = fin(A.ed.v) ? A.ed.v : A.vmax;
+    var eaLine = [[edvLine, 0], [A.es.v, esDisp(A)]];
+    var labelEA = [edvLine - (edvLine - A.es.v) * 0.3, esDisp(A) * 0.3];
+
+    // ---- 数値の札の中身
+    function makeRows() {
+      var r = [];
+      if (tm) r.push({ head: '経壁圧 ＝ ' + S.name + 'の圧 − 胸腔内圧 − 心膜の圧', color: th.ink2 });
+      r.push({ label: efLab, value: fin(A.ef) ? (A.ef * 100).toFixed(0) : null, unit: '%' });
+      r.push({ label: svLab, value: fin(A.sv) ? A.sv.toFixed(0) : null, unit: 'mL' });
+      if (withReg) r.push({ label: '前へ出る 1 回拍出量', value: fin(svFwd) ? svFwd.toFixed(0) : null, unit: 'mL' });
+      if (!small) {
+        r.push({ label: '収縮末期エラスタンス', value: fin(A.slope) ? A.slope.toFixed(2) : null, unit: 'mmHg/mL' });
+        r.push({ label: '実効動脈エラスタンス', value: fin(A.ea) ? A.ea.toFixed(2) : null, unit: 'mmHg/mL' });
+        if (A.eaFwd != null && Math.abs(A.eaFwd - A.ea) > 0.05) {
+          r.push({ label: '同（前方の 1 回拍出量で）', value: A.eaFwd.toFixed(2), unit: 'mmHg/mL' });
+        }
+      }
+      if (energy) {
+        var swJ = fin(A.sw) ? A.sw : A.area;
+        var peJ = fin(A.pe) ? A.pe : A.peFig;
+        var pvaJ = fin(A.pva) ? A.pva : (fin(swJ) && fin(peJ) ? swJ + peJ : NaN);
+        r.push({ label: '1 回仕事量', value: fin(swJ) ? (swJ * MMHG_ML_TO_J).toFixed(2) : null, unit: 'J', swatch: { color: col, fill: true, alpha: 0.4 } });
+        r.push({ label: fin(A.pe) ? '位置エネルギー' : '位置エネルギー（図から）', value: fin(peJ) ? (peJ * MMHG_ML_TO_J).toFixed(2) : null, unit: 'J', swatch: { color: th.aux, fill: true, alpha: 0.5 } });
+        r.push({ label: '圧容積面積', value: fin(pvaJ) ? (pvaJ * MMHG_ML_TO_J).toFixed(2) : null, unit: 'J' });
+      }
+      if (!tm && !small) {
+        var lift = (A.extEs + A.extEd) / 2;
+        if (Math.abs(lift) >= 3) r.push({ label: '胸腔内圧＋心膜の圧', value: lift.toFixed(0), unit: 'mmHg', labelColor: th.ink3 });
+      }
+      return r;
+    }
+    // ---- 数値の札の置き場所：ループ・記録のループ・圧容積関係の線・実効動脈エラスタンスの線を避けた隅。
+    // 置ける隅が無ければ、図の上の行に 1 行で出す（入る項目だけ）
+    var rows = tiny ? [] : makeRows(), boxCorner = null;
+    if (!tiny) {
+      var closed = function (X) { var q = loopPts(X); q.push(q[0]); return q; };
+      var obst = [closed(A), espLine, dia, eaLine].concat(snaps.map(function (o) { return closed(o.A); }));
+      var boxOpt = { size: env.fs * (small ? 0.78 : 0.84), maxW: (p.x1 - p.x0) * (small ? 0.62 : 0.5) };
+      ['tr', 'tl', 'br', 'bl'].some(function (c) {
+        var o = { corner: c, dry: true }; for (var k in boxOpt) o[k] = boxOpt[k];
+        var r = p.panel(rows, o);
+        if (!r || r.h > (p.y0 - p.y1) - 4 || r.w > (p.x1 - p.x0) - 4) return false;
+        if (hitsAny(p, obst, { x: r.x - 3, y: r.y - 3, w: r.w + 6, h: r.h + 6 })) return false;
+        boxCorner = c; return true;
+      });
+      if (!boxCorner) {
+        // 1 行の題に入る項目だけ並べる
+        // 逆流があるときは 2 行（2 行目の頭に前へ出る 1 回拍出量）。無いときは 1 行
+        var items = [];
+        if (energy) items.push('圧容積面積 ' + J(fin(A.pva) ? A.pva : swV + peV) + ' J');
+        if (fin(A.slope)) items.push('収縮末期エラスタンス ' + A.slope.toFixed(2) + ' mmHg/mL');
+        if (fin(A.ea)) items.push('実効動脈エラスタンス ' + A.ea.toFixed(2) + ' mmHg/mL');
+        ctx.save();
+        ctx.font = '600 ' + plot.fz(env.fs) + 'px ' + plot.FONT_UI;
+        var tw = p.x1 - p.x0;
+        var fill = function (t) {
+          while (items.length && ctx.measureText(t + '・' + items[0]).width <= tw) t += '・' + items.shift();
+          return ctx.measureText(t).width > tw ? plot.fitText(ctx, t, tw) : t;
+        };
+        var t = fill(efSvLine);
+        if (withReg && fin(svFwd)) t += '\n' + fill('前へ出る 1 回拍出量 ' + svFwd.toFixed(0) + ' mL');
+        ctx.restore();
+        spec.title = t;
+        p = plot.plot(ctx, spec);       // 題の行のぶん、図を描き直す
+        if (!p) return;
+        rows = [];
+      }
+    }
 
     p.clip();
 
@@ -298,31 +460,10 @@
     }
 
     // ---- 補助の線（細い実線。記録の線種と紛れないように）
-    var labelESP = null, labelEDP = null, labelEA = null;
-    if (fin(A.slope) && A.slope > 0) {
-      var vTop = A.v0 + (pMax - (tm ? 0 : A.extEs)) / A.slope;
-      var vEnd = Math.min(vTop, vMax);
-      p.line([[A.v0, espvrAt(A, A.v0)], [vEnd, espvrAt(A, vEnd)]], { color: th.aux, lw: lwAux * 1.15 });
-      // 名前は線の上の方（収縮末期の点より上）
-      var vLab = A.es.v + (vEnd - A.es.v) * 0.55;
-      labelESP = [vLab, espvrAt(A, vLab)];
-    }
-    if (A.rel) {
-      var dia = [], nn = 80, vLo = Math.max(0, A.v0 + A.shift), vHi = vMax, lastIn = null;
-      for (i = 0; i <= nn; i++) {
-        var v1 = vLo + (vHi - vLo) * i / nn, pv1 = edpvrAt(A, v1);
-        if (!fin(pv1)) continue;
-        dia.push([v1, pv1]);
-        if (pv1 < pMax * 0.9) lastIn = [v1, pv1];
-        if (pv1 > pMax * 1.2) break;
-      }
-      p.line(dia, { color: th.aux, lw: lwAux * 1.15 });
-      labelEDP = lastIn;
-    }
+    if (espLine) p.line(espLine, { color: th.aux, lw: lwAux * 1.15 });
+    if (dia) p.line(dia, { color: th.aux, lw: lwAux * 1.15 });
     // 実効動脈エラスタンス：拡張末期容量（圧 0）から収縮末期の点へ
-    var edvLine = fin(A.ed.v) ? A.ed.v : A.vmax;
-    p.line([[edvLine, 0], [A.es.v, esDisp(A)]], { color: th.ink2, lw: lwAux, dash: null });
-    labelEA = [edvLine - (edvLine - A.es.v) * 0.3, esDisp(A) * 0.3];
+    p.line(eaLine, { color: th.ink2, lw: lwAux, dash: null });
 
     // ---- 記録のループ
     snaps.forEach(function (o) {
@@ -345,14 +486,14 @@
     p.dot(A.es.v, esDisp(A), { color: th.eq, r: env.lw * 2.0 });
     p.dot(A.ed.v, edDisp(A), { color: th.eq, r: env.lw * 1.9, shape: 'square' });
 
-    // ---- 回る点（短い尾）。書き出しでは止める
+    // ---- 回る点（短い尾）。書き出しと、動きを減らす設定では描かない（ループは拍ごとに更新される）
     var now = env.now;
-    if (!env.exporting && now && now.I && now.V && now.P) {
+    if (!still && now && now.I && now.V && now.P) {
       var idx = sideKey === 'lv' ? now.I.LV : now.I.RV;
       var nv = now.V[idx], np = now.P[idx];
       if (fin(nv) && fin(np)) {
-        // 心膜の圧はループと同じ拍平均を引く（ループの線と点がずれないように）
-        if (tm) np -= (fin(now.pit) ? now.pit : 0) + A.pperi;
+        // 経壁圧：いまの胸腔内圧と心膜の圧を引く（ループの線も点ごとに引いている）
+        if (tm) np -= (fin(now.pit) ? now.pit : 0) + (fin(now.pperi) ? now.pperi : A.pperi);
         // 尾は直前の拍の時系列から、いまの拍の中の時刻の手前 0.12 秒ぶんを取る（コマの間隔に左右されず、ループの形に沿う）
         var wt = b.wave && b.wave.t, tc = now.tc, tail = [];
         if (wt && wt.length === A.n && fin(tc)) {
@@ -376,41 +517,30 @@
     }
     p.unclip();
 
-    // ---- 数値の札（右上）
-    var eesShown = A.slope;
-    var rows = [];
-    if (tm) rows.push({ head: '経壁圧 ＝ ' + S.name + 'の圧 − 胸腔内圧 − 心膜の圧', color: th.ink2 });
-    rows.push({ label: '駆出率', value: fin(A.ef) ? (A.ef * 100).toFixed(0) : null, unit: '%' });
-    rows.push({ label: '1 回拍出量', value: fin(A.sv) ? A.sv.toFixed(0) : null, unit: 'mL' });
-    if (!small) {
-      rows.push({ label: '収縮末期エラスタンス', value: fin(eesShown) ? eesShown.toFixed(2) : null, unit: 'mmHg/mL' });
-      rows.push({ label: '実効動脈エラスタンス', value: fin(A.ea) ? A.ea.toFixed(2) : null, unit: 'mmHg/mL' });
-      if (A.eaFwd != null && Math.abs(A.eaFwd - A.ea) > 0.05) {
-        rows.push({ label: '同（前方の 1 回拍出量で）', value: A.eaFwd.toFixed(2), unit: 'mmHg/mL' });
-      }
+    // ---- 数値の札（線を避けた隅。置けなければ上の題の行に出してある）
+    if (boxCorner && rows.length) {
+      var bo = { corner: boxCorner, size: env.fs * (small ? 0.78 : 0.84), maxW: (p.x1 - p.x0) * (small ? 0.62 : 0.5) };
+      p.panel(rows, bo);
     }
-    if (energy) {
-      var swJ = fin(A.sw) ? A.sw : A.area;
-      var peJ = fin(A.pe) ? A.pe : peArea;
-      var pvaJ = fin(A.pva) ? A.pva : (fin(swJ) && fin(peJ) ? swJ + peJ : NaN);
-      rows.push({ label: '1 回仕事量', value: fin(swJ) ? (swJ * MMHG_ML_TO_J).toFixed(2) : null, unit: 'J', swatch: { color: col, fill: true, alpha: 0.4 } });
-      rows.push({ label: fin(A.pe) ? '位置エネルギー' : '位置エネルギー（図から）', value: fin(peJ) ? (peJ * MMHG_ML_TO_J).toFixed(2) : null, unit: 'J', swatch: { color: th.aux, fill: true, alpha: 0.5 } });
-      rows.push({ label: '圧容積面積', value: fin(pvaJ) ? (pvaJ * MMHG_ML_TO_J).toFixed(2) : null, unit: 'J' });
-    }
-    if (!tm && !small) {
-      var lift = (A.extEs + A.extEd) / 2;
-      if (Math.abs(lift) >= 3) rows.push({ label: '胸腔内圧＋心膜の圧', value: lift.toFixed(0), unit: 'mmHg', labelColor: th.ink3 });
-    }
-    if (!tiny) p.panel(rows, { corner: 'tr', size: env.fs * (small ? 0.78 : 0.84), maxW: (p.x1 - p.x0) * (small ? 0.62 : 0.5) });
 
-
-
-    // ---- 注記
+    // ---- 注記。優先順位：数値（収縮末期・拡張末期）＞ 時相の名前 ＞ 線の名前 ＞ 弁の名前・記録の名前・位置エネルギー。
+    // どれも、先に置いた注記・数値の札と重なるなら省く（optional）。数値の注記は、長い形が入らなければ短い形にする。
     var nfs = env.fs * (small ? 0.74 : 0.8);
-    if (!tiny) p.note(A.es.v, esDisp(A), small ? '収縮末期' : '収縮末期 ' + num(A.es.v, 0) + ' mL・' + num(esDisp(A), 0) + ' mmHg',
-      { color: th.ink, box: true, size: nfs, anchor: ['left', 'above', 'below'] });
-    if (!tiny) p.note(A.ed.v, edDisp(A), small ? '拡張末期' : '拡張末期 ' + num(A.ed.v, 0) + ' mL・' + num(edDisp(A), 0) + ' mmHg',
-      { color: th.ink, box: true, size: nfs, anchor: ['below', 'right', 'left', 'above'] });
+    function noteTry(xv, yv, texts, o) {
+      for (var q = 0; q < texts.length; q++) {
+        if (!texts[q]) continue;
+        p.note(xv, yv, texts[q], o);
+        if (p.lastNote) return true;
+      }
+      return false;
+    }
+    var ALL4 = function (first) { var a = [first, 'right', 'above', 'left', 'below']; return a.filter(function (x, k) { return a.indexOf(x) === k; }); };
+    if (!tiny) {
+      noteTry(A.es.v, esDisp(A), [small ? null : '収縮末期 ' + num(A.es.v, 0) + ' mL・' + num(esDisp(A), 0) + ' mmHg', '収縮末期'],
+        { color: th.ink, box: true, size: nfs, anchor: ['left', 'above', 'below', 'right'], optional: true });
+      noteTry(A.ed.v, edDisp(A), [small ? null : '拡張末期 ' + num(A.ed.v, 0) + ' mL・' + num(edDisp(A), 0) + ' mmHg', '拡張末期'],
+        { color: th.ink, box: true, size: nfs, anchor: ['right', 'below', 'above', 'left'], optional: true });
+    }
 
     // 4 つの時相（弁の印のあいだの中ほど）
     var mk = {};
@@ -431,14 +561,14 @@
       return bi >= 0 ? [A.V[bi], bv] : null;
     }
     var phases = [
-      { at: extreme(mk[k4], mk[k1], false), text: '充満', anchor: ['below', 'above', 'right'] },
-      { at: between(mk[k1], mk[k2]), text: '等容収縮', anchor: ['right', 'left', 'above'] },
-      { at: extreme(mk[k2], mk[k3], true), text: '駆出', anchor: ['above', 'below', 'right'] },
-      { at: between(mk[k3], mk[k4]), text: '等容弛緩', anchor: ['left', 'right', 'below'] }
+      { at: extreme(mk[k4], mk[k1], false), text: '充満', anchor: ['below', 'above', 'right', 'left'] },
+      { at: between(mk[k1], mk[k2]), text: '等容収縮', anchor: ['right', 'left', 'above', 'below'] },
+      { at: extreme(mk[k2], mk[k3], true), text: '駆出', anchor: ['above', 'below', 'right', 'left'] },
+      { at: between(mk[k3], mk[k4]), text: '等容弛緩', anchor: ['left', 'right', 'below', 'above'] }
     ];
     phases.forEach(function (ph) {
       if (!ph.at) return;
-      p.note(ph.at[0], ph.at[1], ph.text, { color: col, weight: 600, size: nfs, anchor: ph.anchor, offset: env.fs * 0.55 });
+      p.note(ph.at[0], ph.at[1], ph.text, { color: col, weight: 600, size: nfs, anchor: ph.anchor, offset: env.fs * 0.55, optional: true });
     });
     // ここから先の注記（線の名前・弁の名前）は、ループの外形を避ける（時相の名前は先に置いてあるので影響しない）
     p.avoid({ x: p.X(A.vmin), y: p.Y(A.pmax - (tm ? A.extEs : 0)), w: p.X(A.vmax) - p.X(A.vmin), h: p.Y(A.pmin) - p.Y(A.pmax) });
@@ -450,9 +580,9 @@
         p.note(A.V[q.i], disp(A, q.i), q.text, { color: th.ink2, size: nfs * 0.9, anchor: q.anchor, offset: env.fs * 0.6, optional: true });
       });
     }
-    // 記録の名前（拡張末期のそば）
+    // 記録の名前（拡張末期のそば。いまの状態の注記と重なるなら別の向き、それでも重なるなら省く。凡例にも名前がある）
     snaps.forEach(function (o) {
-      p.note(o.A.ed.v, edDisp(o.A), o.s.name, { color: th.snaps[o.k], weight: 700, box: true, size: env.fs * 0.9 });
+      p.note(o.A.ed.v, edDisp(o.A), o.s.name, { color: th.snaps[o.k], weight: 700, box: true, size: env.fs * 0.9, anchor: ALL4('right'), optional: true });
     });
     if (energy && peCentroid && !small) {
       p.note(peCentroid[0], peCentroid[1], '位置エネルギー', { color: th.ink2, size: nfs * 0.92, box: true, boxAlpha: 0.6, anchor: ['left', 'below'], optional: true });
@@ -478,8 +608,8 @@
     st.check = {
       side: sideKey, tm: tm, area: A.area, sw: A.sw, pe: A.pe, pva: A.pva, peArea: peArea,
       slope: A.slope, eesModel: A.eesModel, eesMeas: A.eesMeas,
-      es: { v: A.es.v, p: A.es.p, disp: esDisp(A), line: espvrAt(A, A.es.v) },
-      ed: { v: A.ed.v, p: A.ed.p, disp: edDisp(A), curve: edpvrAt(A, A.ed.v) },
+      es: { v: A.es.v, p: A.es.p, disp: esDisp(A), line: espvrAt(A, A.es.v), loop: A.iEs >= 0 ? disp(A, A.iEs) : null, loopV: A.iEs >= 0 ? A.V[A.iEs] : null },
+      ed: { v: A.ed.v, p: A.ed.p, disp: edDisp(A), curve: edpvrAt(A, A.ed.v), loop: A.iEd >= 0 ? disp(A, A.iEd) : null, loopV: A.iEd >= 0 ? A.V[A.iEd] : null },
       sim: { esv: b[S.esv], esp: b[S.esp] }, extEs: A.extEs, extEd: A.extEd, vsEd: A.vsEd,
       axis: [vMax, pMin, pMax]
     };

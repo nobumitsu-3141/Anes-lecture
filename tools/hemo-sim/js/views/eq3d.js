@@ -74,6 +74,9 @@
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
   function fin(v) { return typeof v === 'number' && isFinite(v); }
+  // 図の中の文字の下限（px）。入らない札は小さくせずに省く
+  var MIN_FONT = 11;
+  function fz(v) { return Math.max(MIN_FONT, v); }
 
   /* ---------- 色 ---------- */
 
@@ -157,7 +160,7 @@
     var target = { rap: pt.rap, lap: pt.lap, co: pt.co, gs: pl.gs, gp: pl.gp };
     var D = S.disp;
     var dt = S.lastT ? clamp((t - S.lastT) / 1000, 0, 0.2) : 1;
-    var snap = !D || env.exporting;
+    var snap = !D || env.exporting || reducedMotion();   // 動きを減らす設定では、追従せずに値だけ更新する
     var k = snap ? 1 : 1 - Math.exp(-dt / 0.11);   // 0.3〜0.4 秒でほぼ追いつく
     if (!D) D = S.disp = {};
     var moving = false;
@@ -217,14 +220,19 @@
     if (m.edgesKey !== key) { m.edges = surfaceEdges(m.sh, lo, hi); m.edgesKey = key; }
     return m.edges;
   }
-  // 古典的な静脈還流曲線を、奥の壁（右房圧–流量）の上の点の列にする（周期ごとの値と範囲が変わったときだけ作り直す）
-  function guytonLine(S, g, lo, hi) {
-    var key = lo[0].toFixed(2) + ',' + hi[0].toFixed(2);
+  // 古典的な静脈還流曲線を、奥の壁（右房圧–流量）の上の点の列にする（周期ごとの値と範囲が変わったときだけ作り直す）。
+  // 体循環だけの式：傾き −1／静脈還流抵抗（guyton.rvr）で、いまの平衡点を通り、右房圧が低いと頭打ち（guyton.raPosOf）。
+  // 古典的な図（guyton2d）と同じ式。面の切り口（guyton.vr ＝ 面をいまの左房圧で切った線）とは傾きが違う。
+  function guytonLine(S, g, pt, lo, hi) {
+    if (!g || !fin(g.rvr) || !(g.rvr > 0) || !pt || !fin(pt.rap) || !fin(pt.co)) return null;
+    var key = lo[0].toFixed(2) + ',' + hi[0].toFixed(2) + ',' + pt.rap + ',' + pt.co;
     if (S.guySrc === g && S.guyKey === key) return S.guyPts;
+    var raf = typeof g.raPosOf === 'function' ? g.raPosOf : function (r) { return r > 0 ? r : 0; };
+    var r0 = raf(pt.rap), k = MLS / g.rvr;
     var pts = [], i, n = 64;
     for (i = 0; i <= n; i++) {
-      var x = lo[0] + (hi[0] - lo[0]) * i / n, v = g.vr(x);
-      if (fin(v)) pts.push([x, 0, v]);
+      var x = lo[0] + (hi[0] - lo[0]) * i / n, v = pt.co - (raf(x) - r0) * k;
+      if (fin(v)) pts.push([x, 0, Math.max(0, v)]);
     }
     S.guySrc = g; S.guyKey = key; S.guyPts = pts.length > 1 ? pts : null;
     return S.guyPts;
@@ -362,6 +370,8 @@
     var dark = isDark(th);
     var store = env.store || {}, eq = store.eq || null;
     var L = S.layers;
+    // 平面の式が成り立たない状態（どこかの心腔が空に近い）。面を薄い網掛けにし、式の札を知らせに替える
+    var invalid = !!(eq && eq.surface && eq.surface.valid === false);
 
     // 見出しの「向き」が変わったら、そこへ回す
     var want = (env.opts && env.opts.view) || 'oblique';
@@ -397,7 +407,7 @@
 
     /* ----- 上の帯：層の切り替え（凡例を兼ねる） ----- */
     var pad = Math.max(8, fs * 0.7);
-    var legendFs = fs * 0.9;
+    var legendFs = fz(fs * 0.9);
     ctx.font = legendFs + 'px ' + FU;
     var snapsN = (env.snapshots || []).length;
     var leg = LAYERS.filter(function (it) { return it.id !== 'snaps' || snapsN > 0; });
@@ -405,30 +415,49 @@
     var rightW = 0, resetLabel = '向きを戻す', pendingLabel = '曲線を計算中';
     var showReset = !env.exporting && !atPreset(S, env) && !S.anim;
     var showPending = !env.exporting && (!C || (C && C.pending)) && !!eq;
-    ctx.font = (fs * 0.85) + 'px ' + FU;
+    ctx.font = fz(fs * 0.85) + 'px ' + FU;
     if (showReset) rightW += ctx.measureText(resetLabel).width + fs * 1.4;
     if (showPending) rightW += ctx.measureText(pendingLabel).width + fs * 2.0;
     ctx.font = legendFs + 'px ' + FU;
-    var rowH = fs * 1.75, keyW = fs * 1.5, lx = pad, ly = pad * 0.6, rows = 1;
+    var rowH = fs * 1.75, keyW = fs * 1.5, lx, ly, rows;
     var availW = W - pad * 2 - rightW;
-    var legItems = [];
-    leg.forEach(function (it) {
-      var w = keyW + fs * 0.45 + ctx.measureText(it.label).width + fs * 1.0;
-      if (lx + w > pad + availW && lx > pad) { lx = pad; ly += rowH; rows++; }
-      legItems.push({ it: it, x: lx, y: ly, w: w, h: rowH });
-      lx += w;
-    });
+    var legItems;
+    function layoutLegend(list) {
+      lx = pad; ly = pad * 0.6; rows = 1; legItems = [];
+      list.forEach(function (it) {
+        var w = keyW + fs * 0.45 + ctx.measureText(it.label).width + fs * 1.0;
+        if (lx + w > pad + availW && lx > pad) { lx = pad; ly += rowH; rows++; }
+        legItems.push({ it: it, x: lx, y: ly, w: w, h: rowH });
+        lx += w;
+      });
+    }
+    layoutLegend(leg);
+    // 図が低いときは、帯を 1 行に収める：まず「壁への投影」を「投影」に、それでも入らなければ「軌跡」「式」の切り替えを帯から省く
+    // （層の表示はそのまま。キーボードの 4・6 では切り替えられる）
+    if (rows > 1 && H < 300 && !env.exporting) {
+      leg = leg.map(function (it) { return it.id === 'proj' ? { id: it.id, label: '投影', key: it.key } : it; });
+      layoutLegend(leg);
+      if (rows > 1) { leg = leg.filter(function (it) { return it.id !== 'card' && it.id !== 'trail'; }); layoutLegend(leg); }
+    }
     var legendH = pad * 0.6 + rows * rowH + fs * 0.2;
 
     /* ----- 下の注記（補助循環のとき） ----- */
     var eff = env.effective || {};
     var footNote = (eff.ecmo > 0) ? '縦軸は心臓と肺を通る流量（静脈脱血・動脈送血の流量は含まない）' : '';
-    var footH = footNote ? fs * 1.5 : 0;
+    // 式の札を隠しているときは、式が成り立たない知らせを下に出す
+    // （図が低いときは札を出せないことがあるので、知らせは下に出す）
+    if (invalid && (!(L.card && L.surface) || H < 300)) footNote = 'いまは心腔が空に近く、平面の式が成り立ちません';
+    if (footNote) {
+      ctx.font = fz(fs * 0.82) + 'px ' + FU;
+      if (ctx.measureText(footNote).width > W - pad * 2 && eff.ecmo > 0 && !invalid) footNote = '縦軸は心臓と肺を通る流量（補助の流量を含まない）';
+      if (ctx.measureText(footNote).width > W - pad * 2 && eff.ecmo > 0 && !invalid) footNote = '縦軸：心臓と肺を通る流量';
+    }
+    var footH = footNote ? Math.max(fs * 1.5, fz(fs * 0.82) * 1.45) : 0;
 
     /* ----- 式の札の大きさ ----- */
     // 段階：0 ＝ 全部、1 ＝ 短い形、2 ＝ 式だけ。狭い図・講義モード（文字が大きい）では短い形から始める。
     function measureCard(level) {
-      var c = buildCard(D, eq, env, fs, level);
+      var c = buildCard(D, eq, env, fs, level, invalid);
       c.w = 0;
       c.lines.forEach(function (ln) {
         ctx.font = (ln.bold ? '600 ' : '') + c.fs + 'px ' + (ln.mono ? NF(ln.text) : FU);
@@ -439,11 +468,14 @@
       c.h = c.lines.length * c.fs * 1.45 + c.fs * 0.8;
       return c;
     }
-    var cardLevel = env.exporting ? 0 : ((W < 680 || H < 400 || (env.lecture && W < 1000)) ? 1 : 0);
+    // 図の高さが 300px 未満なら、はじめから式 1 行の形にして、箱（3 本の軸）に場所を回す
+    var cardLevel = env.exporting ? 0 : (H < 300 ? 2 : (W < 680 || H < 400 || (env.lecture && W < 1000)) ? 1 : 0);
     var card = measureCard(cardLevel);
 
     /* ----- 箱を収める枠（文字の余白を取る） ----- */
-    var mL = fs * 3.4, mR = fs * 2.6, mT = legendH + fs * 1.6, mB = fs * 3.2 + footH;
+    // 図が低いときは、下の余白を目盛りと軸の名前の文字の高さから決める（fs の倍数だと講義向けの表示で箱が潰れる）
+    var mL = fs * 3.4, mR = fs * 2.6, mT = legendH + fs * (H < 300 ? 0.9 : 1.6);
+    var mB = (H < 300 ? fz(fs * 0.82) * 1.4 + fz(fs * 0.9) * 1.4 : fs * 3.2) + footH;
     var rect = { x: mL, y: mT, w: Math.max(40, W - mL - mR), h: Math.max(40, H - mT - mB) };
     function S2(p) { return V.project(p); }
     function path(pts) {
@@ -503,7 +535,8 @@
     }
 
     // 式の札を置く隅を選ぶ。箱と大きく重なるなら、箱の枠を縮めて場所を空ける。
-    var showCard = !!D && card.lines.length > 0 && L.surface && L.card, staleCard = false;
+    // 式が成り立たない知らせは、図が低いときは下の注記に出している（札と二重に出さない）
+    var showCard = !!D && card.lines.length > 0 && L.surface && L.card && !(invalid && H < 300), staleCard = false;
     var cardPos = null;
     // 縮める前の箱の縮尺（札のために箱をどこまで小さくしてよいかの基準）
     function scaleFor(r) { return P.view({ box: { x: R.x, y: R.y, z: R.z }, size: BOX_SIZE, az: az, el: el, zoom: 1, rect: r }).scale; }
@@ -538,6 +571,8 @@
       var sSide = scaleFor(rSide), sTop = scaleFor(rTop), useTop = sTop >= sSide;
       var sBest = Math.max(sSide, sTop);
       // 箱が小さくなりすぎるなら、札を短くする。いちばん短くしても足りなければ札を出さない（図を優先）。
+      // 図が低い（300px 未満）ときは、箱を縮めずに枠いっぱいに使う。空いた隅が無ければ札を出さない
+      if (H < 300) { showCard = false; cardPos = null; break; }
       if (sBest < baseScale * 0.75 && cardLevel < 2) { card = measureCard(++cardLevel); continue; }
       if (sBest < baseScale * 0.55) { showCard = false; cardPos = null; break; }
       var nr = useTop ? rTop : rSide;
@@ -683,12 +718,12 @@
         var sl = xs.map(function (x) { return [x, yw, h(x, D.lap)]; });
         clipStroke(sl, sliceC, sw, 0.85, [lw * 3, lw * 2]);
         hoverables.push({ kind: 'line', pts: sl, name: '面をいまの左房圧（' + fmt(D.lap, 1) + ' mmHg）で切った線', sub: '奥の壁：右房圧と流量' });
-        // 古典的な静脈還流曲線（HemoEq.guyton2d：体循環の血液量をいまの値に固定して右房圧だけを変えた線）。
+        // 古典的な静脈還流曲線（体循環だけの式。傾き −1／静脈還流抵抗で、平衡点を通る。古典的な図と同じ線）。
         // 面の切り口（左房圧を固定）とは傾きが少し違う（流量が変わると肺の血管の血液量が変わり、その分が体循環とのあいだで移る）。
         // 右房圧と流量の向き（古典的な図の向き）に近いほど濃く描く。補助循環のときは計算の前提が合わないので描かない。
         var gEq = eq && eq.guyton, gA = clamp((Math.abs(vdN[1]) - 0.8) / 0.15, 0, 1);
-        if (gEq && typeof gEq.vr === 'function' && gA > 0.02 && !(eff.ecmo > 0)) {
-          var gl0 = guytonLine(S, gEq, lo, hi), gl = gl0 && gl0.map(function (p) { return [p[0], yw, p[2]]; });
+        if (gEq && gA > 0.02 && !(eff.ecmo > 0)) {
+          var gl0 = guytonLine(S, gEq, eq && eq.point, lo, hi), gl = gl0 && gl0.map(function (p) { return [p[0], yw, p[2]]; });
           if (gl) {
             clipStroke(gl, th.ink2, sw, 0.85 * gA, [lw * 0.5, lw * 2.4]);
             hoverables.push({ kind: 'line', pts: gl, name: '古典的な静脈還流曲線（体循環の血液量を固定）', sub: '奥の壁：右房圧と流量' });
@@ -993,8 +1028,9 @@
     snapLabels.forEach(function (sl) {
       if (!inBox(sl.p)) return;
       var s = S2(sl.p);
-      ctx.font = '600 ' + (fs * 0.85) + 'px ' + FU;
-      var tw = ctx.measureText(sl.text).width, bh = fs * 1.25, g = fs * 0.6;
+      var slf = fz(fs * 0.85);
+      ctx.font = '600 ' + slf + 'px ' + FU;
+      var tw = ctx.measureText(sl.text).width, bh = Math.max(fs * 1.25, slf * 1.3), g = fs * 0.6;
       var cands = [[s.x + g, s.y - bh - fs * 0.2], [s.x - tw - fs * 1.3, s.y - bh - fs * 0.2], [s.x + g, s.y + fs * 0.3], [s.x - tw - fs * 1.3, s.y + fs * 0.3],
         [s.x + g, s.y - bh / 2], [s.x - tw - fs * 1.3, s.y - bh / 2], [s.x - (tw + fs * 0.7) / 2, s.y - bh - fs * 0.6], [s.x - (tw + fs * 0.7) / 2, s.y + fs * 0.6]];
       var chosen = null;
@@ -1017,7 +1053,7 @@
     });
     // 古典的な静脈還流曲線の名札（右房圧と流量の向きのとき）
     if (guyLabel) {
-      var gtext = '古典的な静脈還流曲線', gfs = fs * 0.8;
+      var gtext = '古典的な静脈還流曲線', gfs = fz(fs * 0.8);
       ctx.font = gfs + 'px ' + FU;
       var gtw = ctx.measureText(gtext).width + gfs * 0.6, gth = gfs * 1.35, fr = [0.12, 0.22, 0.32, 0.45, 0.6, 0.75], gi;
       for (gi = 0; gi < fr.length; gi++) {
@@ -1036,7 +1072,7 @@
     if (showCard && cardPos) drawCard(cardPos);
     // 範囲の外の平衡点の札（2 行。札より後に描いて、重なっても読めるようにする）
     if (outInfo) {
-      var os = S2(outInfo.q), ofs = fs * 0.85, ol1 = '平衡点は表示の範囲の外', ol2 = outInfo.vals;
+      var os = S2(outInfo.q), ofs = fz(fs * 0.85), ol1 = '平衡点は表示の範囲の外', ol2 = outInfo.vals;
       ctx.font = '600 ' + ofs + 'px ' + FU;
       var otw = Math.max(ctx.measureText(ol1).width, ctx.measureText(ol2).width) + ofs * 0.8, oth = ofs * 2.7;
       var ocands = [[os.x - otw / 2, os.y + eqR + ofs * 0.4], [os.x - otw / 2, os.y - eqR - oth - ofs * 0.4], [os.x + eqR + ofs * 0.5, os.y - oth / 2], [os.x - eqR - otw - ofs * 0.5, os.y - oth / 2]];
@@ -1055,7 +1091,7 @@
     }
 
     if (footNote) {
-      ctx.font = (fs * 0.82) + 'px ' + FU; ctx.fillStyle = th.ink3; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.font = fz(fs * 0.82) + 'px ' + FU; ctx.fillStyle = th.ink3; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
       ctx.fillText(footNote, pad, H - pad * 0.5);
     }
     drawLegend();
@@ -1086,6 +1122,7 @@
       var sideFade = Math.max(Math.abs(vdN[0]), Math.abs(vdN[1]));   // 真横に近いほど 1
       var fade = 1 - 0.6 * Math.pow(clamp((sideFade - 0.85) / 0.15, 0, 1), 1.5);
       var aHi = (dark ? 0.34 : 0.30) * fade, aLo = (dark ? 0.10 : 0.08) * fade;
+      if (invalid) { aHi *= 0.4; aLo *= 0.4; }       // 式が成り立たないときは薄く（網掛けを重ねる）
       // 流量の高い所ほど濃く（高さの手がかり）
       var g0 = S2([lo[0], lo[1], h(lo[0], lo[1])]), g1 = S2([hi[0], hi[1], Math.max(lo[2], h(hi[0], hi[1]))]);
       var grd = ctx.createLinearGradient(g0.x, g0.y, g1.x, g1.y);
@@ -1100,6 +1137,18 @@
       });
       ctx.fillStyle = grd;
       ctx.fill('nonzero');
+      if (invalid) {
+        // 薄い網掛け（画面の斜めの細い線）。同じ道で切り抜いて描く
+        ctx.save();
+        ctx.clip('nonzero');
+        var bxs = Q.reduce(function (b, q) { q.s.forEach(function (p) { b[0] = Math.min(b[0], p.x); b[1] = Math.max(b[1], p.x); b[2] = Math.min(b[2], p.y); b[3] = Math.max(b[3], p.y); }); return b; }, [Infinity, -Infinity, Infinity, -Infinity]);
+        var hst = Math.max(6, lw * 4), hx;
+        ctx.strokeStyle = rgba(th.vr, dark ? 0.55 : 0.45); ctx.lineWidth = Math.max(0.8, lw * 0.5);
+        ctx.beginPath();
+        for (hx = bxs[0] - (bxs[3] - bxs[2]); hx < bxs[1]; hx += hst) { ctx.moveTo(hx, bxs[3]); ctx.lineTo(hx + (bxs[3] - bxs[2]), bxs[2]); }
+        ctx.stroke();
+        ctx.restore();
+      }
       // ひざ（大静脈がつぶれて還流が頭打ちの領域）を薄く塗り分ける
       if (D.knee > lo[0]) {
         ctx.beginPath();
@@ -1120,7 +1169,7 @@
       }
       ctx.restore();
       // 面の格子（右房圧一定・左房圧一定）
-      var gC = th.vr, gWid = Math.max(0.8, lw * 0.5), gA = (dark ? 0.55 : 0.5) * fade;
+      var gC = th.vr, gWid = Math.max(0.8, lw * 0.5), gA = (dark ? 0.55 : 0.5) * fade * (invalid ? 0.5 : 1);
       TX.forEach(function (v) {
         var ln = [], j;
         for (j = 0; j <= 16; j++) { var yy = lo[1] + (hi[1] - lo[1]) * j / 16; ln.push([v, yy, h(v, yy)]); }
@@ -1152,7 +1201,7 @@
 
     /* ---------- 軸の目盛りと名前・平衡点の数値の札 ---------- */
     function drawAxes() {
-      var tickFs = fs * 0.82, nameFs = fs * 0.9;
+      var tickFs = fz(fs * 0.82), nameFs = fz(fs * 0.9);
       var c3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
       // 外向きの画面の向き（箱の中心から縁へ）
       function outward(edgeMid, dir3) {
@@ -1294,8 +1343,14 @@
       card.lines.forEach(function (ln) {
         var tx = x + f * 0.7;
         if (ln.swatch) {
-          ctx.fillStyle = ln.swatch === 'knee' ? rgba(th.ink3, dark ? 0.45 : 0.35) : rgba(th.vr, 0.4);
+          ctx.fillStyle = ln.swatch === 'knee' ? rgba(th.ink3, dark ? 0.45 : 0.35) : rgba(th.vr, ln.swatch === 'invalid' ? 0.15 : 0.4);
           ctx.fillRect(tx, ty - f * 0.4, f * 0.9, f * 0.8);
+          if (ln.swatch === 'invalid') {
+            ctx.save(); ctx.beginPath(); ctx.rect(tx, ty - f * 0.4, f * 0.9, f * 0.8); ctx.clip();
+            ctx.strokeStyle = rgba(th.vr, 0.7); ctx.lineWidth = 1; ctx.beginPath();
+            for (var hk = -f; hk < f; hk += 4) { ctx.moveTo(tx + hk, ty + f * 0.4); ctx.lineTo(tx + hk + f * 0.8, ty - f * 0.4); }
+            ctx.stroke(); ctx.restore();
+          }
           tx += f * 1.4;
         }
         ctx.font = (ln.bold ? '600 ' : '') + f + 'px ' + (ln.mono ? NF(ln.text) : FU);
@@ -1358,7 +1413,7 @@
       });
       // 右端：計算中・向きを戻す
       var rx = W - pad;
-      ctx.font = (fs * 0.85) + 'px ' + FU;
+      ctx.font = fz(fs * 0.85) + 'px ' + FU;
       var by = pad * 0.6 + rowH / 2;
       if (showReset) {
         var bw = ctx.measureText(resetLabel).width + fs * 1.0, bh = fs * 1.45;
@@ -1462,7 +1517,7 @@
       return { title: it.name, rows: rows, note: subName };
     }
     function drawTip(hp, info) {
-      var f = fs * 0.85;
+      var f = fz(fs * 0.85);
       ctx.save();
       ctx.font = '600 ' + f + 'px ' + FU;
       var w0 = ctx.measureText(info.title).width;
@@ -1558,13 +1613,19 @@
   }
 
   /* 式の札の中身。狭い図では短くする。 */
-  function buildCard(D, eq, env, fs, level) {
-    var f = env.exporting ? fs * 0.82 : Math.max(10, fs * 0.8);
+  function buildCard(D, eq, env, fs, level, invalid) {
+    var f = fz(env.exporting ? fs * 0.82 : fs * 0.8);
     if (!D) return { lines: [], fs: f };
+    if (invalid) {
+      // 平面の式が成り立たないときは、式の代わりに知らせを出す（数値の式は見せない）
+      var msg = 'いまは心腔が空に近く、平面の式が成り立ちません';
+      if (level >= 2) return { lines: [{ text: msg, swatch: 'invalid', bold: true }], fs: fz(f * 0.92), compact: true, level: 2 };
+      return { lines: [{ text: '静脈還流平面', bold: true, swatch: 'invalid' }, { text: 'いまは心腔が空に近く、' }, { text: '平面の式が成り立ちません' }], fs: f, compact: level > 0 };
+    }
     var eqText = '流量 ＝ ' + fmt(D.Atrue, 1) + ' − ' + fmt(D.gs, 2) + '×右房圧 − ' + fmt(D.gp, 2) + '×左房圧';
     if (level >= 2) {
-      // いちばん短い形：式だけ（文字も少し小さく）
-      return { lines: [{ text: eqText, swatch: 'plane' }], fs: Math.max(10, f * 0.92), compact: true, level: 2 };
+      // いちばん短い形：式だけ
+      return { lines: [{ text: eqText, swatch: 'plane' }], fs: fz(f * 0.92), compact: true, level: 2 };
     }
     var lines = [{ text: '静脈還流平面', bold: true, swatch: 'plane' }];
     if (level === 1) {

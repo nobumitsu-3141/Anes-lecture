@@ -96,8 +96,11 @@
 
   /* ---------- 文字 ---------- */
 
+  // 図の中の文字の大きさの下限（px）。これより小さく描かない（入らない注記・札・名前は省く）。
+  var MIN_FONT = 11;
+  function fz(v) { return Math.max(MIN_FONT, v); }
   function font(ctx, size, weight, mono, PK) {
-    ctx.font = (weight ? weight + ' ' : '') + size + 'px ' + (mono ? PK.FONT_NUM : PK.FONT_UI);
+    ctx.font = (weight ? weight + ' ' : '') + fz(size) + 'px ' + (mono ? PK.FONT_NUM : PK.FONT_UI);
   }
   function tw(ctx, s) { return ctx.measureText(s).width; }
   function fitText(ctx, text, maxW) {
@@ -122,10 +125,18 @@
     if (sec < 90) return Math.round(sec) + ' 秒前';
     return (sec / 60).toFixed(1).replace(/\.0$/, '') + ' 分前';
   }
-  // 印の短い名前：括弧の中を落とす
+  // 印の短い名前：括弧の中を、入れ子ごと落とす（「出血（中くらい（約 800 mL））」「出血（中くらい：約 800 mL）」→「出血」）。
+  // 閉じていない括弧は、その先を落とす。対応の無い閉じ括弧は捨てる。何も残らなければ元の文字列。
   function shortMark(text) {
-    var s = String(text || '').replace(/[（(][^）)]*[）)]/g, '').trim();
-    return s || String(text || '');
+    var src = String(text || ''), out = '', depth = 0, ch, i;
+    for (i = 0; i < src.length; i++) {
+      ch = src.charAt(i);
+      if (ch === '（' || ch === '(') depth++;
+      else if (ch === '）' || ch === ')') { if (depth > 0) depth--; }
+      else if (depth === 0) out += ch;
+    }
+    out = out.replace(/\s+/g, ' ').trim();
+    return out || src;
   }
 
   /* ---------- 軸の範囲 ---------- */
@@ -218,44 +229,71 @@
     var merged = [];
     marks.forEach(function (m) {
       var p = merged[merged.length - 1];
-      if (p && Math.abs(m.x - p.x) < 1.5) { p.text = m.text; p.n++; p.all.push(m.text); }
+      // 頭の三角が重なるほど近い印は 1 つにまとめる（名前は新しいほう。「ほか n」を添える）
+      if (p && Math.abs(m.x - p.x) < Math.max(1.5, fs * 0.4)) { p.text = m.text; p.n++; p.all.push(m.text); }
       else merged.push({ t: m.t, x: m.x, text: m.text, n: 1, all: [m.text] });
     });
 
-    // 印の札を段に分けて置く（左から順に、空いている最も上の段へ）
-    var laneF = fs * 0.76, laneH = laneF * 1.45;
-    var maxLanes = H > fs * 30 ? 3 : H > fs * 18 ? 2 : 1;
-    var lanesEnd = [], k;
-    font(ctx, laneF, 600, false, PK);
-    merged.forEach(function (m, i) {
-      var label = shortMark(m.text) + (m.n > 1 ? '（ほか ' + (m.n - 1) + '）' : '');
-      var r = -1;
-      for (k = 0; k < maxLanes; k++) if (lanesEnd[k] == null || m.x - laneF * 0.2 > lanesEnd[k]) { r = k; break; }
-      if (r < 0) { m.lane = -1; m.label = ''; return; }
-      // 札の幅：右の端まで（最後の段では次の印まで）
-      var room = (x1 + (side ? colW * 0.6 : 0)) - m.x - laneF * 0.9;
-      room = Math.min(room, fs * 11);
-      m.label = fitText(ctx, label, room);
-      if (!m.label) { m.lane = -1; return; }
-      m.lane = r;
-      lanesEnd[r] = m.x + laneF * 0.5 + tw(ctx, m.label) + laneF * 0.6;
-    });
-    var nLanes = 0;
-    merged.forEach(function (m) { if (m.lane >= 0) nLanes = Math.max(nLanes, m.lane + 1); });
-    var laneTop = headH + fs * 0.1;
-    var plotTop = laneTop + Math.max(1, nLanes) * laneH + fs * 0.25;
+    // 印の札を段に分けて置く（左から順に、空いている最も上の段へ）。maxLanes 段まで。戻り値は使った段の数。
+    var laneF = fz(fs * 0.76), laneH = laneF * 1.45, k;
+    function placeLanes(maxLanes) {
+      var lanesEnd = [], used = 0;
+      font(ctx, laneF, 600, false, PK);
+      merged.forEach(function (m) {
+        m.lane = -1; m.label = '';
+        if (!maxLanes) return;
+        var label = shortMark(m.text) + (m.n > 1 ? '（ほか ' + (m.n - 1) + '）' : '');
+        var r = -1;
+        for (var q = 0; q < maxLanes; q++) if (lanesEnd[q] == null || m.x - laneF * 0.2 > lanesEnd[q]) { r = q; break; }
+        if (r < 0) return;
+        // 札の幅：右の端まで
+        var room = (x1 + (side ? colW * 0.6 : 0)) - m.x - laneF * 0.9;
+        room = Math.min(room, fs * 11);
+        m.label = fitText(ctx, label, room);
+        if (!m.label) return;
+        m.lane = r;
+        used = Math.max(used, r + 1);
+        lanesEnd[r] = m.x + laneF * 0.5 + tw(ctx, m.label) + laneF * 0.6;
+      });
+      return used;
+    }
 
-    // 段の高さ
-    var axisH = fs * 2.7;                                  // 時間の目盛りと軸の名前
-    var gap = fs * 0.55;
-    var avail = H - plotTop - axisH;
-    var wsum = 0; STRIPS.forEach(function (s) { wsum += s.weight; });
-    var usable = avail - gap * (STRIPS.length - 1);
-    if (usable < STRIPS.length * fs * 2.2) {
-      font(ctx, fs * 0.9, null, false, PK); ctx.fillStyle = th.ink3; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(fitText(ctx, '高さが足りません。大きく表示してください', W - fs * 2), W / 2, H / 2);
-      ctx.restore();
-      return;
+    /* 高さの割り振り。枠が低いときは、段階的に省いて、図の本体（線と軸の数字）は必ず描く：
+     *   印の札の段を減らす → 印の札を省く（縦線と頭の三角は残す）→ 時間軸の名前を省く → 優先の低い段を省く
+     * 段の名前は、線を隠さないように、段の上の行（見出しの行）に出す。 */
+    var nameF = fz(fs * 0.78), hdrH = Math.max(nameF * 1.4, fs * 1.1), sGap = fs * 0.2;
+    var tickF = fz(fs * 0.8), axF = fz(fs * 0.84);
+    var axisFull = Math.max(fs * 2.7, fs * 0.3 + tickF * 1.2 + axF * 1.3), axisShort = fs * 0.3 + tickF * 1.35;
+    var stripMin = Math.max(fs * 1.7, 24);      // 段の本体の最小の高さ（y の数字が 2 つ入る）
+    var KEEP = ['bp', 'svo2', 'co', 'fill', 'hr'];     // 残す優先順（酸素の需給の講義なので、血圧の次に混合静脈血酸素飽和度）
+    var laneTop = headH + fs * 0.1;
+    var maxLanes0 = H > fs * 30 ? 3 : H > fs * 18 ? 2 : 1;
+    function layoutFor(lanes, axName, nStrips) {
+      var nl = placeLanes(lanes);
+      var pTop = laneTop + (nl ? nl * laneH + fs * 0.25 : fs * 0.55);
+      var axisH = axName ? axisFull : axisShort;
+      var usable = H - pTop - axisH - nStrips * hdrH - (nStrips - 1) * sGap;
+      return { lanes: lanes, nLanes: nl, plotTop: pTop, axisH: axisH, axName: axName, n: nStrips, usable: usable, ok: usable >= nStrips * stripMin };
+    }
+    var cand = [], lz;
+    for (lz = maxLanes0; lz >= 1; lz--) cand.push([lz, true, 5]);
+    cand.push([0, true, 5], [0, false, 5], [0, false, 4], [0, false, 3], [0, false, 2], [0, false, 1]);
+    var lay = null, ci;
+    for (ci = 0; ci < cand.length && !(lay && lay.ok); ci++) lay = layoutFor(cand[ci][0], cand[ci][1], cand[ci][2]);
+    if (!lay.ok) lay.usable = Math.max(lay.usable, lay.n * 12);   // ここまで低い枠でも、線と軸は描く
+    var plotTop = lay.plotTop, axisH = lay.axisH, usable = lay.usable;
+    var keepIds = KEEP.slice(0, lay.n);
+    var strips = STRIPS.filter(function (s) { return keepIds.indexOf(s.id) >= 0; });
+    var dropped = STRIPS.filter(function (s) { return keepIds.indexOf(s.id) < 0; });
+    st._geo2 = { lanes: lay.nLanes, axName: lay.axName, strips: strips.map(function (s) { return s.id; }), hdrH: hdrH };
+    if (dropped.length && probeK < 0) {
+      // 省いた段を見出しの行に書く（入るときだけ）
+      font(ctx, fs * 0.74, null, false, PK); ctx.fillStyle = th.ink3; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+      var dt = '省いた段：' + dropped.map(function (s) { return s.short || s.name; }).join('、');
+      font(ctx, fs * 0.82, null, false, PK);
+      var usedL = fs * 0.6 + tw(ctx, fitText(ctx, headL, W - fs * 1.2)) + fs * 1.2;
+      font(ctx, fs * 0.74, null, false, PK);
+      if (usedL + tw(ctx, dt) <= W - fs * 0.6) ctx.fillText(dt, W - fs * 0.6, headY);
     }
 
     // 時間幅に入る拍の範囲
@@ -264,12 +302,13 @@
 
     // 時間の目盛り
     var tStep = span <= 60 ? 10 : span <= 180 ? 30 : 60;
+    var wsum = 0; strips.forEach(function (s) { wsum += s.weight; });
     var yy = plotTop;
     var stripBoxes = [];
-    STRIPS.forEach(function (s) {
+    strips.forEach(function (s) {
       var h = usable * s.weight / wsum;
-      stripBoxes.push({ s: s, y0: yy, y1: yy + h });
-      yy += h + gap;
+      stripBoxes.push({ s: s, hy: yy, y0: yy + hdrH, y1: yy + hdrH + h });
+      yy += hdrH + h + sGap;
     });
     var yBottom = stripBoxes[stripBoxes.length - 1].y1;
 
@@ -280,8 +319,9 @@
       var Y = function (v) { return bot - (v - rg.min) / (rg.max - rg.min) * hh; };
 
       // 方眼の目盛り（横）と y の数字
-      var yStep = s.fixed ? (hh > fs * 5.5 ? s.step : hh > fs * 2.8 ? 50 : 100)
-        : PK.niceStep(rg.max - rg.min, Math.max(1, Math.floor(hh / (fs * 2.1))));
+      var labF = fz(fs * 0.78), labGap = Math.max(fs * 0.95, labF * 1.05);
+      var yStep = s.fixed ? (hh > labGap * 5.5 ? s.step : hh > labGap * 2.8 ? 50 : 100)
+        : PK.niceStep(rg.max - rg.min, Math.max(2, Math.floor(hh / Math.max(fs * 2.1, labF * 2.2))));   // 数字は少なくとも 2 つ（0 だけにしない）
       ctx.lineWidth = 1;
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       var lastLabY = Infinity;
@@ -290,10 +330,10 @@
         ctx.strokeStyle = Math.abs(v) < 1e-9 ? th.axis : th.grid;
         ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x1, py); ctx.stroke();
         // 数字：負の数と小数は本文の書体（B612 Mono は記号の後ろが空いて見える）。下から順に、詰まる数字は飛ばす
-        var ly = clamp(py, top + fs * 0.4, bot - fs * 0.1);
-        if (lastLabY - ly < fs * 0.95) continue;
+        var ly = clamp(py, top + labF * 0.45, bot - labF * 0.1);
+        if (lastLabY - ly < labGap) continue;
         var lt = PK.fmtNum(v, yStep).replace('-', '−');
-        font(ctx, fs * 0.78, null, /^[0-9]+$/.test(lt), PK);
+        font(ctx, labF, null, /^[0-9]+$/.test(lt), PK);
         ctx.fillStyle = th.ink3;
         ctx.fillText(lt, x0 - fs * 0.35, ly);
         lastLabY = ly;
@@ -355,19 +395,6 @@
       ctx.setLineDash([]);
       ctx.restore();
 
-      // 段の名前（左上。線と重なるので地の色の箱に入れる）
-      var unitT = '（' + s.unit + '）';
-      font(ctx, fs * 0.78, 600, false, PK);
-      var nameT = s.name;
-      var maxNameW = (x1 - x0) * 0.6;
-      if (tw(ctx, nameT + unitT) > maxNameW && s.short) nameT = s.short;
-      var nt = fitText(ctx, nameT + unitT, maxNameW);
-      var ntw = tw(ctx, nt);
-      ctx.save(); ctx.globalAlpha = 0.85; ctx.fillStyle = th.paper;
-      ctx.fillRect(x0 + 2, top + 1, ntw + fs * 0.6, fs * 1.15); ctx.restore();
-      ctx.fillStyle = th.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-      ctx.fillText(nt, x0 + fs * 0.3, top + fs * 0.12);
-
       // 読み取りの点
       if (probeK >= 0) {
         var pe = tl.h[probeK], ppx = X(tl.t[probeK]);
@@ -382,11 +409,23 @@
         });
       }
 
-      // 値（右の列、または段の右上）
+      // 値（右の列、または見出しの行の右）と段の名前（見出しの行の左。線の上には置かない）
       var src = probeK >= 0 ? tl.h[probeK] : tl.h[tl.n - 1];
-      drawValues(ctx, env, s, src, side, x1, top, bot, colW);
+      var valW = drawValues(ctx, env, s, src, side, x1, top, bot, colW, bx.hy, hdrH);
+      var unitT = '（' + s.unit + '）';
+      font(ctx, nameF, 600, false, PK);
+      var nx = fs * 0.6, maxNameW = x1 - nx - (valW ? valW + fs * 0.8 : 0);
+      var nt = s.name + unitT;
+      if (tw(ctx, nt) > maxNameW && s.short) nt = s.short + unitT;
+      if (tw(ctx, nt) > maxNameW) nt = valW ? unitT : fitText(ctx, nt, maxNameW);
+      if (tw(ctx, nt) <= maxNameW) {
+        var ny = bx.hy + hdrH * 0.55;
+        ctx.save(); ctx.fillStyle = th.paper; ctx.fillRect(nx - 2, ny - nameF * 0.62, tw(ctx, nt) + 4, nameF * 1.24); ctx.restore();
+        ctx.fillStyle = th.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(nt, nx, ny);
+        ctx.textBaseline = 'alphabetic';
+      }
     });
-
     // 時間の目盛りの数字と軸の名前
     // 時刻の数字は本文の書体（B612 Mono はコロンの後ろが空いて「1: 00」に見える）
     font(ctx, fs * 0.8, null, false, PK);
@@ -399,9 +438,11 @@
       if (lx - half < x0 - fs * 1.5 || lx + half > W - 2) continue;
       ctx.fillText(lab, lx, yBottom + fs * 0.3);
     }
-    font(ctx, fs * 0.84, null, false, PK); ctx.fillStyle = th.ink2; ctx.textBaseline = 'bottom';
-    var axT = '経過時間（分:秒。シミュレーターの中の時間）';
-    ctx.fillText(fitText(ctx, axT, x1 - x0), (x0 + x1) / 2, H - fs * 0.1);
+    if (lay.axName) {
+      font(ctx, fs * 0.84, null, false, PK); ctx.fillStyle = th.ink2; ctx.textBaseline = 'bottom';
+      var axT = '経過時間（分:秒。シミュレーターの中の時間）';
+      ctx.fillText(fitText(ctx, axT, x1 - x0), (x0 + x1) / 2, H - fs * 0.1);
+    }
 
     // 印の縦線（段のあいだも通す）と札
     ctx.save();
@@ -453,16 +494,17 @@
     // 記録が時間幅に入りきらないとき（古い履歴は消える）
     if (tFirst > t0 + 1 && tl.n >= 900) {
       font(ctx, fs * 0.72, null, false, PK); ctx.fillStyle = th.ink3; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-      ctx.fillText('残すのは直近 900 拍まで', X(tFirst) + fs * 0.3, plotTop + fs * 1.3);
+      ctx.fillText('残すのは直近 900 拍まで', X(tFirst) + fs * 0.3, stripBoxes[0].y0 + fs * 0.3);
     }
 
     // 書き出しでは、図の外の文脈（いまの状態の名前）を添える
-    st._geo = { x0: x0, x1: x1, t0: t0, t1: t1, tFirst: tFirst, tLast: tLast };
+    st._geo = { x0: x0, x1: x1, t0: t0, t1: t1, tFirst: tFirst, tLast: tLast, lay: st._geo2 };
     ctx.restore();
   }
 
-  // 値の表示。side なら右の列に大きく、そうでなければ段の右上に小さく。
-  function drawValues(ctx, env, s, e, side, x1, top, bot, colW) {
+  // 値の表示。side なら右の列に大きく、そうでなければ段の見出しの行の右に（線の上には置かない）。
+  // 戻り値：見出しの行で使った幅（右の列のときは 0）
+  function drawValues(ctx, env, s, e, side, x1, top, bot, colW, hy, hdrH) {
     var th = env.theme, PK = env.plot, fs = env.fs;
     var items = s.series.map(function (se) {
       return { se: se, txt: fmt(e && e[se.key], se.d), color: th[se.color] || th.ink };
@@ -488,7 +530,7 @@
           numFont(ctx, fs * 0.95, 600, items[1].txt, PK); ctx.fillStyle = items[1].color;
           ctx.fillText(items[1].txt, cx + mw, by + fs * 1.1);
         }
-        return;
+        return 0;
       }
       var n = items.length;
       if (n === 1) {
@@ -499,7 +541,7 @@
         var w1 = tw(ctx, it.txt);
         font(ctx, fs * 0.68, null, false, PK); ctx.fillStyle = th.ink3;
         if (w1 + fs * 0.3 + tw(ctx, s.unit) < colW) ctx.fillText(s.unit, cx + w1 + fs * 0.25, y1);
-        return;
+        return 0;
       }
       // 2 つ（右房圧・左房圧）：名前を添えて 2 行
       var rowH = Math.min(hh / 2, fs * 1.6), f2 = clamp(rowH * 0.78, fs * 0.85, fs * 1.25);
@@ -518,23 +560,23 @@
         if (kx + fs * 1.4 < cx + colW) { ctx.beginPath(); ctx.moveTo(kx, yb - f2 * 0.32); ctx.lineTo(kx + fs * 1.4, yb - f2 * 0.32); ctx.stroke(); }
         ctx.restore();
       });
-      return;
+      return 0;
     }
-    // 狭いとき：段の右上に小さく並べる
-    var f = fs * 0.86, x = x1 - fs * 0.2, y = top + fs * 0.12;
-    ctx.textBaseline = 'top'; ctx.textAlign = 'right';
+    // 狭いとき：見出しの行の右に並べる
+    var f = fs * 0.86, x = x1, y = hy + hdrH * 0.55;
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
     var parts = s.id === 'bp'
       ? [{ t: items[0].txt + '/' + items[2].txt, c: items[0].color }, { t: '（' + items[1].txt + '）', c: items[1].color }]
       : items.map(function (it3, i) { return { t: (i ? ' / ' : '') + (items.length > 1 ? it3.se.lab + ' ' : '') + it3.txt, c: it3.color }; });
     var total = 0;
     parts.forEach(function (p) { numFont(ctx, f, 600, p.t, PK); total += tw(ctx, p.t); });
-    ctx.save(); ctx.globalAlpha = 0.85; ctx.fillStyle = th.paper; ctx.fillRect(x - total - fs * 0.3, y - fs * 0.05, total + fs * 0.5, f * 1.3); ctx.restore();
     for (var i = parts.length - 1; i >= 0; i--) {
       numFont(ctx, f, 600, parts[i].t, PK); ctx.fillStyle = parts[i].c;
       ctx.fillText(parts[i].t, x, y);
       x -= tw(ctx, parts[i].t);
     }
     ctx.textBaseline = 'alphabetic';
+    return total;
   }
 
   /* ---------- 操作 ---------- */

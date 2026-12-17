@@ -58,13 +58,14 @@ module.exports = function (t, u) {
   t.section('反射の出力を集計に出す（B3）');
   var ro = u.settled({ reflex: 0.5, tbv: 4200, mapSet: 90 }, null, 300, 0.0005);
   var out = ro.cycle.reflexOut;
-  t.log('出力：利得 ' + out.gain + '、s ' + out.s.toFixed(3) + '、心拍数の倍率 ' + out.hrMul.toFixed(3) +
+  t.log('出力：利得 ' + out.gain + '、成分 ' + out.sHr.toFixed(3) + ' / ' + out.sRes.toFixed(3) + ' / ' +
+    out.sCon.toFixed(3) + ' / ' + out.sVen.toFixed(3) + '、心拍数の倍率 ' + out.hrMul.toFixed(3) +
     '、体血管抵抗の倍率 ' + out.rasMul.toFixed(3) + '、収縮性の倍率 ' + out.eesMul.toFixed(3) +
     '、無負荷血液量への加算 ' + out.vuAdd.toFixed(0) + ' mL');
   t.ok(out.gain === 0.5 && out.s > 0 && out.hrMul > 1 && out.rasMul > 1 && out.eesMul > 1 &&
     out.vuAdd < 0, '出血では心拍数・抵抗・収縮性が上がり、無負荷血液量が動員される');
-  t.near(out.hrMul, 1 + 0.5 * out.gain * out.s, 1e-12, '心拍数の倍率が式どおり');
-  t.near(out.vuAdd, -700 * out.gain * out.s, 1e-12, '無負荷血液量への加算が式どおり');
+  t.near(out.hrMul, 1 + 0.5 * out.gain * out.sHr, 1e-12, '心拍数の倍率が式どおり（心拍数の成分から）');
+  t.near(out.vuAdd, -700 * out.gain * out.sVen, 1e-12, '無負荷血液量への加算が式どおり（無負荷血液量の成分から）');
   t.ok(ro.lastBeat.reflexOut != null, '拍ごとの集計にも入る');
   t.ok(Math.abs(ro.cycle.hr - D.hr * out.hrMul) < 2,
     '集計の心拍数が「設定 × 倍率」と合う（' + ro.cycle.hr.toFixed(1) + '）');
@@ -208,4 +209,171 @@ module.exports = function (t, u) {
   t.ok(aoBase.on.sbpEject < aoBase.off.sbpEject * 0.95,
     '基準でバルーンにより駆出中の最高圧が 5% 以上下がる（' +
     ((1 - aoBase.on.sbpEject / aoBase.off.sbpEject) * 100).toFixed(1) + '%）');
+
+  // ------------------------------------- C1 反射の成分ごとの応答（第 3 回の修正）
+  t.section('反射の出力は成分ごとに応答の速さが違う（C1）');
+  var tau = Sim.REFLEX_TAU;
+  t.ok(tau && tau.hr === 3 && tau.res === 6 && tau.con === 8 && tau.ven === 20,
+    '時定数は 心拍数 3・体血管抵抗 6・収縮性 8・無負荷血液量 20 秒');
+  /* 反射を入れた直後の応答の順序：心拍数の成分がいちばん早く、無負荷血液量がいちばん遅い。
+   * 同じ向かう先へ違う速さで近づくので、どの時刻でも |s_hr| > |s_res| > |s_con| > |s_ven|。 */
+  var ord = new Sim({ tbv: 4200, reflex: 0, mapSet: 90 });
+  ord.trace = false;
+  ord.settle(80, 0.001, 0.0008);
+  ord.set('reflex', 1);
+  var ordT0 = ord.t, ordOk = true, ordLog = [];
+  /* 向かう先そのものが（血圧が戻るにつれて）動くので、速い成分は行き過ぎてから戻る。
+   * 「順序」を見るのは、向かう先がまだ大きく動かない最初の数秒。
+   * そのあとの様子は下の 30 秒の値で記録しておく。 */
+  [1, 2, 3].forEach(function (sec) {
+    ord.advance(ordT0 + sec - ord.t, 0.001);
+    var o = ord.reflexOutputs();
+    ordLog.push(sec + ' 秒：' + o.sHr.toFixed(3) + ' / ' + o.sRes.toFixed(3) + ' / ' +
+      o.sCon.toFixed(3) + ' / ' + o.sVen.toFixed(3));
+    if (!(o.sHr > o.sRes && o.sRes > o.sCon && o.sCon > o.sVen && o.sVen > 0)) ordOk = false;
+  });
+  ord.advance(ordT0 + 30 - ord.t, 0.001);
+  var o30 = ord.reflexOutputs();
+  ordLog.push('30 秒：' + o30.sHr.toFixed(3) + ' / ' + o30.sRes.toFixed(3) + ' / ' +
+    o30.sCon.toFixed(3) + ' / ' + o30.sVen.toFixed(3));
+  t.log('反射を入れてからの出力（心拍数 / 体血管抵抗 / 収縮性 / 無負荷血液量）：' + ordLog.join('、'));
+  t.ok(ordOk, '心拍数の成分が先に動き、無負荷血液量の成分が最後（入れてから 1・2・3 秒）');
+  t.ok(o30.sVen < o30.sHr * 1.05, '30 秒の時点でも無負荷血液量の成分は心拍数の成分に追いついていない（' +
+    o30.sVen.toFixed(3) + ' と ' + o30.sHr.toFixed(3) + '）');
+  var oEnd = ord.reflexOutputs();
+  t.ok(Math.abs(oEnd.hrMul - (1 + 0.5 * oEnd.gain * oEnd.sHr)) < 1e-12 &&
+    Math.abs(oEnd.rasMul - (1 + 0.6 * oEnd.gain * oEnd.sRes)) < 1e-12 &&
+    Math.abs(oEnd.eesMul - (1 + 0.4 * oEnd.gain * oEnd.sCon)) < 1e-12 &&
+    Math.abs(oEnd.vuAdd - (-700 * oEnd.gain * oEnd.sVen)) < 1e-12,
+    '倍率・加算が成分ごとの実際の出力から作られている');
+  // 反射を入れた瞬間に値が跳ばない（4 成分とも 0 から始まる）
+  var jmp = new Sim({ tbv: 4200, reflex: 0, mapSet: 90 });
+  jmp.trace = false;
+  jmp.settle(80, 0.001, 0.0008);
+  var coBefore = jmp.cycle.co;
+  jmp.set('reflex', 1);
+  var j0 = jmp.reflexOutputs();
+  t.ok(j0.sHr === 0 && j0.sRes === 0 && j0.sCon === 0 && j0.sVen === 0 &&
+    j0.hrMul === 1 && j0.rasMul === 1 && j0.eesMul === 1 && j0.vuAdd === 0,
+    '反射を入れた瞬間は 4 成分とも 0（効き目が跳ばない）');
+  jmp.advance(1.2, 0.001);
+  t.ok(Math.abs(jmp.lastBeat.co - coBefore) / coBefore < 0.05,
+    '入れた直後の 1 拍で流量が 5% 以上跳ばない（' + coBefore.toFixed(3) + ' → ' + jmp.lastBeat.co.toFixed(3) + '）');
+
+  t.section('反射の利得が高くても振動しない（C1）');
+  /* 変更前（成分を分ける前）は、出血 1 L・利得 1 の無呼吸で拍ごとの平均動脈圧が
+   * 58.8〜104.3 mmHg（周期 約 10 秒）で振動していた。成分ごとに時定数を分けたあとは、
+   * 下の条件のどれでも 60 秒の幅が 1 mmHg を超えない。 */
+  function mapBand(params, seconds) {
+    var s = new Sim(params);
+    s.trace = false;
+    s.settle();
+    var lo = Infinity, hi = -Infinity, last = s.beatCount, t0 = s.t;
+    while (s.t - t0 < (seconds || 60)) {
+      s.advance(0.05, 0.001);
+      if (s.beatCount !== last) { last = s.beatCount; lo = Math.min(lo, s.lastBeat.map); hi = Math.max(hi, s.lastBeat.map); }
+    }
+    return { lo: lo, hi: hi, band: hi - lo, s: s };
+  }
+  [['出血 800 mL・利得 1', { tbv: 4200, reflex: 1 }],
+    ['出血 1000 mL・利得 0.7', { tbv: 4000, reflex: 0.7 }],
+    ['出血 1000 mL・利得 1', { tbv: 4000, reflex: 1 }],
+    ['出血 1200 mL・利得 1', { tbv: 3800, reflex: 1 }],
+    ['心嚢液 300 mL・利得 1', { effusion: 300, reflex: 1 }],
+    ['血管拡張・利得 1', { vu: 4300, ras: D.ras * 0.5, reflex: 1 }],
+    ['左心不全・利得 1', { eesLv: 0.9, reflex: 1 }]].forEach(function (c) {
+    var r = mapBand(c[1]);
+    t.ok(r.band < 1, '無呼吸・' + c[0] + '：拍ごとの平均動脈圧の幅が 1 mmHg 未満（' +
+      r.lo.toFixed(1) + '〜' + r.hi.toFixed(1) + '、幅 ' + r.band.toFixed(2) + '）');
+  });
+
+  t.section('落ち着いた値は成分を分ける前と同じ（C1）');
+  /* 変更前（1 つの出力・時定数 3 秒）の実測値。振動していなかった条件だけを並べている
+   * （振動していた条件は「落ち着いた値」が無いので比べられない）。許容 0.5%。 */
+  [['出血 800 mL・利得 0.35', { tbv: 4200, reflex: 0.35 }, 78.19, 4.377],
+    ['出血 800 mL・利得 1', { tbv: 4200, reflex: 1 }, 84.66, 4.590],
+    ['出血 1000 mL・利得 0.35', { tbv: 4000, reflex: 0.35 }, 72.06, 3.834],
+    ['心嚢液 200 mL・利得 1', { effusion: 200, reflex: 1 }, 83.64, 4.049],
+    ['心嚢液 300 mL・利得 1', { effusion: 300, reflex: 1 }, 76.28, 2.951],
+    ['血管拡張・利得 1', { vu: 4300, ras: D.ras * 0.5, reflex: 1 }, 77.95, 6.898],
+    ['左心不全・利得 1', { eesLv: 0.9, reflex: 1 }, 83.37, 4.143]].forEach(function (c) {
+    var s = new Sim(c[1]);
+    s.trace = false;
+    s.settle(400, 0.001, 0.0008);
+    var dm = Math.abs(s.cycle.map - c[2]) / c[2], dc = Math.abs(s.cycle.co - c[3]) / c[3];
+    t.ok(dm < 0.005 && dc < 0.005, c[0] + '：平均動脈圧 ' + s.cycle.map.toFixed(2) + '（変更前 ' + c[2] +
+      '）・流量 ' + s.cycle.co.toFixed(3) + '（変更前 ' + c[3] + '）が 0.5% 以内');
+  });
+
+  t.section('settle は遅い成分が動いている途中で打ち切らない（C1）');
+  var st1 = new Sim({ tbv: 4000, reflex: 1 });
+  st1.trace = false;
+  st1.settle();
+  t.ok(st1.settleInfo.converged, '出血 1000 mL・利得 1 で落ち着いたと判定される（' + st1.settleInfo.beats + ' 拍）');
+  var o1 = st1.reflexOutputs();
+  t.ok(Math.abs(o1.sVen - o1.sHr) < 0.02,
+    '落ち着いたとき、遅い成分と速い成分の出力がほぼそろっている（' + o1.sVen.toFixed(3) + ' と ' + o1.sHr.toFixed(3) + '）');
+  // そのまま 60 秒進めても流量が動かない（本当に定常）
+  var coS = st1.cycle.co;
+  st1.advance(60, 0.001);
+  t.ok(Math.abs(st1.cycle.co - coS) / coS < 0.01,
+    'さらに 60 秒進めても流量が 1% 以上動かない（' + coS.toFixed(3) + ' → ' + st1.cycle.co.toFixed(3) + '）');
+
+  t.section('成分ごとの出力が snapshot で往復する（C1）');
+  var rt = new Sim({ tbv: 4000, reflex: 1 });
+  rt.trace = false;
+  rt.advance(12, 0.001);          // わざと過渡の途中（4 成分の値がばらばら）で写す
+  var ro1 = rt.reflexOutputs();
+  var rt2 = Sim.fromSnapshot(rt.snapshot());
+  var ro2 = rt2.reflexOutputs();
+  t.ok(ro1.sHr !== ro1.sVen, '過渡の途中では成分の値がそろっていない（' + ro1.sHr.toFixed(3) + ' と ' + ro1.sVen.toFixed(3) + '）');
+  t.ok(Math.abs(ro1.sHr - ro2.sHr) < 1e-12 && Math.abs(ro1.sRes - ro2.sRes) < 1e-12 &&
+    Math.abs(ro1.sCon - ro2.sCon) < 1e-12 && Math.abs(ro1.sVen - ro2.sVen) < 1e-12,
+    'snapshot → fromSnapshot で 4 成分とも同じ値に戻る');
+  var cp = rt.copy();
+  t.ok(Math.abs(cp.sVen - rt.sVen) < 1e-12, 'copy() でも同じ');
+  // 古い形（s しか無い snapshot）は 4 成分とも s として読む
+  var oldSnap = rt.snapshot();
+  delete oldSnap.sRes; delete oldSnap.sCon; delete oldSnap.sVen;
+  var rt3 = Sim.fromSnapshot(oldSnap);
+  t.ok(rt3.sRes === rt3.s && rt3.sCon === rt3.s && rt3.sVen === rt3.s,
+    '第 2 段までの snapshot（s だけ）は 4 成分とも s として読む');
+  // 反射を切ると 4 成分とも 0 へ戻る
+  rt.set('reflex', 0);
+  rt.advance(200, 0.001);          // いちばん遅い成分（20 秒）が 1e-4 を切るまで
+  t.ok(rt.s === 0 && rt.sRes === 0 && rt.sCon === 0 && rt.sVen === 0,
+    '反射を切ると 4 成分とも 0 に戻る');
+  rt.reset();
+  t.ok(rt.s === 0 && rt.sRes === 0 && rt.sCon === 0 && rt.sVen === 0, 'reset で 4 成分とも 0');
+  var rs = new Sim({ tbv: 4000, reflex: 1 });
+  rs.trace = false;
+  rs.advance(10, 0.001);
+  rs.reseed(12345);
+  t.ok(isFinite(rs.sVen) && rs.sVen !== 0, 'reseed は反射の出力を壊さない');
+
+  t.section('掃引は成分ごとの「いま効いている値」を固定する（C1）');
+  var sw0 = new Sim({ tbv: 4000, reflex: 1 });
+  sw0.trace = false;
+  sw0.advance(12, 0.001);
+  // effective() は 1 ステップ前の成分の値で作られているので、ここで作り直してから比べる
+  var eNow = sw0.effective(), oNow = sw0.reflexOutputs();
+  var dNow = Sim.DEFAULTS;
+  t.ok(Math.abs(eNow.hr - dNow.hr * oNow.hrMul) < 1e-9 &&
+    Math.abs(eNow.ras - dNow.ras * oNow.rasMul) < 1e-9 &&
+    Math.abs(eNow.vu - (dNow.vu + oNow.vuAdd)) < 1e-9,
+    '「いま効いている値」が成分ごとの倍率・加算と一致する');
+  var swT = Eq.sweep(sw0, {});
+  var p0 = null;
+  swT.points.forEach(function (pt) { if (Math.abs(pt.dv) < 1e-9) p0 = pt; });
+  t.ok(p0 != null && isFinite(p0.co), '過渡の途中でも掃引の差 0 の点が求まる（流量 ' + (p0 ? p0.co.toFixed(3) : '—') + ' L/分）');
+  var swSettled = new Sim({ tbv: 4000, reflex: 1 });
+  swSettled.trace = false;
+  swSettled.settle();
+  var swS = Eq.sweep(swSettled, {}), pS = null;
+  swS.points.forEach(function (pt) { if (Math.abs(pt.dv) < 1e-9) pS = pt; });
+  t.ok(Math.abs(pS.co - swSettled.cycle.co) < 0.02,
+    '落ち着いたあとの掃引は平衡点を通る（曲線 ' + pS.co.toFixed(3) + '、周期平均 ' + swSettled.cycle.co.toFixed(3) + ' L/分）');
+  t.log('過渡の途中に求めた曲線の差 0 の点は ' + p0.co.toFixed(3) + ' L/分で、そのときの周期平均（' +
+    sw0.cycle.co.toFixed(3) + '）とは ' + Math.abs(p0.co - sw0.cycle.co).toFixed(3) +
+    ' L/分 違う（反射が動いている途中なので、曲線は「いまの効き目で固定した世界」の平衡を指す）');
 };

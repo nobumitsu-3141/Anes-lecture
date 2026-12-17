@@ -155,14 +155,18 @@ module.exports = function (t, u) {
     t.ok(ok, c[0] + '：非数なし・容量は負にならない・保存される（Vs ' + s.vsept.toFixed(2) + ' mL）');
   });
 
-  t.section('速さ（中隔の連立を入れても 10 秒ぶんが 150 ミリ秒未満）');
-  /* 絶対時間の上限は「ほかに重い処理が同時に走っていない」前提の目安。
-   * 3 回測っていちばん速かった回で判定する（測定の揺れで落ちないように）。 */
+  t.section('速さ（中隔の連立の重さ）');
+  /* 絶対時間の上限（10 秒ぶんが 150 ミリ秒未満）は **まっさらなプロセスで測る** ことが前提なので、
+   * `test/perf.js` に移した（このファイルは 1 つのプロセスでまとめて走るため、終盤では
+   * 積み上がった山の掃除に時間を取られて 1.5 倍ほど遅く出る。第 3 回の修正 C3）。
+   * ここでは、ほかの処理の影響を受けにくい量（連立の反復の回数・中隔なしに対する比）で見る。
+   * どちらも「連立の手順が無駄になった」ときには落ち、機械の負荷では落ちない。 */
   function timeIt(p) {
     var s = new Sim(p);
+    s.trace = false;
     s.settle(20);
     var ms = [], iter = 0, i, t0;
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 6; i++) {
       s._septIter = 0;
       t0 = Date.now();
       s.advance(10, 0.001);
@@ -174,9 +178,11 @@ module.exports = function (t, u) {
   var tOn = timeIt({}), tOff = timeIt({ septOn: 0 }), tHard = timeIt({ rap: D.rap * 8, vent: 'ppv', hr: 140 });
   t.log('中隔あり ' + tOn.all.join(' / ') + ' ミリ秒（1 回の連立あたり ' + tOn.iter.toFixed(2) + ' 反復）、' +
     '中隔なし ' + tOff.ms + ' ミリ秒、右室圧負荷＋陽圧換気＋頻脈 ' + tHard.ms + ' ミリ秒');
-  t.ok(tOn.ms < 150, '中隔ありで 10 秒ぶんが 150 ミリ秒未満（' + tOn.ms + '）');
-  t.ok(tHard.ms < 150, '厳しい条件でも 150 ミリ秒未満（' + tHard.ms + '）');
+  t.ok(tOn.ms < tOff.ms * 2, '中隔の連立を入れても、中隔なしの 2 倍未満の時間で進む（' +
+    tOn.ms + ' 対 ' + tOff.ms + ' ミリ秒）');
+  t.ok(tHard.ms < tOff.ms * 2.5, '厳しい条件でも中隔なしの 2.5 倍未満（' + tHard.ms + ' 対 ' + tOff.ms + ' ミリ秒）');
   t.ok(tOn.iter < 4, '連立 1 回あたりの反復が 4 回未満（' + tOn.iter.toFixed(2) + '）');
+  t.ok(tHard.iter < 5, '厳しい条件でも連立 1 回あたりの反復が 5 回未満（' + tHard.iter.toFixed(2) + '）');
   t.ok(tOn.bisect === 0 && tHard.bisect === 0, '二分法に落ちずに解けている');
 
   t.section('集計に Vs が出る');

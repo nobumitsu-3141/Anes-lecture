@@ -15,6 +15,11 @@
   var FONT_UI = '"IBM Plex Sans JP", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif';
   var FONT_NUM = '"B612 Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 
+  /* 図の中の文字の大きさの下限（px）。プロジェクターで読めるように、どの文字もこれより小さく描かない。
+   * 入りきらない注記は、小さくするのではなく省く（図ごとに優先順位を決める）。 */
+  var MIN_FONT = 11;
+  function fz(v) { return Math.max(MIN_FONT, v); }
+
   /* ---------- 色 ---------- */
 
   // CSS のトークンから図の色を読み取る。テーマが変わったら呼び直す。
@@ -127,6 +132,31 @@
     return t + '…';
   }
 
+  /* ---------- 縦に並べた図の左の余白 ----------
+   * 目盛りの数字の幅の最大＋軸の名前の列から、左の余白（x0）を求める。
+   * axes: [{ min, max, step?, fmt?, label?, h（段の高さ px の見積もり） }]。全部の段に同じ値を padLeft で渡すと、横の位置がそろう。 */
+  function leftMargin(ctx, fs, axes) {
+    var tf = fz(fs * 0.88), need = 0, anyLabel = false;
+    ctx.save();
+    (axes || []).forEach(function (a) {
+      if (!a) return;
+      if (a.label || a.short) anyLabel = true;
+      var lo = a.min, hi = a.max;
+      if (!(hi > lo)) hi = lo + 1;
+      var st = a.step || niceStep(hi - lo, Math.max(2, Math.floor((a.h || 100) / (fs * 3.0))));
+      var f = a.fmt || function (v) { return fmtNum(v, st); };
+      for (var v = Math.ceil(lo / st - 1e-9) * st; v <= hi + 1e-9; v += st) {
+        var t = String(f(v));
+        ctx.font = tf + 'px ' + (t.indexOf('.') >= 0 ? FONT_UI : FONT_NUM);
+        need = Math.max(need, ctx.measureText(t).width);
+      }
+    });
+    ctx.restore();
+    // 軸の名前は x = fs から幅 fz(fs*0.95) の列に縦書きで置かれる（plot の描き方）。目盛りの数字はその右に fs*0.35 空けて置く
+    var lab = anyLabel ? fs * 0.95 + fz(fs * 0.95) : 0;
+    return Math.max(fs * 2.4, need + fs * 0.45 + fs * 0.35) + lab;
+  }
+
   /* ---------- 図の本体 ---------- */
 
   /* plot(ctx, spec) で図を 1 枚作る。
@@ -138,8 +168,11 @@
    *   x, y        { min, max, label, step?, fmt?, zero?, grid? }
    *   legend      [{ text, color, dash?, lw?, marker?('dot'|'square'|'none'), fill? }]
  *   legendPos   'auto'（既定。背が低く横に広いときは右の列）| 'top' | 'side'
-   *   title       図の中に出す小さな見出し（省略可）
+   *   title       図の中に出す小さな見出し（省略可。'\n' で複数行）
    *   padRight    右側に余分に空ける幅（省略可）
+   *   padLeft     左の余白（図の枠の左端 x0）を固定する（省略可）。縦に並べた複数の図の時間軸をそろえるときに使う。
+   *               leftMargin() で全部の段の目盛りの幅を測って、同じ値を渡す。
+   *   x.short, y.short  狭くて軸の名前を落とすときに、代わりに出す短い名前（単位だけなど。省略可）
    */
   function plot(ctx, spec) {
     var th = spec.theme, W = spec.w, H = spec.h;
@@ -154,9 +187,9 @@
     // 凡例は図の外に置く。ふつうは上の帯に折り返して並べる。
     // 背が低く横に広い図（講義のプロジェクターで 4 枚並べたときなど）では、右の列に縦に並べて、図の高さを守る。
     var legend = (spec.legend || []).filter(function (it) { return it && it.text; });
-    var lf = fs * 0.92, rowH = fs * 1.5, keyW = fs * 2.0, gapW = fs * 1.5;
+    var lf = fz(fs * 0.92), rowH = Math.max(fs * 1.5, lf * 1.4), keyW = fs * 2.0, gapW = fs * 1.5;
     ctx.font = lf + 'px ' + FONT_UI;
-    var mL = fs * 3.6 + (ya.label ? fs * 1.2 : 0);
+    var mL = spec.padLeft != null ? spec.padLeft : fs * 3.6 + (ya.label ? fs * 1.2 : 0);
     var mR = fs * 1.2 + (spec.padRight || 0);
     var mB = fs * (xa.label ? 3.0 : 1.8);
     var avail = Math.max(40, W - mL - mR);
@@ -168,11 +201,13 @@
       it._x = x; rows[rows.length - 1].push(it); x += it._w;
     }
     var legH = legend.length ? rows.length * rowH + fs * 0.3 : 0;
-    var topH = fs * (spec.title ? 2.0 : 0.9);
+    // 題は改行（\n）で複数行にできる（1 行のときは従来どおり）
+    var tLines = spec.title ? String(spec.title).split('\n') : [], tExtra = Math.max(0, tLines.length - 1) * fz(fs) * 1.3;
+    var topH = fs * (spec.title ? 2.0 : 0.9) + tExtra;
     if (legend.length > 1 && spec.legendPos !== 'top' && W > 300
         && (spec.legendPos === 'side' || legH > (H - topH - mB) * 0.3)) {
       // 右の列：文字を少し小さくし、入りきらない長さは省略記号で切る
-      var sf = fs * 0.84, sRow = sf * 1.45, sKey = fs * 1.6;
+      var sf = fz(fs * 0.84), sRow = sf * 1.45, sKey = fs * 1.6;
       ctx.font = sf + 'px ' + FONT_UI;
       var maxT = 0;
       for (i = 0; i < legend.length; i++) maxT = Math.max(maxT, ctx.measureText(legend[i].text).width);
@@ -195,13 +230,15 @@
       if (r1) r1.legendDropped = legend.length > 0;
       return r1;
     }
-    if ((y0 - y1 < 40 || x1 - x0 < 90) && (xa.label || ya.label)) {
+    if ((y0 - y1 < 40 || x1 - x0 < 90) && (xa.label || ya.label) && !spec.noShrink) {
       ctx.restore();
       var s2 = {}; for (var kk2 in spec) s2[kk2] = spec[kk2];
       s2.legend = []; s2.title = null;
       s2.legendDropped = legend.length > 0;
-      s2.x = { min: xa.min, max: xa.max, step: xa.step, fmt: xa.fmt, grid: xa.grid, zero: xa.zero };
-      s2.y = { min: ya.min, max: ya.max, step: ya.step, fmt: ya.fmt, grid: ya.grid, zero: ya.zero };
+      // 軸の名前は落とす。短い名前（単位だけなど）があれば、それを出す
+      s2.x = { min: xa.min, max: xa.max, step: xa.step, fmt: xa.fmt, grid: xa.grid, zero: xa.zero, label: xa.short || null };
+      s2.y = { min: ya.min, max: ya.max, step: ya.step, fmt: ya.fmt, grid: ya.grid, zero: ya.zero, label: ya.short || null };
+      s2.noShrink = true;
       return plot(ctx, s2);
     }
     if (x1 - x0 < 20 || y0 - y1 < 20) { ctx.restore(); return null; }
@@ -216,10 +253,10 @@
 
     // 題名
     if (spec.title) {
-      ctx.font = '600 ' + (fs * 1.0) + 'px ' + FONT_UI;
+      ctx.font = '600 ' + fz(fs * 1.0) + 'px ' + FONT_UI;
       ctx.fillStyle = th.ink2;
       ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-      ctx.fillText(spec.title, x0, fs * 0.3);
+      for (var tl = 0; tl < tLines.length; tl++) ctx.fillText(tLines[tl], x0, fs * 0.3 + tl * fz(fs) * 1.3);
     }
 
     // 凡例
@@ -228,7 +265,7 @@
     for (var r = 0; r < rows.length; r++) {
       for (i = 0; i < rows[r].length; i++) {
         var L = rows[r][i];
-        var lx = x0 + L._x, ly = fs * (spec.title ? 1.9 : 0.5) + (r + 0.55) * rowH;
+        var lx = x0 + L._x, ly = fs * (spec.title ? 1.9 : 0.5) + tExtra + (r + 0.55) * rowH;
         ctx.strokeStyle = L.color; ctx.fillStyle = L.color;
         ctx.lineWidth = L.lw || lw;
         ctx.setLineDash(L.dash || []);
@@ -281,7 +318,7 @@
     // 目盛りの数字は B612 Mono。ただし小数点を含む軸は本文の書体にする（B612 Mono は小数点の後ろが空いて「5. 0」に見える）
     function tickFont(fmt, lo, step) {
       var probe = String(fmt(Math.ceil(lo / step - 1e-9) * step + step));
-      return (fs * 0.88) + 'px ' + (probe.indexOf('.') >= 0 ? FONT_UI : FONT_NUM);
+      return fz(fs * 0.88) + 'px ' + (probe.indexOf('.') >= 0 ? FONT_UI : FONT_NUM);
     }
     if (xa.grid !== false) {
       ctx.font = tickFont(fmtX, xmin, xs);
@@ -308,7 +345,7 @@
 
     // 軸の名前
     ctx.fillStyle = th.ink2;
-    ctx.font = (fs * 0.95) + 'px ' + FONT_UI;
+    ctx.font = fz(fs * 0.95) + 'px ' + FONT_UI;
     if (xa.label) {
       ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
       ctx.fillText(xa.label, (x0 + x1) / 2, H - fs * 0.15);
@@ -438,7 +475,8 @@
     p.note = function (xv, yv, text, o) {
       o = o || {};
       var px = X(xv), py = Y(yv);
-      var size = o.size || fs * 0.92;
+      var size = fz(o.size || fs * 0.92);
+      p.lastNote = null;
       ctx.save();
       ctx.font = (o.weight ? o.weight + ' ' : '') + size + 'px ' + (o.mono ? numFont(text) : FONT_UI);
       var tw = ctx.measureText(text).width, thh = size * 1.25;
@@ -490,6 +528,7 @@
       if (rc.y + rc.h > y0) dy = y0 - (rc.y + rc.h);
       rc.x += dx; rc.y += dy;
       placed.push(rc);
+      p.lastNote = rc;      // 置いた四角（描かなかったときは null）
       if (o.box) {
         ctx.fillStyle = th.paper;
         ctx.globalAlpha = o.boxAlpha != null ? o.boxAlpha : 0.82;
@@ -530,7 +569,7 @@
       o = o || {};
       rows = (rows || []).filter(function (r) { return r; });
       if (!rows.length) return null;
-      var size = o.size || fs * 0.86, k, r;
+      var size = fz(o.size || fs * 0.86), k, r;
       var maxW = o.maxW || (x1 - x0) * 0.6;
       var meas = function (sz) {
         var lw0 = 0, vw0 = 0, hw0 = 0;
@@ -542,7 +581,7 @@
           var vt = (r.value == null ? '—' : String(r.value));
           ctx.font = '600 ' + sz + 'px ' + numFont(vt);
           var vw = ctx.measureText(vt).width;
-          ctx.font = sz * 0.86 + 'px ' + FONT_UI;
+          ctx.font = fz(sz * 0.86) + 'px ' + FONT_UI;
           if (r.unit) vw += sz * 0.3 + ctx.measureText(r.unit).width;
           vw0 = Math.max(vw0, vw);
         }
@@ -550,13 +589,16 @@
       };
       ctx.save();
       var m0 = meas(size);
-      if (m0.w > maxW) { size = Math.max(fs * 0.6, size * maxW / m0.w); m0 = meas(size); }
+      if (m0.w > maxW) { size = fz(Math.max(fs * 0.6, size * maxW / m0.w)); m0 = meas(size); }
       var rowH = size * 1.42, bw = m0.w, bh = rows.length * rowH + size * 0.5;
       var corner = o.corner || 'tr', inset = o.inset != null ? o.inset : fs * 0.35;
       var bx = corner.charAt(1) === 'r' ? x1 - bw - inset : x0 + inset;
       var by = corner.charAt(0) === 't' ? y1 + inset : y0 - bh - inset;
       if (o.x != null) bx = o.x;
       if (o.y != null) by = o.y;
+      // o.dry：大きさと位置だけ測って描かない（置き場所を選ぶため）。o.maxW・o.maxH に入らないときは null を返す（o.fitOnly）
+      if (o.fitOnly && (bw > maxW + 0.5 || (o.maxH != null && bh > o.maxH))) { ctx.restore(); return null; }
+      if (o.dry) { ctx.restore(); return { x: bx, y: by, w: bw, h: bh, size: size }; }
       ctx.globalAlpha = o.boxAlpha != null ? o.boxAlpha : 0.9;
       ctx.fillStyle = th.paper;
       ctx.fillRect(bx, by, bw, bh);
@@ -588,7 +630,7 @@
         ctx.fillText(r.label || '', tx, cy);
         var vtx = r.value == null ? '—' : String(r.value), rx = bx + bw - size * 0.55;
         if (r.unit) {
-          ctx.font = size * 0.86 + 'px ' + FONT_UI; ctx.fillStyle = th.ink3; ctx.textAlign = 'right';
+          ctx.font = fz(size * 0.86) + 'px ' + FONT_UI; ctx.fillStyle = th.ink3; ctx.textAlign = 'right';
           ctx.fillText(r.unit, rx, cy);
           rx -= ctx.measureText(r.unit).width + size * 0.3;
         }
@@ -606,7 +648,7 @@
      * o.inside が真なら図の内側の右端に置く（余白が無いとき）。 */
     p.endLabels = function (items, o) {
       o = o || {};
-      var size = o.size || fs * 0.86, gap = size * 1.18, k;
+      var size = fz(o.size || fs * 0.86), gap = size * 1.18, k;
       var list = (items || []).filter(function (it) { return it && isFinite(it.y) && it.text; }).map(function (it) {
         return { y: Math.max(y1 + gap / 2, Math.min(y0 - gap / 2, Y(it.y))), text: it.text, color: it.color, weight: it.weight };
       });
@@ -653,6 +695,10 @@
     niceStep: niceStep,
     fmtNum: fmtNum,
     FONT_UI: FONT_UI,
-    FONT_NUM: FONT_NUM
+    FONT_NUM: FONT_NUM,
+    MIN_FONT: MIN_FONT,
+    fz: fz,
+    fitText: fitText,
+    leftMargin: leftMargin
   };
 });

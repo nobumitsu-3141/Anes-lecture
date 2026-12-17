@@ -15,6 +15,7 @@
   if (!App) return;
 
   var LPM = 60 / 1000;           // mL/秒 → L/分
+  var MIN_FONT = 11;             // 図の中の文字の下限（px）。入らない札は小さくせずに省く
   var TAU = Math.PI * 2;
 
   /* ---------- 小さな道具 ---------- */
@@ -485,6 +486,9 @@
       if (fin(qpm) && Math.abs(qpm) > 0.5) { arrowsOn(ctx, g.capP[1], qpm > 0 ? 1 : -1, C.ven, g.pw, [0.1]); arrowsOn(ctx, g.capP[1], qpm > 0 ? 1 : -1, C.art, g.pw, [0.9]); }
     }
 
+    /* --- 大動脈内バルーン（下行大動脈の中。拡張期に膨らむ） --- */
+    var balloon = ok && num(eff.iabp, 0) > 0 ? drawBalloon(ctx, env, g, S, hits, still) : null;
+
     /* --- 心臓 --- */
     var heart = ok ? drawHeart(ctx, env, g, S, hits, C, still) : null;
 
@@ -496,7 +500,7 @@
         var col = vk === 'tv' ? C.ven : C.art;
         if (!still) {
           var qv = num(Q[vk], 0);
-          particles(ctx, tr, adv('v' + vk, qv * 1.6, tr.len), spacing * 0.9, rP * 0.9, col, null, 0, Math.abs(qv) > 3);
+          particles(ctx, tr, adv('v' + vk, qv, tr.len), spacing * 0.9, rP * 0.9, col, null, 0, Math.abs(qv) > 3);
         } else arrowsOn(ctx, tr, 1, col, g.pw * 0.9, [0.72]);
       });
     }
@@ -505,7 +509,7 @@
     if (heart) drawValves(ctx, env, g, heart, C, still);
 
     /* --- 札 --- */
-    if (ok) drawLabels(ctx, env, g, S, heart, still, showLabels, showTanks);
+    if (ok) drawLabels(ctx, env, g, S, heart, still, showLabels, showTanks, balloon);
 
     /* --- 凡例 --- */
     drawLegend(ctx, env, g, C, still, showTanks);
@@ -666,14 +670,24 @@
     var tg = tankGeom(g, k, Cc), T = g.tanks[k];
     var col = info.blood === 'a' ? th.lv : (th.rv2 || th.rv);
     var trans = fin(vol) && fin(Cc) && Cc > 0 ? vol / Cc : NaN;          // 水位（mmHg）＝ 負荷血液量 ÷ コンプライアンス
+    // 大動脈内バルーンパンピング：体動脈の圧は（血液の量 ＋ バルーンの体積）÷ コンプライアンス（計算と同じ式）。
+    // バルーンのぶんを別の色の帯として血液の上に積む。動く絵ではいまの体積（圧 × コンプライアンス − 血液の量）、
+    // 静止画では 1 拍の平均の体積。帯の上端が圧で、平均の破線（平均動脈圧）と平均で一致する。
+    var vbal = 0;
+    if (k === 'AS' && num(eff.iabp, 0) > 0 && fin(Cc) && Cc > 0) {
+      vbal = env.exporting || !fin(pr) ? num(beat.iabpMean, 0) : Math.max(0, pr * Cc - vol);
+      if (!fin(vbal) || vbal < 0) vbal = 0;
+    }
+    var balP = vbal / (Cc > 0 ? Cc : 1);
     var unstr = k === 'VS' && fin(eff.vu) && fin(Cc) && Cc > 0 ? eff.vu / Cc : 0;
     // 目盛りの上限（広げるのはすぐ、縮めるのはゆっくり）
     var mean = k === 'AS' ? num(beat.map, NaN) : NaN;
-    var need = Math.max(unstr + Math.max(num(trans, 0), num(mean, 0)) * 1.12, T.floor);
+    var need = Math.max(unstr + Math.max(num(trans, 0) + balP, num(mean, 0)) * 1.12, T.floor);
     var full = env.plot && env.plot.autoMax && !env.exporting ? env.plot.autoMax(S.scale, k, need, T.step, T.floor) : Math.max(T.floor, Math.ceil(need / T.step) * T.step);
     var Hh = tg.bottom - tg.top, ppx = Hh / full;
     var yDiv = tg.bottom - unstr * ppx;
     var yLev = fin(trans) ? Math.max(tg.top - lw * 2, yDiv - Math.max(0, trans) * ppx) : yDiv;
+    var yBal = balP > 0 ? Math.max(tg.top - lw * 2, yLev - balP * ppx) : yLev;      // バルーンの帯の上端（＝圧）
 
     ctx.save();
     if (showTanks) {
@@ -691,6 +705,17 @@
       }
       ctx.fillStyle = rgba(col, 0.30 * g.fillA);
       ctx.fillRect(tg.x, yLev, tg.w, yDiv - yLev);
+      if (yBal < yLev) {
+        // バルーンのぶん（別の色の帯。細い斜線で血液と区別）
+        ctx.save();
+        ctx.fillStyle = rgba(th.aux, 0.35 * g.fillA); ctx.fillRect(tg.x, yBal, tg.w, yLev - yBal);
+        ctx.beginPath(); ctx.rect(tg.x, yBal, tg.w, yLev - yBal); ctx.clip();
+        ctx.strokeStyle = rgba(th.aux, 0.9); ctx.lineWidth = 1; ctx.beginPath();
+        for (var bx = tg.x - (yLev - yBal); bx < tg.x + tg.w; bx += Math.max(4, lw * 2.6)) { ctx.moveTo(bx, yLev); ctx.lineTo(bx + (yLev - yBal), yBal); }
+        ctx.stroke(); ctx.restore();
+        ctx.strokeStyle = th.aux; ctx.lineWidth = lw * 1.1;
+        ctx.beginPath(); ctx.moveTo(tg.x, yBal); ctx.lineTo(tg.x + tg.w, yBal); ctx.stroke();
+      }
       // 水面
       ctx.strokeStyle = col; ctx.lineWidth = lw * 1.3;
       ctx.beginPath(); ctx.moveTo(tg.x, yLev); ctx.lineTo(tg.x + tg.w, yLev); ctx.stroke();
@@ -713,7 +738,7 @@
       ctx.strokeStyle = th.ink2; ctx.lineWidth = lw * 1.1; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.moveTo(tg.x, tg.top); ctx.lineTo(tg.x, tg.bottom); ctx.lineTo(tg.x + tg.w, tg.bottom); ctx.lineTo(tg.x + tg.w, tg.top); ctx.stroke();
       // 目盛り（0 と上限）
-      var sf = Math.max(9, fs * 0.72);
+      var sf = Math.max(MIN_FONT, fs * 0.72);
       ctx.font = font(env, sf, 400, true);
       ctx.fillStyle = th.ink3;
       ctx.strokeStyle = th.ink3; ctx.lineWidth = 1;
@@ -749,14 +774,15 @@
       ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke();
     }
     ctx.restore();
-    S['tank' + k] = { x: tg.x, w: tg.w, top: tg.top, bottom: tg.bottom, yLev: yLev, yDiv: yDiv };
+    S['tank' + k] = { x: tg.x, w: tg.w, top: tg.top, bottom: tg.bottom, yLev: yLev, yDiv: yDiv, yBal: yBal, vbal: vbal };
     hits.push({ kind: 'rect', x: tg.x - 4, y: tg.top - 4, w: tg.w + 8, h: tg.bottom - tg.top + 8, z: 5, info: function () {
       var l = [['負荷血液量（いま）', fmt(vol, 0) + ' mL'], ['圧（いま）', fmt(pr, 1) + ' mmHg']];
       if (k !== 'AS' && k !== 'VS') l.push(['壁の内外の圧差', fmt(trans, 1) + ' mmHg']);
       if (k === 'AS' && fin(beat.sbp)) l.push(['収縮期／拡張期（平均）', fmt(beat.sbp, 0) + '／' + fmt(beat.dbp, 0) + '（' + fmt(beat.map, 0) + '）mmHg']);
       if (k === 'VS' && fin(eff.vu)) l.push(['無負荷血液量', fmt(eff.vu, 0) + ' mL']);
+      if (vbal > 0 || (k === 'AS' && num(eff.iabp, 0) > 0)) l.push(['バルーンの体積（いま／1 拍の平均）', fmt(vbal, 0) + '／' + fmt(num(beat.iabpMean, NaN), 0) + ' mL']);
       l.push(['コンプライアンス', fmt(Cc, Cc < 10 ? 2 : 0) + ' mL/mmHg']);
-      return { title: info.name + 'の水槽', lines: l, note: '水位 ＝ 負荷血液量 ÷ コンプライアンス。' + info.note };
+      return { title: info.name + 'の水槽', lines: l, note: (vbal > 0 ? '水位 ＝（負荷血液量 ＋ バルーンの体積）÷ コンプライアンス。斜線の帯がバルーンのぶん。' : '水位 ＝ 負荷血液量 ÷ コンプライアンス。') + info.note };
     } });
   }
 
@@ -782,6 +808,36 @@
       var b = env.beat || {};
       return { title: name, lines: [['流量（1 拍の平均）', fmt(num(b[q], NaN), 2) + ' L/分'], ['設定', fmt(num((env.effective || {})[q], NaN), 1) + ' L/分']] };
     } });
+  }
+
+  /* ---------- 大動脈内バルーン ---------- */
+
+  // 下行大動脈（大動脈の右端を下りる所）に細長い風船を描く。太さはバルーンの体積に比例（拡張期に膨らみ、収縮の前にしぼむ）。
+  // 動きを減らす設定・止まっているとき・書き出しでは、1 拍の平均の体積で静止させる。
+  function drawBalloon(ctx, env, g, S, hits, still) {
+    var th = env.theme, lw = env.lw, eff = env.effective || {}, beat = env.beat || {};
+    var full = num(eff.iabpVol, 40) * clamp(num(eff.iabp, 0), 0, 1);
+    var tAS = S.tankAS, vb = still ? num(beat.iabpMean, NaN) : (tAS ? num(tAS.vbal, NaN) : NaN);
+    if (!fin(vb)) vb = num(beat.iabpMean, 0);
+    var frac = full > 0 ? clamp(vb / full, 0, 1) : 0;
+    var x = g.aortaX, yA = g.archY + g.pwBig * 2.2, yB = g.tanks.AS.top - g.pwBig * 0.6;
+    if (!(yB - yA > g.pwBig * 3)) return null;
+    var y0 = yA + (yB - yA) * 0.08, y1 = yA + (yB - yA) * 0.62;
+    var hw = g.pwBig * (0.22 + 0.62 * frac);          // 半分の幅
+    ctx.save();
+    // カテーテル（細い線）
+    ctx.strokeStyle = th.ink2; ctx.lineWidth = Math.max(1, lw * 0.6);
+    ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x, yB + g.pwBig * 0.4); ctx.stroke();
+    // 風船
+    ctx.beginPath(); ctx.ellipse(x, (y0 + y1) / 2, hw, (y1 - y0) / 2, 0, 0, TAU);
+    ctx.fillStyle = rgba(th.aux, 0.35 + 0.35 * frac); ctx.fill();
+    ctx.strokeStyle = th.ink2; ctx.lineWidth = Math.max(1, lw * 0.8); ctx.stroke();
+    ctx.restore();
+    hits.push({ kind: 'rect', x: x - g.pwBig, y: y0 - 2, w: g.pwBig * 2, h: y1 - y0 + 4, z: 7, info: function () {
+      return { title: '大動脈内バルーンパンピング', lines: [['バルーンの体積（いま）', fmt(vb, 0) + ' mL'], ['1 拍の平均', fmt(num(beat.iabpMean, NaN), 0) + ' mL'], ['いちばん膨らんだとき', fmt(num(beat.iabpMax, NaN), 0) + ' mL']],
+        note: '拡張期に膨らんで大動脈の圧を押し上げ、心室が収縮する前にしぼみます。' };
+    } });
+    return { x: x, y0: y0, y1: y1, hw: g.pwBig * 0.84 };
   }
 
   /* ---------- 心臓 ---------- */
@@ -936,55 +992,99 @@
 
   /* ---------- 札 ---------- */
 
-  function drawLabels(ctx, env, g, S, heart, still, showLabels, showTanks) {
+  function drawLabels(ctx, env, g, S, heart, still, showLabels, showTanks, balloon) {
     var th = env.theme, fs = env.fs, lw = env.lw, nw = env.now, eff = env.effective || {}, beat = env.beat || {};
-    var small = Math.max(9.5, fs * 0.82), big = fs * 0.95;
-    var mono = env.plot && env.plot.FONT_NUM;
+    // 文字の下限は 11px。入らない札は小さくせずに省く（数値と名前 ＞ 流量 ＞ 補足の順に残す）
+    var small = Math.max(MIN_FONT, fs * 0.82), big = Math.max(MIN_FONT, fs * 0.95);
     var qm = beat.qMean || {};
-    // 細かさ：2 ＝広い、1 ＝中くらい、0 ＝狭い（名前と主な値だけ）
-    var det = g.W >= 600 && g.H >= 330 ? 2 : (g.W >= 430 ? 1 : 0);
+    // 細かさ：2 ＝広い、1 ＝中くらい、0 ＝狭い（名前と主な値だけ）。文字の大きさに対する図の広さで決める
+    // （講義向けの表示で文字が大きいときは、同じ広さでも細かさを下げる）
+    var fsRef = Math.max(1, small / 11.9);
+    var det = g.W / fsRef >= 600 && g.H / fsRef >= 330 ? 2 : (g.W / fsRef >= 430 ? 1 : 0);
+    var placed = [];          // 置いた札の四角（札どうしが重ならないように）
     ctx.save();
     ctx.textBaseline = 'alphabetic';
 
+    // 札どうしは横に文字半分ほど空ける（隣の札とつながって 1 つの札に読めないように）
+    var gapX = small * 0.6;
+    function overlapsAny(r) {
+      for (var i = 0; i < placed.length; i++) {
+        var q = placed[i];
+        if (r.x < q.x + q.w + gapX && q.x < r.x + r.w + gapX && r.y < q.y + q.h && q.y < r.y + r.h) return true;
+      }
+      return false;
+    }
+    function inFrame(r) { return r.x >= 1 && r.x + r.w <= g.w - 1 && r.y >= 1 && r.y + r.h <= g.legendY - g.legendH * 0.5; }
+    // 札の四角（x, y は基線の位置）
+    function rectOf(str, x, y, o) {
+      o = o || {};
+      var sz = o.size || small;
+      ctx.font = font(env, sz, o.weight || 400, o.mono);
+      var wdt = ctx.measureText(str).width;
+      var lx = o.align === 'center' ? x - wdt / 2 : (o.align === 'right' ? x - wdt : x);
+      return { x: lx - 2, y: y - sz * 0.92, w: wdt + 4, h: sz * 1.22, tw: wdt };
+    }
     // 文字の背に地の色を敷いて、線と重なっても読めるようにする
     function text(str, x, y, o) {
       o = o || {};
-      ctx.font = font(env, o.size || small, o.weight || 400, o.mono);
+      var r = rectOf(str, x, y, o), sz = o.size || small;
+      if (o.avoid && (overlapsAny(r) || !inFrame(r))) return null;
+      ctx.font = font(env, sz, o.weight || 400, o.mono);
       ctx.textAlign = o.align || 'left';
-      var wdt = ctx.measureText(str).width, sz = o.size || small;
-      var lx = o.align === 'center' ? x - wdt / 2 : (o.align === 'right' ? x - wdt : x);
       if (o.halo !== false) {
         ctx.fillStyle = rgba(th.paper, 0.82);
-        ctx.fillRect(lx - 2, y - sz * 0.92, wdt + 4, sz * 1.22);
+        ctx.fillRect(r.x, r.y, r.w, r.h);
       }
       ctx.fillStyle = o.color || th.ink;
       ctx.fillText(str, x, y);
-      return wdt;
+      placed.push(r);
+      return r.tw;
     }
-    function block(lines, x, y, align) {
-      var yy = y;
-      lines.forEach(function (ln) {
-        if (!ln) return;
-        text(ln.t, x, yy + (ln.size || small), { align: align, weight: ln.w, color: ln.c, size: ln.size, mono: ln.mono });
+    // 何行かの札。avoid なら、どれか 1 行でもほかの札に重なるときは何も描かずに null を返す
+    function block(lines, x, y, align, avoid) {
+      var yy = y, rs = [], i, ln;
+      for (i = 0; i < lines.length; i++) {
+        ln = lines[i]; if (!ln) continue;
+        rs.push(rectOf(ln.t, x, yy + (ln.size || small), { align: align, weight: ln.w, size: ln.size, mono: ln.mono }));
         yy += (ln.size || small) * 1.28;
+      }
+      if (avoid) for (i = 0; i < rs.length; i++) if (overlapsAny(rs[i]) || !inFrame(rs[i])) return null;
+      yy = y;
+      lines.forEach(function (l2) {
+        if (!l2) return;
+        text(l2.t, x, yy + (l2.size || small), { align: align, weight: l2.w, color: l2.c, size: l2.size, mono: l2.mono, halo: l2.halo });
+        yy += (l2.size || small) * 1.28;
       });
       return yy;
     }
     function lpm(q) { return fin(q) ? fmt(q * LPM, 1) : '—'; }
 
-    // 心腔の名前（中）と値
+    // 心腔の名前（中）と値。右室と左室の札が中隔をはさんで重ならないよう、中隔の側の端をそろえる
     if (heart) {
+      var vgap = g.gap * 1.5 + 2;
       var names = [['右室', heart.b.RV, th.rv, 'RV'], ['左室', heart.b.LV, th.lv, 'LV']];
-      names.forEach(function (n) {
-        var sd = n[3] === 'LV' ? 1 : -1;
-        var b = n[1], cx = g.cx + sd * (g.gap + g.bw * 0.4), cy = g.avY + (b.y1 - g.avY) * 0.6;
-        var room = b.y1 - g.avY;
-        var room2 = Math.min(heart.b.RV.y1, heart.b.LV.y1) - g.avY;
-        if (room < small * 1.4) return;
-        text(n[0], cx, cy, { align: 'center', weight: 600, size: big, color: th.ink, halo: false });
-        if (showLabels && room2 > small * 3) {
-          var edv = n[3] === 'LV' ? beat.edv : beat.rvEdv;
-          text(fmt(shown(S, 'edv' + n[3], edv, still), 0) + ' mL', cx, cy + small * 1.3, { align: 'center', color: th.ink2, halo: false });
+      var room2 = Math.min(heart.b.RV.y1, heart.b.LV.y1) - g.avY;
+      var showVol = showLabels && room2 > small * 3;
+      var vRects = names.map(function (n) {
+        var sd = n[3] === 'LV' ? 1 : -1, b = n[1];
+        var cx = g.cx + sd * (g.gap + g.bw * 0.4), cy = g.avY + (b.y1 - g.avY) * 0.6;
+        var edv = n[3] === 'LV' ? beat.edv : beat.rvEdv;
+        var vTxt = fmt(shown(S, 'edv' + n[3], edv, still), 0) + ' mL';
+        ctx.font = font(env, big, 600); var wN = ctx.measureText(n[0]).width;
+        ctx.font = font(env, small, 400); var wV = showVol ? ctx.measureText(vTxt).width : 0;
+        var wMax = Math.max(wN, wV);
+        // 中心は cx。ただし中隔の側の端が中隔から vgap より内へ入らないように外へずらす
+        var c = sd > 0 ? Math.max(cx, g.cx + vgap + wMax / 2) : Math.min(cx, g.cx - vgap - wMax / 2);
+        return { n: n, cx: c, cy: cy, room: b.y1 - g.avY, vTxt: vTxt, w: wMax, bot: b.y1 };
+      });
+      vRects.forEach(function (v) {
+        if (v.room < small * 1.4) return;
+        text(v.n[0], v.cx, v.cy, { align: 'center', weight: 600, size: big, color: th.ink, halo: false });
+        // 容量は心室の輪郭の内側に収まるときだけ（輪郭の線と重ねない）
+        if (showVol) {
+          var vr = rectOf(v.vTxt, v.cx, v.cy + small * 1.3, { align: 'center' }), poly = v.n[3] === 'LV' ? heart.lv : heart.rv;
+          var inside = [[vr.x, vr.y], [vr.x + vr.w, vr.y], [vr.x, vr.y + vr.h], [vr.x + vr.w, vr.y + vr.h]].every(function (q) { return inPoly(poly, q[0], q[1]); });
+          if (inside) text(v.vTxt, v.cx, v.cy + small * 1.3, { align: 'center', color: th.ink2, halo: false });
         }
       });
       // 心房：名前は外側に
@@ -999,6 +1099,18 @@
       });
     }
 
+    // 心膜の札（心嚢液があるとき）。心タンポナーデでは要の数値なので、心腔の札のすぐ後に置く。
+    // 心膜の左 → 心膜の下の中央 → 1 行だけ、の順に空いている所を探し、無ければ心膜の左に置く
+    if (heart && (num(eff.effusion, 0) > 0 || num(nw.pperi, 0) > 4)) {
+      var pr = heart.peri;
+      var pl1 = { t: '心膜の圧 ' + fmt(shown(S, 'pperi', nw.pperi, still), 1) + ' mmHg', c: th.ink, w: 600 };
+      var pl2 = num(eff.effusion, 0) > 0 ? { t: '心嚢液 ' + fmt(eff.effusion, 0) + ' mL', c: th.ink2 } : null;
+      var px0 = pr.x - pr.rx * 0.74, py0 = pr.y + pr.ry * 0.3, pyB = pr.y + pr.ry + lw;
+      if (block([pl1, pl2], px0, py0, 'right', true) == null &&
+        block([pl1, pl2], pr.x, pyB, 'center', true) == null &&
+        block([pl1], px0, py0, 'right', true) == null &&
+        block([pl1], pr.x, pyB, 'center', true) == null) block([pl1], px0, py0, 'right');
+    }
 
     // 水槽の札
     var tk = [
@@ -1020,29 +1132,46 @@
         var wN = 0;
         ctx.font = font(env, big, 600);
         wN = ctx.measureText(o.name + ' ').width;
-        if (al === 'left') {
-          text(o.name, x0, gapY + big, { weight: 600, size: big });
-          if (showLabels) text(pTxt, x0 + wN, gapY + big, { color: th.ink2 });
-        } else {
-          var wv = 0;
-          if (showLabels) { ctx.font = font(env, small, 400); wv = ctx.measureText(pTxt).width; text(pTxt, x0, gapY + big, { color: th.ink2, align: 'right' }); }
-          text(o.name, x0 - wv - (wv ? small * 0.4 : 0), gapY + big, { weight: 600, size: big, align: 'right' });
+        // 名前と値を 1 行に。ほかの札に重なるなら値を省き、それでも重なるなら少し下（水槽の上の縁の上）へ
+        ctx.font = font(env, small, 400);
+        var wv = showLabels ? ctx.measureText(pTxt).width : 0;
+        var yy0 = gapY + big, side0 = al === 'left' ? tb.x + tb.w + lw * 3 : tb.x - lw * 3;
+        // [値も出すか, 基線の高さ, 名前の x]：すき間の行 → 値を省く → 水槽の横 → 水槽の上の縁の上（最後は重なっても置く）
+        var tries0 = (showLabels ? [[true, yy0, null]] : []).concat([[false, yy0, x0], [false, tb.top + big * 1.1, side0], [false, tb.top - lw * 2, x0]]);
+        var nameX = al === 'left' ? x0 : x0 - wv - (wv ? small * 0.4 : 0);
+        for (var q0 = 0; q0 < tries0.length; q0++) {
+          var withV = tries0[q0][0], yb = tries0[q0][1];
+          var nx = withV ? nameX : tries0[q0][2];
+          var rN = rectOf(o.name, nx, yb, { weight: 600, size: big, align: al }), rV = withV ? rectOf(pTxt, al === 'left' ? x0 + wN : x0, yb, { align: al }) : null;
+          var last = q0 === tries0.length - 1;
+          if (!last && (overlapsAny(rN) || !inFrame(rN) || (rV && (overlapsAny(rV) || !inFrame(rV))))) continue;
+          text(o.name, nx, yb, { weight: 600, size: big, align: al });
+          if (withV) text(pTxt, al === 'left' ? x0 + wN : x0, yb, { color: th.ink2, align: al });
+          break;
         }
         return;
       }
       var x = o.side > 0 ? tb.x + tb.w + lw * 5 : tb.x - lw * 5, align = o.side > 0 ? 'left' : 'right';
+      var y0 = bottomRow ? tb.top - big * 0.2 : tb.top + (tb.bottom - tb.top) * 0.05;
       var lines = [{ t: o.name, w: 600, size: big }];
       if (showLabels) {
         lines.push({ t: (det === 0 ? '' : '平均 ') + pTxt, c: th.ink2 });
         if (det > 0 && o.k !== 'VS') lines.push({ t: '負荷 ' + vTxt, c: th.ink2 });
       }
-      var y0 = bottomRow ? tb.top - big * 0.2 : tb.top + (tb.bottom - tb.top) * 0.05;
-      block(lines, x, y0, align);
+      // 入らなければ「負荷」の行から省き、それでも重なるなら名前だけにして、水槽の横を下へずらして空きを探す
+      if (block(lines, x, y0, align, true) == null) {
+        if (lines.length > 2) lines.pop();
+        if (block(lines, x, y0, align, true) == null) {
+          var k3, okN = false;
+          for (k3 = 0; k3 < 3 && !okN; k3++) okN = block(lines.slice(0, 1), x, y0 + k3 * big * 1.3, align, true) != null;
+          if (!okN) block(lines.slice(0, 1), x, y0, align);
+        }
+      }
     });
     // 体静脈の水槽の中：負荷血液量と無負荷血液量を、それぞれの部分に直接書く
     var tv = S.tankVS;
     if (tv && showLabels && showTanks) {
-      var cxT = tv.x + tv.w / 2, ins = Math.max(9, small * 0.92);
+      var cxT = tv.x + tv.w / 2, ins = small;
       ctx.font = font(env, ins, 600);
       var uTxt = '無負荷 ' + fmt(eff.vu, 0) + ' mL';
       if (fin(eff.vu) && tv.bottom - tv.yDiv > ins * 1.6 && ctx.measureText(uTxt).width < tv.w - 6) text(uTxt, cxT, (tv.yDiv + tv.bottom) / 2 + ins * 0.35, { align: 'center', size: ins, weight: 600, color: th.ink });
@@ -1051,11 +1180,98 @@
         var band = tv.yDiv - tv.yLev, ys;
         if (band > ins * 1.5) ys = (tv.yLev + tv.yDiv) / 2 + ins * 0.35;
         else ys = tv.yLev - lw * 2;
-        if (ys - ins > tv.top - ins * 0.2) text(sTxt, cxT, ys, { align: 'center', size: ins, weight: 600, color: th.ink });
+        if (ys - ins > tv.top - ins * 0.2) text(sTxt, cxT, ys, { align: 'center', size: ins, weight: 600, color: th.ink, avoid: true });
       }
     }
 
-    // 流量（L/分。1 拍の平均）
+    // 胸腔と換気。札（換気の様式・気道内圧・胸腔内圧）は、肺の右か、胸腔の左下の隅の、空いているほうに置く。
+    // どちらにも入らなければ、優先の低い行（呼気終末陽圧・気道内圧）から省く。
+    var mode = eff.vent === 'ppv' ? '陽圧換気' : (eff.vent === 'spont' ? '自発呼吸' : '換気なし');
+    if (eff.vent === 'ppv' && num(eff.disconnect, 0) > 0) mode = '回路が外れている';
+    var peep = num(eff.peepCm, 0), peepTxt = '';
+    if (eff.vent !== 'none' && peep > 0 && !(num(eff.disconnect, 0) > 0)) peepTxt = '呼気終末陽圧 ' + fmt(peep, 0) + ' cmH₂O';
+    var lnMode = { t: mode, w: 600, size: small, c: th.air };
+    var lnModePeep = peepTxt ? { t: mode + '・' + peepTxt, w: 600, size: small, c: th.air } : null;
+    var lnPeep = peepTxt ? { t: peepTxt, c: th.air } : null;
+    // 気道内圧は陽圧換気のときだけ（自発呼吸では計算の値の意味を確認中）
+    var lnPaw = showLabels && eff.vent === 'ppv' && fin(nw.paw) ? { t: '気道内圧 ' + fmt(shown(S, 'paw', nw.paw, still), 1) + ' cmH₂O', c: th.ink2 } : null;
+    var lnPit = showLabels ? { t: '胸腔内圧 ' + fmt(shown(S, 'pit', nw.pit, still), 1) + ' mmHg', c: th.ink2 } : null;
+    var lnThx = { t: '胸腔', w: 600, size: small, c: th.air };
+    var full = [lnModePeep || lnMode, lnPaw, lnPit], fullSplit = [lnMode, lnPeep, lnPaw, lnPit];
+    var cands = [
+      { x: g.lung.cx + g.pw * 1.4, y: g.thorax.y + lw * 1.5, corner: false, a: 'left' },
+      { x: g.thorax.x + g.pwBig + lw * 4, y: null, corner: true, a: 'left' },
+      { x: g.lung.cx - g.pw * 1.4, y: g.thorax.y + lw * 1.5, corner: false, a: 'right' },
+      // 胸腔の下の縁のすぐ下（下の段との間のすき間）に 1 行で
+      { x: g.vcX + g.pwBig * 0.9 + lw * 2, y: g.thorax.y + g.thorax.h + lw, corner: false, a: 'left', join: true }
+    ];
+    function cornerY(ls) { var n = ls.filter(Boolean).length; return g.thorax.y + g.thorax.h - lw * 2 - n * small * 1.28; }
+    var tries = [full, fullSplit, [lnMode, lnPaw, lnPit], [lnMode, lnPit], [lnMode]];
+    var done = false, ti, ci;
+    for (ti = 0; ti < tries.length && !done; ti++) {
+      for (ci = 0; ci < cands.length && !done; ci++) {
+        var c = cands[ci], ls = c.corner ? [lnThx].concat(tries[ti]) : tries[ti];
+        if (c.join) {
+          var parts = tries[ti].filter(Boolean);
+          if (parts.length > 2) continue;
+          ls = [{ t: parts.map(function (l) { return l.t; }).join('・'), w: 600, size: small, c: th.air }];
+        }
+        var ok2 = block(ls, c.x, c.corner ? cornerY(ls) : c.y, c.a, true) != null;
+        // 隅では「胸腔・換気の様式」を 1 行にまとめると 1 行少なくて済む
+        if (!ok2 && c.corner && tries[ti][0] === lnMode) {
+          ls = [{ t: '胸腔・' + mode, w: 600, size: small, c: th.air }].concat(tries[ti].slice(1));
+          ok2 = block(ls, c.x, cornerY(ls), c.a, true) != null;
+        }
+        if (ok2) {
+          done = true;
+          if (!c.corner) text('胸腔', g.thorax.x + g.pwBig + lw * 4, g.thorax.y + g.thorax.h - lw * 3.5, { color: th.air, size: small, weight: 600, halo: false, avoid: true });
+        }
+      }
+    }
+    if (!done) block([lnThx, lnMode], cands[1].x, cornerY([lnThx, lnMode]), 'left');
+
+    // 大動脈内バルーンの札（下行大動脈の左。拡張期に膨らむことを添える）
+    if (balloon) {
+      var bx = balloon.x - balloon.hw - lw * 3, byc = (balloon.y0 + balloon.y1) / 2;
+      var bl = [{ t: '大動脈内バルーン', w: 600, c: th.ink }, { t: '拡張期に膨らむ', c: th.ink2 }];
+      var bh = small * 1.28 * 2;
+      if (block(bl, bx, byc - bh / 2, 'right', true) == null &&
+        block(bl, bx, balloon.y1 - bh, 'right', true) == null &&
+        block(bl, bx, balloon.y1 + lw, 'right', true) == null &&
+        block(bl, bx, balloon.y0 - bh - lw, 'right', true) == null &&
+        block([bl[0]], bx, byc - small * 0.64, 'right', true) == null) {
+        block([{ t: 'バルーン', w: 600, c: th.ink }], bx, byc - small * 0.64, 'right');
+      }
+    }
+    // 弁の異常・調律の札（数値の流量より先に置く）。左房の右に置き、ほかの札に重なるなら下へずらす。
+    // 入らなければ、図の右の縁にそろえる → 心膜の下の中央 → 短い言い方、の順に試す。どこにも無ければ元の位置に
+    var vl = [];
+    if (num(eff.mr, 0) > 0.05 && fin(beat.regMv)) vl.push({ t: '僧帽弁の逆流 ' + fmt(beat.regMv, 0) + ' mL/拍', s: '僧帽弁逆流 ' + fmt(beat.regMv, 0) + ' mL' });
+    if (num(eff.tr, 0) > 0.05 && fin(beat.regTv)) vl.push({ t: '三尖弁の逆流 ' + fmt(beat.regTv, 0) + ' mL/拍', s: '三尖弁逆流 ' + fmt(beat.regTv, 0) + ' mL' });
+    if (num(eff.ar, 0) > 0.05 && fin(beat.regAo)) vl.push({ t: '大動脈弁の逆流 ' + fmt(beat.regAo, 0) + ' mL/拍', s: '大動脈弁逆流 ' + fmt(beat.regAo, 0) + ' mL' });
+    if (num(eff.as, 0) > 0.05) vl.push({ t: '大動脈弁の狭窄', s: '大動脈弁狭窄' });
+    if (num(eff.ms, 0) > 0.05) vl.push({ t: '僧帽弁の狭窄', s: '僧帽弁狭窄' });
+    if (eff.rhythm === 'af') vl.push({ t: '心房細動（心房の収縮なし）', s: '心房細動', col: th.caution });
+    var vy = g.avY + g.d0 * 0.35, vyR = vy, vyC = heart ? heart.peri.y + heart.peri.ry + small * 1.15 : vy;
+    vl.forEach(function (v) {
+      var o2 = { align: 'left', color: v.col || th.danger, weight: 600 }, k2, hit = null;
+      var spots = [];
+      [v.t, v.s].forEach(function (tx) {
+        for (k2 = 0; k2 < 6; k2++) spots.push({ t: tx, x: g.cx + g.bw * 1.95, y: vy + k2 * small * 1.3, a: 'left', key: 'l' });
+        for (k2 = 0; k2 < 6; k2++) spots.push({ t: tx, x: g.x0 + g.W - lw * 2, y: vyR + k2 * small * 1.3, a: 'right', key: 'r' });
+        for (k2 = 0; k2 < 3; k2++) spots.push({ t: tx, x: g.cx, y: vyC + k2 * small * 1.3, a: 'center', key: 'c' });
+      });
+      for (k2 = 0; k2 < spots.length && !hit; k2++) {
+        var sp = spots[k2], rr = rectOf(sp.t, sp.x, sp.y, { align: sp.a, weight: 600 });
+        if (!overlapsAny(rr) && inFrame(rr)) hit = sp;
+      }
+      if (!hit) hit = { t: v.s, x: g.cx + g.bw * 1.95, y: vy, a: 'left', key: 'l' };
+      o2.align = hit.a;
+      text(hit.t, hit.x, hit.y, o2);
+      if (hit.key === 'l') vy = hit.y + small * 1.3; else if (hit.key === 'r') vyR = hit.y + small * 1.3; else vyC = hit.y + small * 1.3;
+    });
+
+    // 流量（L/分。1 拍の平均）：空いている所にだけ
     if (showLabels) {
       var P = g.paths;
       var fl = [];
@@ -1069,53 +1285,12 @@
       }
       if (g.ecmoPump) fl.push({ t: '補助循環 ' + lpm(shown(S, 'qecmo', qm.ecmo, still)) + ' L/分', x: g.ecmoPump.x + g.ecmoPump.r + lw * 3, y: g.ecmoPump.y - g.pw * 0.6 - small * 1.3, a: 'left' });
       if (g.lvadPump) fl.push({ t: '左室脱血 ' + lpm(shown(S, 'qlvad', qm.lvad, still)) + ' L/分', x: g.lvadPump.x, y: g.lvadPump.y + g.lvadPump.r + lw * 2, a: 'center' });
-      fl.forEach(function (f) { block([{ t: f.t, c: th.ink, size: small }], f.x, f.y, f.a); });
+      fl.forEach(function (f) { block([{ t: f.t, c: th.ink, size: small }], f.x, f.y, f.a, true); });
     }
     // 臓器の名前
-    text('全身の臓器', g.organ.x + g.organ.w / 2, g.organ.y + g.organ.h - lw * 2.5, { align: 'center', color: th.ink2, size: small, halo: true });
+    text('全身の臓器', g.organ.x + g.organ.w / 2, g.organ.y + g.organ.h - lw * 2.5, { align: 'center', color: th.ink2, size: small, halo: true, avoid: true });
 
-    // 胸腔と換気
-    var mode = eff.vent === 'ppv' ? '陽圧換気' : (eff.vent === 'spont' ? '自発呼吸' : '換気なし');
-    if (eff.vent === 'ppv' && num(eff.disconnect, 0) > 0) mode = '回路が外れている';
-    var peep = num(eff.peepCm, 0), peepTxt = '';
-    if (eff.vent !== 'none' && peep > 0 && !(num(eff.disconnect, 0) > 0)) peepTxt = '呼気終末陽圧 ' + fmt(peep, 0) + ' cmH₂O';
-    var lines = [{ t: mode + (peepTxt && det > 0 ? '・' + peepTxt : ''), w: 600, size: small, c: th.air }];
-    if (peepTxt && det === 0) lines.push({ t: peepTxt, c: th.air });
-    if (showLabels) {
-      // 気道内圧は陽圧換気のときだけ（自発呼吸では計算の値の意味を確認中。報告に記載）
-      if (eff.vent === 'ppv' && fin(nw.paw)) lines.push({ t: '気道内圧 ' + fmt(shown(S, 'paw', nw.paw, still), 1) + ' cmH₂O', c: th.ink2 });
-      lines.push({ t: '胸腔内圧 ' + fmt(shown(S, 'pit', nw.pit, still), 1) + ' mmHg', c: th.ink2 });
-    }
-    if (det > 0) {
-      block(lines, g.lung.cx + g.pw * 1.4, g.thorax.y + lw * 1.5, 'left');
-      text('胸腔', g.thorax.x + g.pwBig + lw * 4, g.thorax.y + g.thorax.h - lw * 3.5, { color: th.air, size: small, weight: 600, halo: false });
-    } else {
-      // 狭いとき：胸腔の左下の隅に、胸腔と換気をまとめて
-      lines.unshift({ t: '胸腔', w: 600, size: small, c: th.air });
-      var hh = lines.length * small * 1.28;
-      block(lines, g.thorax.x + g.pwBig + lw * 4, g.thorax.y + g.thorax.h - lw * 2 - hh, 'left');
-    }
 
-    // 心膜の札（心嚢液があるとき）
-    if (heart && (num(eff.effusion, 0) > 0 || num(nw.pperi, 0) > 4)) {
-      var pr = heart.peri;
-      block([
-        { t: '心膜の圧 ' + fmt(shown(S, 'pperi', nw.pperi, still), 1) + ' mmHg', c: th.ink, w: 600 },
-        num(eff.effusion, 0) > 0 ? { t: '心嚢液 ' + fmt(eff.effusion, 0) + ' mL', c: th.ink2 } : null
-      ], pr.x - pr.rx * 0.74, pr.y + pr.ry * 0.3, 'right');
-    }
-    // 弁の異常の札
-    var vl = [];
-    if (num(eff.mr, 0) > 0.05 && fin(beat.regMv)) vl.push({ t: '僧帽弁の逆流 ' + fmt(beat.regMv, 0) + ' mL/拍', x: g.valve.mv.x, side: 1 });
-    if (num(eff.tr, 0) > 0.05 && fin(beat.regTv)) vl.push({ t: '三尖弁の逆流 ' + fmt(beat.regTv, 0) + ' mL/拍', x: g.valve.tv.x, side: -1 });
-    if (num(eff.ar, 0) > 0.05 && fin(beat.regAo)) vl.push({ t: '大動脈弁の逆流 ' + fmt(beat.regAo, 0) + ' mL/拍', x: g.valve.av.x, side: 1 });
-    if (num(eff.as, 0) > 0.05) vl.push({ t: '大動脈弁の狭窄', x: g.valve.av.x, side: 1 });
-    if (num(eff.ms, 0) > 0.05) vl.push({ t: '僧帽弁の狭窄', x: g.valve.mv.x, side: 1 });
-    if (eff.rhythm === 'af') vl.push({ t: '心房細動（心房の収縮なし）', x: g.cx, side: 1, col: th.caution });
-    vl.forEach(function (v, i) {
-      var x = g.cx + g.bw * 1.95;
-      text(v.t, x, g.avY + g.d0 * 0.35 + i * small * 1.3, { align: 'left', color: v.col || th.danger, weight: 600 });
-    });
     ctx.restore();
   }
 
@@ -1123,7 +1298,7 @@
 
   function drawLegend(ctx, env, g, C, still, showTanks) {
     var th = env.theme, fs = env.fs, lw = env.lw;
-    var sz = Math.max(9.5, fs * 0.8), y = g.legendY, x = g.x0;
+    var sz = Math.max(MIN_FONT, fs * 0.8), y = g.legendY, x = g.x0;
     var maxX = g.x0 + g.W;
     ctx.save();
     ctx.font = font(env, sz, 400);
@@ -1167,6 +1342,15 @@
 
   /* ---------- ポインターの札 ---------- */
 
+  // 平らな座標の列 [x0, y0, x1, y1, …] の多角形の中か
+  function inPoly(p, x, y) {
+    var inside = false, n = p.length / 2, i, j;
+    for (i = 0, j = n - 1; i < n; j = i++) {
+      var xi = p[2 * i], yi = p[2 * i + 1], xj = p[2 * j], yj = p[2 * j + 1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
   function hitTest(h, x, y) {
     if (h.kind === 'rect') return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
     if (h.kind === 'circle') return Math.hypot(x - h.x, y - h.y) <= h.r;
@@ -1200,7 +1384,7 @@
     var h = pick(env, g, hits, pos);
     if (!h) return;
     var inf = h.info(), th = env.theme, fs = env.fs, lw = env.lw;
-    var sz = Math.max(10, fs * 0.85), pad = sz * 0.6, lh = sz * 1.35;
+    var sz = Math.max(MIN_FONT, fs * 0.85), pad = sz * 0.6, lh = sz * 1.35;
     ctx.save();
     ctx.font = font(env, sz, 600);
     var wMax = ctx.measureText(inf.title).width, i;
@@ -1210,7 +1394,7 @@
     var noteLines = [];
     if (inf.note) {
       var limit = Math.max(wMax, Math.min(env.w * 0.6, sz * 20));
-      ctx.font = font(env, sz * 0.9, 400);
+      ctx.font = font(env, Math.max(MIN_FONT, sz * 0.9), 400);
       var cur = '';
       for (i = 0; i < inf.note.length; i++) {
         var ch = inf.note.charAt(i);
@@ -1234,7 +1418,7 @@
     ctx.fillText(inf.title, x + pad, y + pad + sz);
     ctx.font = font(env, sz, 400); ctx.fillStyle = th.ink2;
     for (i = 0; i < rows.length; i++) ctx.fillText(rows[i], x + pad, y + pad + sz + lh * (i + 1));
-    ctx.font = font(env, sz * 0.9, 400); ctx.fillStyle = th.ink3;
+    ctx.font = font(env, Math.max(MIN_FONT, sz * 0.9), 400); ctx.fillStyle = th.ink3;
     var ny = y + pad + sz + lh * rows.length + sz * 0.3;
     for (i = 0; i < noteLines.length; i++) ctx.fillText(noteLines[i], x + pad, ny + sz * 1.25 * (i + 1));
     ctx.restore();

@@ -47,10 +47,19 @@ module.exports = function (t, u) {
   var msTrace = timeAdvance('時系列の記録あり（画面で使う設定）', {}, true);
   var msPlain = timeAdvance('時系列の記録なし（掃引で使う設定）', {}, false);
   var msVent = timeAdvance('陽圧換気・反射あり', { vent: 'ppv', reflex: 1 }, true);
+  /* 中隔の連立を入れた状態の速さ（もとは test/septum.js にあった検査。
+   * 絶対時間の上限はまっさらなプロセスでの実測が前提なので、こちらへ移した。第 3 回の修正 C3）。 */
+  var msSept = timeAdvance('中隔あり（既定）', {}, false);
+  var msSeptOff = timeAdvance('中隔なし', { septOn: 0 }, false);
+  var msSeptHard = timeAdvance('右室圧負荷＋陽圧換気＋頻脈 140', { rap: D.rap * 8, vent: 'ppv', hr: 140 }, false);
   t.ok(msTrace < 150 * fac, '10 秒ぶんの計算が 150 ミリ秒未満（' + msTrace + '、機械の速さで割ると ' +
     (msTrace / fac).toFixed(0) + '）');
   t.ok(msPlain < 150 * fac, '記録なしでも 150 ミリ秒未満（' + msPlain + '、同 ' + (msPlain / fac).toFixed(0) + '）');
   t.ok(msVent < 200 * fac, '換気と反射を入れても 200 ミリ秒未満（' + msVent + '、同 ' + (msVent / fac).toFixed(0) + '）');
+  t.ok(msSept < 150 * fac, '中隔ありで 10 秒ぶんが 150 ミリ秒未満（' + msSept + '、同 ' + (msSept / fac).toFixed(0) + '）');
+  t.ok(msSeptHard < 150 * fac, '厳しい条件（右室圧負荷＋陽圧換気＋頻脈）でも 150 ミリ秒未満（' +
+    msSeptHard + '、同 ' + (msSeptHard / fac).toFixed(0) + '）');
+  t.log('中隔なしは ' + msSeptOff + ' ミリ秒（同 ' + (msSeptOff / fac).toFixed(0) + '）');
 
   t.section('掃引 1 回の時間');
   var rows = [
@@ -82,12 +91,18 @@ module.exports = function (t, u) {
       refs.push(Date.now() - tr);
       var x = Eq.sweep(s, {}); ms.push(x.ms); pts = x.points.length;
     }
-    var bestRaw = Math.min.apply(null, ms);
-    // 2 秒ぶんの計算の基準は 19 ミリ秒（上限を決めたときの実測 95 ミリ秒 ÷ 5）
-    var facRow = Math.max(1, Math.min.apply(null, refs) / 19);
-    var best = bestRaw / facRow;
-    t.log(u.pad(r[0], 12) + ms.map(function (v) { return v.toFixed(0); }).join(' / ') +
-      ' ミリ秒（いちばん速い回 ' + bestRaw.toFixed(0) + '、機械の速さ ' + facRow.toFixed(2) +
+    /* 割り算は**同じ回どうし**で行う（第 3 回の修正 C3）。
+     * 速いほうと遅いほうを別々に選ぶと、短い「2 秒ぶんの計算」だけが空いた瞬間に当たって
+     * 係数が 1.00 になり、1.5 秒かかる掃引は混み合いをまるごと受ける、という偏りが出る
+     * （実測：同じコードで 1339 ミリ秒 → 1512 ミリ秒と出て判定が変わった）。
+     * 2 秒ぶんの計算の基準は 19 ミリ秒（上限を決めたときの実測 95 ミリ秒 ÷ 5）。 */
+    var best = Infinity, bestRaw = Infinity, facRow = 1, i2;
+    for (i2 = 0; i2 < ms.length; i2++) {
+      var f2 = Math.max(1, refs[i2] / 19), v2 = ms[i2] / f2;
+      if (v2 < best) { best = v2; bestRaw = ms[i2]; facRow = f2; }
+    }
+    t.log(u.pad(r[0], 12) + ms.map(function (v, k) { return v.toFixed(0) + '/' + refs[k]; }).join(' ') +
+      ' ミリ秒（採った回 ' + bestRaw.toFixed(0) + '、機械の速さ ' + facRow.toFixed(2) +
       ' 倍で割ると ' + best.toFixed(0) + '）、点 ' + pts + ' 個');
     worst = Math.max(worst, best);
   });

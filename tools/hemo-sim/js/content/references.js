@@ -43,6 +43,16 @@
       supports: '左心・右心の心拍出量曲線を対数関数で表し、負荷血液量を変えたときの平衡点を予測した報告。'
     },
     {
+      id: 'ursino1998',
+      authors: 'Ursino M',
+      year: 1998,
+      title: 'Interaction between carotid baroregulation and the pulsating heart: a mathematical model',
+      journal: 'Am J Physiol 1998;275(5):H1733-H1747',
+      url: 'https://doi.org/10.1152/ajpheart.1998.275.5.H1733',
+      level: '抄録',
+      supports: 'ペーシングで心拍数を上げると、中等度までは心拍出量が増え、その先は 1 回拍出量の低下で頭打ちになる（圧受容器反射を含む循環のモデルと実験の比較）。'
+    },
+    {
       id: 'sunagawa2017',
       authors: 'Sunagawa K',
       year: 2017,
