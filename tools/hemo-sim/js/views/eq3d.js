@@ -357,6 +357,8 @@
     var S = stateOf(env), th = env.theme, fs = env.fs, lw = env.lw;
     var W = env.w, H = env.h, t = now();
     var FU = (env.plot && env.plot.FONT_UI) || 'sans-serif', FN = (env.plot && env.plot.FONT_NUM) || 'monospace';
+    // 小数点を含む数値は本文の書体にする（B612 Mono は小数点の後ろが空いて「5. 31」に見える。plot-kit の軸と同じ扱い）
+    var NF = function (s) { return String(s).indexOf('.') >= 0 ? FU : FN; };
     var dark = isDark(th);
     var store = env.store || {}, eq = store.eq || null;
     var L = S.layers;
@@ -429,7 +431,7 @@
       var c = buildCard(D, eq, env, fs, level);
       c.w = 0;
       c.lines.forEach(function (ln) {
-        ctx.font = (ln.bold ? '600 ' : '') + c.fs + 'px ' + (ln.mono ? FN : FU);
+        ctx.font = (ln.bold ? '600 ' : '') + c.fs + 'px ' + (ln.mono ? NF(ln.text) : FU);
         var lw0 = ctx.measureText(ln.text).width + (ln.value ? ctx.measureText(ln.value).width + c.fs * 1.2 : 0) + (ln.swatch ? c.fs * 1.4 : 0);
         if (lw0 > c.w) c.w = lw0;
       });
@@ -1193,7 +1195,7 @@
         ctx.fillText(text, r.x + 2, r.y + r.h / 2);
         return r;
       }
-      var tickFont = tickFs + 'px ' + FN, nameFont = nameFs + 'px ' + FU, tagFont = '600 ' + tickFs + 'px ' + FN;
+      var tickFont = tickFs + 'px ' + FN, nameFont = nameFs + 'px ' + FU, tagFont = '600 ' + tickFs + 'px ' + FU;   // 平衡点の札は小数を含むので本文の書体
       var off = fs * 0.55;
       var hasD = !!D;
       // 仰角が 0 に近い斜めの向きでは、右房圧と左房圧の目盛りが同じ高さの 1 行に並んで混ざるので、左房圧を 1 段下げる
@@ -1296,12 +1298,12 @@
           ctx.fillRect(tx, ty - f * 0.4, f * 0.9, f * 0.8);
           tx += f * 1.4;
         }
-        ctx.font = (ln.bold ? '600 ' : '') + f + 'px ' + (ln.mono ? FN : FU);
+        ctx.font = (ln.bold ? '600 ' : '') + f + 'px ' + (ln.mono ? NF(ln.text) : FU);
         ctx.fillStyle = ln.bold ? th.ink : (ln.weak ? th.ink3 : th.ink2);
         ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
         ctx.fillText(ln.text, tx, ty);
         if (ln.value) {
-          ctx.font = f + 'px ' + FN; ctx.fillStyle = th.ink; ctx.textAlign = 'right';
+          ctx.font = f + 'px ' + NF(ln.value); ctx.fillStyle = th.ink; ctx.textAlign = 'right';
           ctx.fillText(ln.value, x + card.w - f * 0.7, ty);
         }
         ty += f * 1.45;
@@ -1469,7 +1471,7 @@
       var colW = 0, valW = 0;
       info.rows.forEach(function (r) {
         ctx.font = f + 'px ' + FU; colW = Math.max(colW, ctx.measureText(r[0]).width);
-        ctx.font = f + 'px ' + FN; valW = Math.max(valW, ctx.measureText(r[1]).width);
+        ctx.font = f + 'px ' + NF(r[1]); valW = Math.max(valW, ctx.measureText(r[1]).width);
       });
       var bw = Math.max(w0, colW + valW + f * 1.2) + f * 1.2;
       var lines = 1 + info.rows.length + (info.note ? 1 : 0);
@@ -1485,7 +1487,7 @@
       ctx.font = '600 ' + f + 'px ' + FU; ctx.fillStyle = th.ink; ctx.fillText(info.title, x + f * 0.6, ty); ty += f * 1.4;
       info.rows.forEach(function (r) {
         ctx.font = f + 'px ' + FU; ctx.fillStyle = th.ink2; ctx.textAlign = 'left'; ctx.fillText(r[0], x + f * 0.6, ty);
-        ctx.font = f + 'px ' + FN; ctx.fillStyle = th.ink; ctx.textAlign = 'right'; ctx.fillText(r[1], x + bw - f * 0.6, ty);
+        ctx.font = f + 'px ' + NF(r[1]); ctx.fillStyle = th.ink; ctx.textAlign = 'right'; ctx.fillText(r[1], x + bw - f * 0.6, ty);
         ty += f * 1.4;
       });
       if (info.note) { ctx.font = f + 'px ' + FU; ctx.fillStyle = th.ink3; ctx.textAlign = 'left'; ctx.fillText(info.note, x + f * 0.6, ty); }
