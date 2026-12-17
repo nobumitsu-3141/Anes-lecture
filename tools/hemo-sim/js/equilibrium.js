@@ -213,6 +213,11 @@
 
   // ------------------------------------------------------------ 統合心拍出量曲線
 
+  // 負荷血液量がこれを下回る点は掃引しない。
+  // sim.js の effective() が無負荷血液量を tbv−400 までに丸めるので、
+  // これより下の点はすべて同じ状態になり、点が重なってしまうため。
+  var SBV_FLOOR = 450;
+
   var DEFAULT_DELTAS = [-1400, -1100, -800, -550, -350, -180, 0, 200, 450, 750, 1150, 1800];
 
   /* 統合心拍出量曲線の掃引。
@@ -253,7 +258,7 @@
     var i;
     for (i = zero + 1; i < deltas.length; i++) {
       c.p.tbv = base + deltas[i];
-      if (c.p.tbv - c.p.vu < 300) { pts[i] = null; continue; }
+      if (c.p.tbv - c.p.vu < SBV_FLOOR) { pts[i] = null; continue; }
       c.e = c.effective();
       c.settle(maxBeats, dt, tol);
       pts[i] = readPoint(c, deltas[i]);
@@ -262,7 +267,7 @@
     c.trace = !!opts.trace;
     for (i = zero - 1; i >= 0; i--) {
       c.p.tbv = base + deltas[i];
-      if (c.p.tbv - c.p.vu < 300) { pts[i] = null; continue; }
+      if (c.p.tbv - c.p.vu < SBV_FLOOR) { pts[i] = null; continue; }
       c.e = c.effective();
       c.settle(maxBeats, dt, tol);
       pts[i] = readPoint(c, deltas[i]);

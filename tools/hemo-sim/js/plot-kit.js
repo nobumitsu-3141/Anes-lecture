@@ -120,6 +120,21 @@
     var mT = fs * (spec.title ? 2.0 : 0.9) + legH;
 
     var x0 = mL, x1 = W - mR, y1 = mT, y0 = H - mB;
+    // 狭いときは、凡例 → 軸の名前の順に落として、図そのものは描けるようにする
+    if (y0 - y1 < 56 && (legend.length || spec.title)) {
+      ctx.restore();
+      var s1 = {}; for (var kk in spec) s1[kk] = spec[kk];
+      s1.legend = []; s1.title = null;
+      return plot(ctx, s1);
+    }
+    if ((y0 - y1 < 40 || x1 - x0 < 90) && (xa.label || ya.label)) {
+      ctx.restore();
+      var s2 = {}; for (var kk2 in spec) s2[kk2] = spec[kk2];
+      s2.legend = []; s2.title = null;
+      s2.x = { min: xa.min, max: xa.max, step: xa.step, fmt: xa.fmt, grid: xa.grid, zero: xa.zero };
+      s2.y = { min: ya.min, max: ya.max, step: ya.step, fmt: ya.fmt, grid: ya.grid, zero: ya.zero };
+      return plot(ctx, s2);
+    }
     if (x1 - x0 < 20 || y0 - y1 < 20) { ctx.restore(); return null; }
 
     var xmin = xa.min, xmax = xa.max, ymin = ya.min, ymax = ya.max;

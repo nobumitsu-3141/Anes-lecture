@@ -50,6 +50,19 @@ module.exports = function (t, u) {
   t.log('いちばん大きい残差 ' + worst.toFixed(2) + ' mL（' + worstName + '）');
   t.ok(cases.length >= 15, '条件の数が 15 以上（' + cases.length + ' 条件）');
 
+  t.section('画面が使う周期平均（sim.cycle）からの残差');
+  // 画面は重い meanState ではなく sim.cycle を使う。窓が呼吸周期の整数倍から
+  // 半拍ぶんずれるので残差はこちらのほうが大きいが、流量に直すと十分小さいことを示す。
+  [['基準', {}], ['陽圧換気', { vent: 'ppv' }], ['自発呼吸', { vent: 'spont' }],
+  ['内因性 PEEP', { vent: 'ppv', rr: 30, raw: 25 }], ['心房細動', { rhythm: 'af', hr: 110 }],
+  ['心房細動＋陽圧換気', { rhythm: 'af', hr: 110, vent: 'ppv' }]].forEach(function (c) {
+    var s = u.settled(c[1], null, 220, 0.0005);
+    var sf = Eq.surface(s);
+    var coErr = Math.abs(sf.residual) / sf.W * 60 / 1000;     // 残差を流量に直す（L/分）
+    t.log(u.pad(c[0], 22) + '残差 ' + sf.residual.toFixed(2) + ' mL ＝ 流量にして ' + coErr.toFixed(3) + ' L/分');
+    t.ok(coErr < 0.1, c[0] + '：周期平均からの残差が流量にして 0.1 L/分 未満');
+  });
+
   t.section('右房圧が負のときの扱い');
   var bleed = u.settled({ tbv: 3600 }, null, 200, 0.0005);
   var mb = Eq.meanState(bleed, { beats: 24 });

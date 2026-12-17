@@ -75,9 +75,9 @@ function canvasInk(page) {
       var ctx = cv.getContext('2d');
       var d = ctx.getImageData(0, 0, cv.width, cv.height).data;
       var first = [d[0], d[1], d[2]], diff = 0;
-      for (var i = 4; i < d.length; i += 4 * 97) {
+      for (var i = 4; i < d.length; i += 4 * 7) {
         if (Math.abs(d[i] - first[0]) + Math.abs(d[i + 1] - first[1]) + Math.abs(d[i + 2] - first[2]) > 24) diff++;
-        if (diff > 50) return true;
+        if (diff > 200) return true;
       }
       return false;
     });
@@ -146,6 +146,14 @@ function operations(page, errors) {
     })
     .then(function () { return page.waitForSelector('.dialog', { state: 'detached' }); })
     .then(function () { check(true, 'Esc でダイアログを閉じられる'); })
+    // 画像で保存（downloads が無い環境では、ページ内のダイアログに画像を出す）
+    .then(function () { return page.click('#panels .panel:first-child [aria-label="画像で保存"]'); })
+    .then(function () { return page.waitForSelector('.dialog img'); })
+    .then(function () { return page.getAttribute('.dialog img', 'src'); })
+    .then(function (src) {
+      check(/^data:image\/png/.test(src) && src.length > 5000, '図を画像にできる');
+      return page.click('.dialog-head .btn');
+    })
     .then(function () { return page.click('#btnHelp'); })
     .then(function () { return page.waitForSelector('.dialog'); })
     .then(function () { return page.click('.dialog-head .btn'); })

@@ -82,7 +82,8 @@
   var GBAND = 5;       // 容量がこの値（mL）を下回ると流出を比例して絞る
   var EXPMAX = 40;     // exp の引数の上限（無限大を出さないため）
   var PPV_WIN = 4;         // 脈圧変動を平均する呼吸周期の数
-  var CYCLE_MIN_BEATS = 4; // 周期平均の窓に最低限入れる拍数
+  var CYCLE_MIN_BEATS = 4;  // 周期平均の窓に最低限入れる拍数
+  var AF_CYCLE_BEATS = 8;   // 心房細動のときに周期平均へまとめる拍数
 
   function clone(o) { var r = {}, k; for (k in o) r[k] = o[k]; return r; }
   function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
@@ -126,6 +127,7 @@
     this.reset();
   }
 
+  Sim.VERSION = 2;
   Sim.DEFAULTS = DEFAULTS;
   Sim.IDX = { LV: LV, LA: LA, RV: RV, RA: RA, AS: AS, VS: VS, AP: AP, VP: VP };
   Sim.NS = NS;
@@ -430,9 +432,17 @@
     // 窓に入れる拍数を決める。
     // 呼吸 1 周期（拍が少なすぎるときはその整数倍）にいちばん近い拍数にすることで、
     // 拍の切れ目でそろえながら、呼吸の位相のずれも小さく抑える。
-    var Tr = 60 / this.e.rr, T = this.T || 0.857;
-    var k = Math.max(1, Math.ceil(CYCLE_MIN_BEATS * T / Tr));
-    this._cycNb = Math.max(2, Math.round(k * Tr / T));
+    var e = this.e, Tr = 60 / e.rr, T = this.T || 0.857;
+    if (e.vent === 'none' || e.disconnect) {
+      // 無呼吸では 1 拍を 1 周期とみなす。
+      // ただし心房細動は拍ごとに間隔が変わり、1 拍では定常状態を代表できないので、
+      // 何拍かまとめて平均する（平衡点の表示が拍ごとに飛ばないようにするため）。
+      this._cycNb = e.rhythm === 'af' ? AF_CYCLE_BEATS : 1;
+    } else {
+      var k = Math.max(1, Math.ceil(CYCLE_MIN_BEATS * T / Tr));
+      this._cycNb = Math.max(2, Math.round(k * Tr / T));
+      if (e.rhythm === 'af') this._cycNb = Math.max(this._cycNb, AF_CYCLE_BEATS);
+    }
   };
 
   // 周期（換気中は呼吸 1 周期、無呼吸では 1 拍）の平均をまとめる
@@ -669,10 +679,9 @@
     // 圧も容量も拍の中で大きく動くので、平均の窓は必ず「拍の切れ目から拍の切れ目まで」にする。
     // 換気があるときは、呼吸 1 周期（拍が足りなければその整数倍）にいちばん近い拍数で閉じる。
     // 無呼吸では 1 拍を 1 周期とみなす。
-    if (beatEnd) {
-      if (this.e.vent === 'none' || this.e.disconnect) this._endCycle();
-      else if (this._cyc.beats >= this._cycNb) this._endCycle();
-    }
+    // 最初の 1 拍だけは、周期の長さを待たずに周期平均を作っておく
+    // （画面が sim.cycle を読むときに中身が無い状態を作らないため）。
+    if (beatEnd && (this._cyc.beats >= this._cycNb || !this.cycle)) this._endCycle();
   };
 
   Sim.prototype._valveTime = function (vt, name, q) {
