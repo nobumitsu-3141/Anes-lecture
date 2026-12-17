@@ -41,7 +41,6 @@ module.exports = function (t, u) {
   t.log('最大の相対誤差 ' + worst.toExponential(2) + '（' + worstWhere + '）、指示外の出入り ' + s.volLeak.toExponential(2) + ' mL');
   t.ok(worst < 1e-9, '総血液量の相対誤差が 1e-9 以内');
   t.ok(Math.abs(s.volLeak) < 1e-6, '流れ以外で出入りした指示外の量が 1e-6 mL 未満（血液が湧かない）');
-  t.ok(s.V.every ? true : true, '');
   var neg = false;
   for (var j = 0; j < 8; j++) if (!(s.V[j] >= 0)) neg = true;
   t.ok(!neg, 'どの部屋の容量も負にならない');
