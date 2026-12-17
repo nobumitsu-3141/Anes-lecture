@@ -221,9 +221,22 @@ section('4. 体格による拡大縮小（圧は同じ、流量・容量は比�
 var sc = P.scale({ height: 150, weight: 45 });
 near(sc.k, Math.sqrt(150 * 45 / 3600) / Math.sqrt(170 * 70 / 3600), 1e-12, '比は体表面積の比');
 ok(P.scale({}).k === 1 && P.scale({}).fromInputs === false, '身長・体重が無ければ比 1（基準の体格）');
-var SK = I.SCALE_KEYS, classified = SK.mul.concat(SK.div, SK.keep);
-var unclassified = Object.keys(Sim.DEFAULTS).filter(function (k) { return classified.indexOf(k) < 0; });
-ok(unclassified.length === 0, '計算部分の基準値のすべての名前を、比例・反比例・不変のどれかに分けてある（未分類：' + (unclassified.join('、') || 'なし') + '）');
+var unclassified = Object.keys(Sim.DEFAULTS).filter(function (k) { return I.scaleClass(k) == null; });
+ok(unclassified.length === 0, '計算部分の基準値のすべての名前を、比例・反比例・不変のどれかに分けてある（' + (Sim.UNITS ? '計算部分のつまみの次元の表に従う' : 'このファイルの表') + '。未分類：' + (unclassified.join('、') || 'なし') + '）');
+// 計算部分がつまみの次元の表（HemoSim.UNITS）を出す版では、それを優先する（無い版ではこのファイルの表）。
+// 表がある版を模して確かめる（新しいつまみにも自動で効くこと、表が優先されること）
+(function () {
+  var had = Object.prototype.hasOwnProperty.call(Sim, 'UNITS'), saved = Sim.UNITS;
+  var U = {};
+  Object.keys(Sim.DEFAULTS).forEach(function (k) { var c = I.scaleClass(k); U[k] = c === 'mul' ? '容量' : c === 'div' ? '抵抗' : '圧'; });
+  U.ecmo = '流量'; U.zzNewVol = '容量'; U.zzNewEl = 'エラスタンス'; U.zzNewB = '指数（1/容量）'; U.zzNewP = '圧';
+  Sim.UNITS = U;
+  var q = I.scaleParams({ ecmo: 2, zzNewVol: 10, zzNewEl: 3, zzNewB: 0.02, zzNewP: 5, zzUnknown: 7 }, 1.25);
+  ok(q.zzNewVol === 12.5 && q.zzNewEl === 3 / 1.25 && q.zzNewB === 0.02 / 1.25 && q.zzNewP === 5 && q.zzUnknown === 7 && q.ecmo === 2,
+    'つまみの次元の表があれば、それに従って拡大縮小する（新しい容量は比例、エラスタンス・指数は反比例、圧・流量・表に無いものは不変）');
+  if (had) Sim.UNITS = saved; else delete Sim.UNITS;
+})();
+if (Sim.UNITS) ok(Object.keys(Sim.DEFAULTS).every(function (k) { return k in Sim.UNITS; }), '計算部分のつまみの次元の表に、基準値のすべての名前がある');
 
 // ------------------------------------------------------------------ 5. 架空の患者から合わせ直す
 var TOL = { map: 2, sbp: 4, dbp: 4, sv: 3, edv: 5, esv: 5, rap: 1, lap: 1.5, paMean: 2 };
@@ -295,6 +308,12 @@ ok(rN.notes.some(function (n) { return n.key === 'checkPlane' && Math.abs(n.valu
 ok(rN.notes.some(function (n) { return n.key === 'checkBv'; }), '検算：総血液量と Nadler の目安の比を notes に出す');
 ok(rN.notes.every(function (n) { return n.sources.every(function (s) { return refIds[s]; }); }), 'notes の出典の id はすべて references にある');
 ok(rN.targets.every(function (t) { return 'target' in t && 'reproduced' in t && 'diff' in t && 'tolerance' in t && 'ok' in t && 'weight' in t && ['侵襲', '非侵襲', '推定'].indexOf(t.from) >= 0; }), 'targets の各行は target・reproduced・diff・tolerance・ok・weight・from を持つ');
+// 画面の担当からの依頼：targets には tolerance（数）・ok（真偽）・fitted（真偽。比較だけの行は false）が必ずある
+var rowsAll = tableA.concat(tableB).map(function (x) { return x.r; }).concat([rC]);
+ok(rowsAll.every(function (r) { return r.targets.every(function (t) { return typeof t.tolerance === 'number' && t.tolerance > 0 && typeof t.ok === 'boolean' && typeof t.fitted === 'boolean'; }); }),
+  'targets の各行に tolerance（正の数）・ok（真偽）・fitted（真偽）がある');
+ok(tgt(rC, 'esv').fitted === false && tgt(rC, 'esv').weight === 0 && tableA.filter(function (x) { return x.c.id === 'lvsys'; })[0].r.targets.filter(function (t) { return t.key === 'svo2'; })[0].fitted === false,
+  '比較だけの行（矛盾で外した収縮末期容量、混合静脈血酸素飽和度）は fitted が false で重み 0');
 // 画面が最初から計算し直しても同じ所に落ち着く
 ['normal', 'lvsys', 'hem'].forEach(function (id) {
   var r = tableA.filter(function (x) { return x.c.id === id; })[0].r;
@@ -540,6 +559,71 @@ ok(hasWarn(P.derive({ vent: 'spont', vt: 500, pplat: 20 }), 'プラトー圧は'
 ok(item(d0, 'eesLv').alternatives[0].method.indexOf('正規化した心室エラスタンス') >= 0, 'F12：単拍法の ENd を日本語で説明する');
 ok(hasWarn(P.derive({ tdCo: 15, hr: 30, lvedv: 200, lvesv: 100 }), 'ありえない組み合わせ'), 'F12：前に出る 1 回拍出量が拡張末期容量より大きいと警告');
 ok(I.rapFromIvc(15, null).text.indexOf('2 つの段階') >= 0, 'F12：径だけのときの幅は、考えられる 2 つの段階の範囲を合わせたものと書く');
+
+// ------------------------------------------------------------------ 11. 引き継ぎで足した性質
+section('11. 計算部分の新しい版への備え・注釈の値・小分けの時間・残りの指摘');
+// 収縮末期エラスタンスの注釈の値は、つまみではなく、合わせた状態で測った傾き（あれば eesMeasured、無ければ実効の ees）
+(function () {
+  var x = tableA.filter(function (y) { return y.c.id === 'lvsys'; })[0], r = x.r;
+  var nL = r.notes.filter(function (n) { return n.key === 'eesLv'; })[0], nR = r.notes.filter(function (n) { return n.key === 'eesRv'; })[0];
+  var s = new Sim(r.params); s.trace = false; s.settle(300, 0.001, 0.0002);
+  var aL = 0, aR = 0, n = 0, nb = s.beatCount, g = 0, fw = 0;
+  while (n < 6 && g++ < 200000) {
+    s.step(0.001);
+    if (s.beatCount !== nb) {
+      nb = s.beatCount; var b = s.lastBeat; n++;
+      aL += b.eesMeasured > 0 ? b.eesMeasured : b.ees;
+      aR += b.eesRvMeasured > 0 ? b.eesRvMeasured : b.eesRvEff;
+      fw = b.eesFw;
+    }
+  }
+  aL /= n; aR /= n;
+  ok(nL && Math.abs(nL.value - aL) <= 0.02 + 0.02 * aL, '左室の Ees の注釈の値（' + (nL && nL.value) + '）は、合わせた状態で測った傾き（' + f(aL) + '）');
+  ok(nR && Math.abs(nR.value - aR) <= 0.02 + 0.02 * aR, '右室の Ees の注釈の値（' + (nR && nR.value) + '）は、合わせた状態で測った傾き（' + f(aR) + '）');
+  // つまみが自由壁の値の版では、つまみと心室全体の値が違う。注釈はつまみの値を出していない
+  if (isFinite(fw) && Math.abs(fw - aL) > 0.03 * aL) ok(Math.abs(nL.value - r.params.eesLv) > 0.02 * r.params.eesLv && nL.method.indexOf('つまみ') >= 0, '左室の Ees の注釈は、つまみ（' + f(r.params.eesLv) + '）ではなく心室全体の値を出し、つまみの値は文に添える');
+})();
+// 擬似乱数を種から始め直す入口（sim.reseed）があれば、心房細動の測定で使う
+(function () {
+  var had = typeof Sim.prototype.reseed === 'function', orig = Sim.prototype.reseed, calls = [];
+  Sim.prototype.reseed = function (seed) { calls.push(seed); return had ? orig.apply(this, arguments) : this; };
+  try {
+    var p = I.scaleParams(Sim.DEFAULTS, 1); p.rhythm = 'af'; p.hr = 100;
+    var s = new Sim(p), rn = new I.Runner(s);
+    rn.startSettle(40, 0.01); while (!rn.tick(20));
+    rn.startMeasure(false, { beats: 32 }, true); while (!rn.tick(20));
+    var M = rn.result();
+    ok(calls.length === 1 && calls[0] === p.seed, '心房細動の測定の複製で sim.reseed(種) を呼ぶ（' + JSON.stringify(calls) + '）');
+    // 複製の最初の周期（1 拍で閉じる）を捨て、本体の周期の拍数の整数倍だけ平均する
+    ok(M.cycle.beats > 1 && M.cycle.beats % s.cycle.beats === 0 && Math.abs(M.cycle.beats - 32) <= s.cycle.beats / 2,
+      '心房細動の測定は、本体の周期（' + s.cycle.beats + ' 拍）の整数倍で 32 拍に近い拍数（' + M.cycle.beats + ' 拍）を平均する');
+  } finally {
+    if (had) Sim.prototype.reseed = orig; else delete Sim.prototype.reseed;
+  }
+})();
+// 弁の平均圧較差：計算部分が拍ごとの集計（lastBeat.valves）を出していればそれを使う
+(function () {
+  var s = new Sim(I.scaleParams(Sim.DEFAULTS, 1)); s.trace = false; s.advance(3, 0.001);
+  var rn = new I.Runner(s);
+  var beat = {};
+  ['sbp', 'dbp', 'pasys', 'padia', 'esp', 'edp', 'regMv', 'regAo', 'regTv', 'svFwd', 'svTotal', 'edv', 'esv'].forEach(function (k) { beat[k] = 1; });
+  beat.valves = { av: { meanGrad: 31, tFwd: 0.3 }, mv: { meanGrad: 6, tFwd: 0.4 } };
+  rn._collect(beat); beat.valves = { av: { meanGrad: 33, tFwd: 0.3 }, mv: { meanGrad: 4, tFwd: 0.4 } }; rn._collect(beat);
+  var M = rn.result();
+  ok(M.avGrad === 32 && M.mvGrad === 5 && M.valveAgg === true, '拍ごとの弁の平均圧較差の集計があれば、時系列なしでその平均を使う（大動脈弁 32、僧帽弁 5）');
+})();
+// 小分けの入口：徐脈（拍が長い）でも step() 1 回は計算の上の時間で区切るので長くならない
+(function () {
+  var inB = { height: 180, weight: 75, sex: 'M', hr: 40, sbp: 100, dbp: 55, lvedv: 140, lvesv: 50, lvotD: 2.1, lvotVti: 28, cvp: 6, pcwp: 9 };
+  var jb = P.fitJob(inB), mx = 0, ns = 0;
+  while (!jb.done) { var t1 = Date.now(); jb.step(); mx = Math.max(mx, Date.now() - t1); ns++; }
+  ok(mx < 200, '徐脈（40/分）でも step() 1 回の最大は ' + mx + ' ミリ秒（' + ns + ' 回。目安 50 ミリ秒前後、200 未満）');
+  ok(strip(jb.result) === strip(P.fit(inB)), '徐脈でも fitJob を 1 回ずつ進めた結果は fit と同じ');
+})();
+// F12（残り）：ありえない 1 回拍出量（容量の入力が無いとき）、径だけの下大静脈の幅は仮定と書く
+ok(hasWarn(P.derive({ tdCo: 15, hr: 30 }), 'ありえない値'), 'F12：容量の入力が無くても、前に出る 1 回拍出量（500 mL）が入力できる容量の上限を超えれば警告');
+ok(!hasWarn(P.derive({ tdCo: 5, hr: 70 }), 'ありえない'), 'F12：ふつうの 1 回拍出量（71 mL）では警告しない');
+ok(I.rapFromIvc(15, null).text.indexOf('モデルの仮定') >= 0 && I.rapFromIvc(25, null).range.join() === '5,20', 'F12：径だけのときの幅（3 と 8、8 と 15 の段階を合わせた範囲）は「モデルの仮定」と書く');
 
 // ------------------------------------------------------------------ 表（報告用）
 function row(cells, w) { return '| ' + cells.map(function (c, i) { return pad(c, w[i] || 6); }).join(' | ') + ' |'; }

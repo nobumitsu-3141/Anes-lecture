@@ -64,6 +64,30 @@
     return state[key];
   }
 
+  /* 軸の範囲を滑らかに動かす（autoMax などで決めた目標へ、約 0.35 秒で寄せる）。
+   * 広げるとき・縮めるときに目盛りが跳ばないようにする。書き出し（now を渡さない・instant）では目標をそのまま返す。
+   * state は図ごと・パネルごとの入れ物（env.pointer）。 */
+  function easeTo(state, key, target, instant) {
+    if (!isFinite(target)) return state[key + '_e'] != null ? state[key + '_e'] : target;
+    var t = (typeof performance !== 'undefined' ? performance : Date).now();
+    var cur = state[key + '_e'], last = state[key + '_et'];
+    state[key + '_et'] = t;
+    if (instant || cur == null || !isFinite(cur) || last == null) { state[key + '_e'] = target; return target; }
+    var dt = Math.min(0.2, Math.max(0, (t - last) / 1000));
+    var k = 1 - Math.exp(-dt / 0.12);
+    cur += (target - cur) * k;
+    if (Math.abs(target - cur) < Math.abs(target) * 0.002 + 1e-6) cur = target;
+    state[key + '_e'] = cur;
+    return cur;
+  }
+
+  /* ---------- 数字の書体 ----------
+   * B612 Mono は小数点の後ろが空いて「5. 31」に見えるので、小数点を含む数（と文字列）は本文の書体にする。
+   * 整数だけなら B612 Mono（桁がそろう）。軸の目盛りも同じ決まり。 */
+  function numFont(text) {
+    return String(text).indexOf('.') >= 0 ? FONT_UI : FONT_NUM;
+  }
+
   /* ---------- Canvas の下ごしらえ ---------- */
 
   // 要素の大きさに合わせて canvas の画素数をそろえる。戻り値は描画の準備ができた文脈。
@@ -416,14 +440,16 @@
       var px = X(xv), py = Y(yv);
       var size = o.size || fs * 0.92;
       ctx.save();
-      ctx.font = (o.weight ? o.weight + ' ' : '') + size + 'px ' + (o.mono ? FONT_NUM : FONT_UI);
+      ctx.font = (o.weight ? o.weight + ' ' : '') + size + 'px ' + (o.mono ? numFont(text) : FONT_UI);
       var tw = ctx.measureText(text).width, thh = size * 1.25;
       var pad = size * 0.3, off = o.offset != null ? o.offset : size * 0.7;
       var cands = [];
       function push(ax, ay, al, ab) { cands.push({ x: ax, y: ay, align: al, base: ab }); }
-      var order = o.anchor && o.anchor !== 'auto' ? [o.anchor] : ['right', 'above', 'left', 'below'];
-      for (var k = 0; k < 4; k++) {
-        var a = order[k % order.length];
+      // anchor は 1 つの向きか、試す順の配列（例：['right', 'left']）
+      var order = Array.isArray(o.anchor) && o.anchor.length ? o.anchor
+        : o.anchor && o.anchor !== 'auto' ? [o.anchor] : ['right', 'above', 'left', 'below'];
+      for (var k = 0; k < Math.min(4, order.length); k++) {
+        var a = order[k];
         if (a === 'right') push(px + off, py, 'left', 'middle');
         else if (a === 'left') push(px - off, py, 'right', 'middle');
         else if (a === 'above') push(px, py - off, 'center', 'bottom');
@@ -442,16 +468,19 @@
         if (rect.x + rect.w > x1) pen += (rect.x + rect.w - x1) * 3;
         if (rect.y < y1) pen += (y1 - rect.y) * 3;
         if (rect.y + rect.h > y0) pen += (rect.y + rect.h - y0) * 3;
-        // ほかの注記との重なり
+        // ほかの注記との重なり（枠内に押し込んだあとの位置で数える）
+        var cx0 = Math.max(x0, Math.min(rect.x, x1 - rect.w)), cy0 = Math.max(y1, Math.min(rect.y, y0 - rect.h));
         for (m = 0; m < placed.length; m++) {
           var q = placed[m];
-          var ox = Math.min(rect.x + rect.w, q.x + q.w) - Math.max(rect.x, q.x);
-          var oy = Math.min(rect.y + rect.h, q.y + q.h) - Math.max(rect.y, q.y);
+          var ox = Math.min(cx0 + rect.w, q.x + q.w) - Math.max(cx0, q.x);
+          var oy = Math.min(cy0 + rect.h, q.y + q.h) - Math.max(cy0, q.y);
           if (ox > 0 && oy > 0) pen += ox * oy * 0.05 + 40;
         }
         if (pen < bestPen) { bestPen = pen; best = { cd: cd, rect: rect, lx: lx, ty: ty }; }
         if (pen === 0) break;
       }
+      // optional：ほかの注記と重なる・枠から大きくはみ出すなら描かない（線の名前など、無くても読める注記）
+      if (o.optional && bestPen >= 40) { ctx.restore(); return p; }
       // 枠内に押し込む
       var rc = best.rect;
       var dx = 0, dy = 0;
@@ -490,6 +519,124 @@
       return p;
     };
 
+    // 注記が避ける四角を足す（線の束やループの外形など。画面の座標 {x, y, w, h}）
+    p.avoid = function (rect) { if (rect) placed.push(rect); return p; };
+    p.numFont = numFont;
+
+    /* 数値の札（複数行）。rows: [{ label, value, unit?, color?, swatch?: { color, dash?, fill? } }, 見出しは { head: '…' }]
+     * o.corner: 'tr'（既定）| 'tl' | 'br' | 'bl'。図の内側の角に置き、置いた四角を返す（注記はこれを避ける）。
+     * 数値は numFont の決まり（小数点を含めば本文の書体）。o.size で文字の大きさ。o.maxW を超えるときは文字を縮める。 */
+    p.panel = function (rows, o) {
+      o = o || {};
+      rows = (rows || []).filter(function (r) { return r; });
+      if (!rows.length) return null;
+      var size = o.size || fs * 0.86, k, r;
+      var maxW = o.maxW || (x1 - x0) * 0.6;
+      var meas = function (sz) {
+        var lw0 = 0, vw0 = 0, hw0 = 0;
+        for (k = 0; k < rows.length; k++) {
+          r = rows[k];
+          if (r.head != null) { ctx.font = '600 ' + sz + 'px ' + FONT_UI; hw0 = Math.max(hw0, ctx.measureText(r.head).width); continue; }
+          ctx.font = sz + 'px ' + FONT_UI;
+          lw0 = Math.max(lw0, ctx.measureText(r.label || '').width + (r.swatch ? sz * 1.6 : 0));
+          var vt = (r.value == null ? '—' : String(r.value));
+          ctx.font = '600 ' + sz + 'px ' + numFont(vt);
+          var vw = ctx.measureText(vt).width;
+          ctx.font = sz * 0.86 + 'px ' + FONT_UI;
+          if (r.unit) vw += sz * 0.3 + ctx.measureText(r.unit).width;
+          vw0 = Math.max(vw0, vw);
+        }
+        return { w: Math.max(hw0, lw0 + vw0 + sz * 0.9) + sz * 1.1, lw: lw0, vw: vw0 };
+      };
+      ctx.save();
+      var m0 = meas(size);
+      if (m0.w > maxW) { size = Math.max(fs * 0.6, size * maxW / m0.w); m0 = meas(size); }
+      var rowH = size * 1.42, bw = m0.w, bh = rows.length * rowH + size * 0.5;
+      var corner = o.corner || 'tr', inset = o.inset != null ? o.inset : fs * 0.35;
+      var bx = corner.charAt(1) === 'r' ? x1 - bw - inset : x0 + inset;
+      var by = corner.charAt(0) === 't' ? y1 + inset : y0 - bh - inset;
+      if (o.x != null) bx = o.x;
+      if (o.y != null) by = o.y;
+      ctx.globalAlpha = o.boxAlpha != null ? o.boxAlpha : 0.9;
+      ctx.fillStyle = th.paper;
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.globalAlpha = 1;
+      if (o.border !== false) { ctx.strokeStyle = th.line; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1); }
+      ctx.textBaseline = 'middle';
+      for (k = 0; k < rows.length; k++) {
+        r = rows[k];
+        var cy = by + size * 0.25 + (k + 0.5) * rowH, tx = bx + size * 0.55;
+        if (r.head != null) {
+          ctx.font = '600 ' + size + 'px ' + FONT_UI; ctx.fillStyle = r.color || th.ink; ctx.textAlign = 'left';
+          ctx.fillText(r.head, tx, cy);
+          continue;
+        }
+        if (r.swatch) {
+          var sw = r.swatch;
+          ctx.strokeStyle = sw.color; ctx.fillStyle = sw.color;
+          if (sw.fill) {
+            ctx.globalAlpha = sw.alpha != null ? sw.alpha : 0.35;
+            ctx.fillRect(tx, cy - size * 0.32, size * 1.2, size * 0.64);
+            ctx.globalAlpha = 1;
+          } else {
+            ctx.lineWidth = sw.lw || lw; ctx.setLineDash(sw.dash || []);
+            ctx.beginPath(); ctx.moveTo(tx, cy); ctx.lineTo(tx + size * 1.2, cy); ctx.stroke(); ctx.setLineDash([]);
+          }
+          tx += size * 1.6;
+        }
+        ctx.font = size + 'px ' + FONT_UI; ctx.fillStyle = r.labelColor || th.ink2; ctx.textAlign = 'left';
+        ctx.fillText(r.label || '', tx, cy);
+        var vtx = r.value == null ? '—' : String(r.value), rx = bx + bw - size * 0.55;
+        if (r.unit) {
+          ctx.font = size * 0.86 + 'px ' + FONT_UI; ctx.fillStyle = th.ink3; ctx.textAlign = 'right';
+          ctx.fillText(r.unit, rx, cy);
+          rx -= ctx.measureText(r.unit).width + size * 0.3;
+        }
+        ctx.font = '600 ' + size + 'px ' + numFont(vtx); ctx.fillStyle = r.color || th.ink; ctx.textAlign = 'right';
+        ctx.fillText(vtx, rx, cy);
+      }
+      ctx.restore();
+      var rect = { x: bx, y: by, w: bw, h: bh };
+      placed.push(rect);
+      return rect;
+    };
+
+    /* 線の右端に名前を添える（モニターの波形のように）。items: [{ y（データの値）, text, color, weight? }]
+     * 図の右の余白（spec.padRight で空けておく）に、上下に重ならないよう押し分けて置く。
+     * o.inside が真なら図の内側の右端に置く（余白が無いとき）。 */
+    p.endLabels = function (items, o) {
+      o = o || {};
+      var size = o.size || fs * 0.86, gap = size * 1.18, k;
+      var list = (items || []).filter(function (it) { return it && isFinite(it.y) && it.text; }).map(function (it) {
+        return { y: Math.max(y1 + gap / 2, Math.min(y0 - gap / 2, Y(it.y))), text: it.text, color: it.color, weight: it.weight };
+      });
+      list.sort(function (a, b) { return a.y - b.y; });
+      // 上から押し下げ、下からはみ出した分を押し上げる
+      for (k = 1; k < list.length; k++) if (list[k].y - list[k - 1].y < gap) list[k].y = list[k - 1].y + gap;
+      if (list.length && list[list.length - 1].y > y0 - gap / 2) {
+        list[list.length - 1].y = y0 - gap / 2;
+        for (k = list.length - 2; k >= 0; k--) if (list[k + 1].y - list[k].y < gap) list[k].y = list[k + 1].y - gap;
+      }
+      ctx.save();
+      ctx.textBaseline = 'middle';
+      for (k = 0; k < list.length; k++) {
+        var L3 = list[k];
+        ctx.font = (L3.weight ? L3.weight + ' ' : '600 ') + size + 'px ' + FONT_UI;
+        var tw = ctx.measureText(L3.text).width;
+        var lx = o.inside ? x1 - tw - size * 0.4 : x1 + size * 0.45;
+        if (o.inside) {
+          ctx.globalAlpha = 0.85; ctx.fillStyle = th.paper;
+          ctx.fillRect(lx - size * 0.25, L3.y - size * 0.62, tw + size * 0.5, size * 1.24);
+          ctx.globalAlpha = 1;
+          placed.push({ x: lx - size * 0.25, y: L3.y - size * 0.62, w: tw + size * 0.5, h: size * 1.24 });
+        }
+        ctx.fillStyle = L3.color || th.ink2; ctx.textAlign = 'left';
+        ctx.fillText(L3.text, lx, L3.y);
+      }
+      ctx.restore();
+      return p;
+    };
+
     p.done = function () { ctx.restore(); return p; };
     return p;
   }
@@ -500,6 +647,8 @@
     readTheme: readTheme,
     paperTheme: paperTheme,
     autoMax: autoMax,
+    easeTo: easeTo,
+    numFont: numFont,
     SNAP_DASH: SNAP_DASH,
     niceStep: niceStep,
     fmtNum: fmtNum,

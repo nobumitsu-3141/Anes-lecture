@@ -140,6 +140,8 @@
   function font(ctx, size, weight, mono, PK) {
     ctx.font = (weight ? weight + ' ' : '') + size + 'px ' + (mono ? PK.FONT_NUM : PK.FONT_UI);
   }
+  // 数の書体：小数点を含む数は本文の書体にする（plot-kit の軸と同じ決まり）
+  function monoFor(num, mono) { return mono === false ? false : String(num).indexOf('.') < 0; }
   function tw(ctx, s) { return ctx.measureText(s).width; }
   function fitText(ctx, text, maxW) {
     if (tw(ctx, text) <= maxW) return text;
@@ -148,8 +150,9 @@
     return t + '…';
   }
   // 数字（等幅）と単位（本文の書体）を続けて書く。戻り値は右端の x。
-  function numUnit(ctx, x, y, num, unit, size, color, PK, unitColor) {
-    font(ctx, size, 600, true, PK);
+  // mono が偽なら本文の書体（小数点を含む数。B612 Mono は小数点の後ろが空いて見えるため）。既定は数字の書体。
+  function numUnit(ctx, x, y, num, unit, size, color, PK, unitColor, mono) {
+    font(ctx, size, 600, monoFor(num, mono), PK);
     ctx.fillStyle = color;
     ctx.textAlign = 'left';
     ctx.fillText(num, x, y);
@@ -162,8 +165,8 @@
     }
     return x + w;
   }
-  function measureNumUnit(ctx, num, unit, size, PK) {
-    font(ctx, size, 600, true, PK);
+  function measureNumUnit(ctx, num, unit, size, PK, mono) {
+    font(ctx, size, 600, monoFor(num, mono), PK);
     var w = tw(ctx, num);
     if (unit) { font(ctx, size * 0.6, null, false, PK); w += size * 0.15 + tw(ctx, unit); }
     return w;
@@ -244,6 +247,16 @@
     var myo = myocardial(env.beat);
     var hasA = !!(snaps.length && snaps[0].k === 0);
 
+    var show = (env.opts && env.opts.show) || 'all';
+    if (show === 'curve') {
+      // 関係の図だけ：上に 1 行の要約（数値と状態）
+      var yh = summaryLine(ctx, env, d, pad, pad, W - pad * 2);
+      ctx.save(); ctx.translate(0, yh);
+      drawCurve(ctx, env, d, snaps, xMax, W, H - yh);
+      ctx.restore(); ctx.restore();
+      return;
+    }
+
     var y = drawTop(ctx, env, d, snaps, xMax, pad, pad, W - pad * 2, narrow);
     rule(ctx, th, pad, W - pad, y);
     // 中段：残りの高さが足りないときは 1 行ずつに詰める
@@ -253,14 +266,46 @@
     var midH = compact ? midHeight(fs, narrow, true, hasA, myo.length) : full;
     drawMiddle(ctx, env, d, snaps, pad, y + fs * 0.45, W - pad * 2, narrow, compact, myo);
     y += midH;
-    if (H - y - pad * 0.5 >= Math.max(fs * 9, 110)) {
+    if (show === 'bars') { /* 帯と 3 つの要素だけ */ }
+    else if (H - y - pad * 0.5 >= Math.max(fs * 9, 110)) {
       rule(ctx, th, pad, W - pad, y);
       ctx.save();
       ctx.translate(0, y + fs * 0.2);
       drawCurve(ctx, env, d, snaps, xMax, W, H - y - fs * 0.2);
       ctx.restore();
+    } else if (!env.exporting && H - y > fs * 1.6) {
+      // 下の図が入らないとき：どこで見られるかを知らせる
+      font(ctx, fs * 0.76, null, false, PK); ctx.fillStyle = th.ink3; ctx.textAlign = 'left';
+      ctx.fillText(fitText(ctx, '運搬量と消費量の関係の図は、見出しの「関係の図」か「大きく表示」で見られます', W - pad * 2), pad, Math.min(H - fs * 0.5, y + fs * 1.2));
     }
     ctx.restore();
+  }
+
+  /* 1 行の要約（関係の図だけを出すとき）。戻り値は下端の y。 */
+  function summaryLine(ctx, env, d, x0, y0, w) {
+    var th = env.theme, PK = env.plot, fs = env.fs;
+    var base = y0 + fs * 1.1, x = x0;
+    var items = [
+      ['運搬量', f0(d.do2), 'mL/分'], ['消費量', f0(d.vo2), 'mL/分'],
+      ['摂取率', d.er != null ? (d.er * 100).toFixed(0) : '—', '%'],
+      ['混合静脈血酸素飽和度', d.svo2 != null ? d.svo2.toFixed(0) : '—', '%']
+    ];
+    var lines = 1;
+    items.forEach(function (it) {
+      font(ctx, fs * 0.8, null, false, PK);
+      var lw0 = tw(ctx, it[0] + ' ');
+      var need = lw0 + measureNumUnit(ctx, it[1], it[2], fs * 1.05, PK) + fs * 1.0;
+      if (x > x0 && x + need > x0 + w) { x = x0; base += fs * 1.5; lines++; }
+      font(ctx, fs * 0.8, null, false, PK); ctx.fillStyle = th.ink2; ctx.textAlign = 'left';
+      ctx.fillText(it[0] + ' ', x, base);
+      x = numUnit(ctx, x + lw0, base, it[1], it[2], fs * 1.05, d.limited && it[0] !== '運搬量' ? th.danger : th.ink, PK, th.ink3) + fs * 1.0;
+    });
+    var st = d.limited ? '供給依存　不足 ' + f0(d.deficit) + ' mL/分' : '需要を満たしている';
+    font(ctx, fs * 0.78, 600, false, PK);
+    var bw = tw(ctx, st) + fs * 0.78 * 1.2;
+    if (x + bw > x0 + w) { x = x0; base += fs * 1.6; }
+    badge(ctx, x, base - fs * 1.0, st, fs * 0.78, d.limited ? th.danger : th.good, th, PK, false);
+    return base + fs * 0.7;
   }
 
   function rule(ctx, th, xa, xb, y) {
@@ -281,8 +326,6 @@
     return out;
   }
 
-  // 数の書体：小数点を含む数は本文の書体（B612 Mono は小数点の後ろが空いて見えるため。plot-kit と同じ決まり）
-  function isDec(s) { return String(s).indexOf('.') >= 0; }
 
   /* 上段：運搬量の帯（うち消費量を塗る）と、摂取率・混合静脈血酸素飽和度。戻り値は使った下端の y。 */
   function drawTop(ctx, env, d, snaps, xMax, x0, y0, w, narrow) {
@@ -355,8 +398,26 @@
       ctx.fillText('仮の値（Fick の式だけ）', barX, headY + fs * 1.0); headY += fs * 1.0;
     }
 
+    // 記録があるときは、帯の左に名前の列を作る（いま・記録 A…）。帯はすべてこの列の右から同じ縮尺で描く。
+    var snapLabs = snaps.map(function (x) {
+      return (narrow ? x.s.name : '記録 ' + x.s.name) + ' ' + f0(x.d.do2);
+    });
+    var labColW = 0;
+    if (snaps.length) {
+      font(ctx, fs * 0.74, 600, false, PK);
+      labColW = tw(ctx, 'いま');
+      snapLabs.forEach(function (t) { labColW = Math.max(labColW, tw(ctx, t)); });
+      labColW += fs * 0.6;
+      barX += labColW; barW -= labColW;
+    }
+
     // 帯（いちばん外の枠が横軸の全体。目盛りは下段の図と同じ縮尺）
     var bY = headY + fs * 0.75, bH = fs * 1.75;
+    if (labColW) {
+      font(ctx, fs * 0.74, 600, false, PK); ctx.fillStyle = th.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('いま', barX - labColW, bY + bH / 2);
+      ctx.textBaseline = 'alphabetic';
+    }
     var sx = function (v) { return barX + Math.max(0, Math.min(1, v / xMax)) * barW; };
     var xD = sx(d.do2), xV = sx(d.vo2 || 0);
     ctx.save();
@@ -385,8 +446,6 @@
     if (tw(ctx, backT) + fs * 0.8 <= xD - xV) { ctx.fillStyle = th.ink2; ctx.textAlign = 'right'; ctx.fillText(backT, xD - fs * 0.4, bY + bH / 2 + 1); }
     else spill.push({ t: backT, c: th.ink2 });
     ctx.textBaseline = 'alphabetic';
-    // 目盛りの端の数（縮尺が読めるように）
-    font(ctx, fs * 0.7, null, false, PK); ctx.fillStyle = th.ink3; ctx.textAlign = 'right';
     var below = bY + bH;
 
     // 帯の下の注記：取り出せる上限、需要と不足分
@@ -430,8 +489,8 @@
 
     // 記録 A・B・C：同じ縮尺の細い帯（色と線種で区別）
     var yS = yAfter + fs * 0.55;
-    snaps.forEach(function (x) {
-      var col = th.snaps[x.k], dash = PK.SNAP_DASH[x.k], sh = fs * 0.5;
+    snaps.forEach(function (x, j) {
+      var col = th.snaps[x.k], dash = PK.SNAP_DASH[x.k], sh = fs * 0.55;
       var xs1 = sx(x.d.do2), xv1 = sx(x.d.vo2 || 0);
       ctx.save();
       ctx.fillStyle = col; ctx.globalAlpha = 0.4;
@@ -439,11 +498,13 @@
       ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = Math.max(1.3, lw * 0.75); ctx.setLineDash(dash);
       ctx.strokeRect(barX + 0.5, yS + 0.5, Math.max(0, xs1 - barX - 1), sh - 1);
       ctx.restore();
-      font(ctx, fs * 0.72, 600, false, PK); ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      var lt = '記録 ' + x.s.name + '　' + f0(x.d.do2) + (x.d.limited ? '（供給依存）' : '');
-      var lxp = xs1 + fs * 0.35;
-      if (lxp + tw(ctx, lt) > barX + barW) lxp = Math.max(barX + (xv1 - barX) + fs * 0.3, xs1 - fs * 0.35 - tw(ctx, lt));
-      ctx.fillText(lt, lxp, yS + sh / 2 + 0.5);
+      font(ctx, fs * 0.74, 600, false, PK); ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(snapLabs[j], barX - labColW, yS + sh / 2 + 0.5);
+      // 供給依存だった記録は、帯の右に札の文字を添える（入るときだけ）
+      if (x.d.limited) {
+        font(ctx, fs * 0.7, 600, false, PK); ctx.fillStyle = th.danger;
+        if (xs1 + fs * 0.4 + tw(ctx, '供給依存') <= barX + barW) ctx.fillText('供給依存', xs1 + fs * 0.4, yS + sh / 2 + 0.5);
+      }
       ctx.textBaseline = 'alphabetic';
       yS += fs * 0.95;
     });
@@ -470,7 +531,11 @@
     var hw = tw(ctx, head);
     font(ctx, fs * 0.76, null, false, PK); ctx.fillStyle = th.ink3;
     var formula = '運搬量 ＝ 流量 × 動脈血酸素含量 × 10';
-    if (w - hw - fs > tw(ctx, formula)) { ctx.textAlign = 'right'; ctx.fillText(formula, x0 + w, y0 + fs * 0.95); }
+    // 記録 A との比較の列があるときは、その見出しと重ならないよう左へ寄せる
+    font(ctx, fs * 0.72, null, false, PK);
+    var colHead = a ? tw(ctx, '記録 A から') + fs * 1.2 : 0;
+    font(ctx, fs * 0.76, null, false, PK);
+    if (w - hw - fs - colHead > tw(ctx, formula)) { ctx.textAlign = 'right'; ctx.fillText(formula, x0 + w - colHead, y0 + fs * 0.95); }
 
     var flowLab = d.ecmo > 0.05 ? '全身への流量（補助循環 ' + f1(d.ecmo) + ' を含む）' : '全身への流量';
     var rows = [
@@ -499,11 +564,13 @@
     var colA = dec ? Math.max(tw(ctx, '＋0000'), (function () { font(ctx, fs * 0.72, null, false, PK); return tw(ctx, '記録 A から'); })()) + fs * 0.8 : 0;
 
     var top = y0 + fs * 1.5;
-    var labW = narrow ? (compact ? fs * 6.2 : 0) : Math.min(fs * 13, w * 0.33);
+    font(ctx, fs * 0.86, null, false, PK);
+    var labNeed = 0; rows.forEach(function (r) { labNeed = Math.max(labNeed, tw(ctx, r.lab) + fs * 0.8); });
+    var labW = narrow ? (compact ? fs * 6.2 : 0) : Math.min(Math.max(fs * 10, labNeed), w * 0.4);
     var numW = narrow ? (compact ? fs * 4.6 : 0) : fs * 5.6;
     if (dec) {
       font(ctx, fs * 0.72, null, false, PK); ctx.fillStyle = th.snaps[0]; ctx.textAlign = 'right';
-      ctx.fillText('記録 A から', x0 + w, top + fs * 0.05);
+      ctx.fillText('記録 A から', x0 + w, y0 + fs * 0.95);
     }
     rows.forEach(function (r, i) {
       var base = top + i * rowH + fs * 1.1;
@@ -512,12 +579,12 @@
       if (narrow && !compact) {
         var lt = fitText(ctx, r.lab, w * 0.66);
         ctx.fillText(lt, x0, base);
-        numUnit(ctx, x0 + tw(ctx, lt) + fs * 0.5, base, r.num, r.unit, fs * 1.0, th.ink, PK, th.ink2, isDec(r.num));
+        numUnit(ctx, x0 + tw(ctx, lt) + fs * 0.5, base, r.num, r.unit, fs * 1.0, th.ink, PK, th.ink2);
         base += fs * 1.3;
         effX = x0;
       } else {
         ctx.fillText(fitText(ctx, compact && narrow ? r.short : r.lab, labW - fs * 0.4), x0, base);
-        numUnit(ctx, x0 + labW, base, r.num, r.unit, fs * 1.0, th.ink, PK, th.ink2, isDec(r.num));
+        numUnit(ctx, x0 + labW, base, r.num, r.unit, fs * 1.0, th.ink, PK, th.ink2);
         effX = x0 + labW + numW;
       }
       if (r.s && fin(r.s.dd)) {
@@ -552,16 +619,12 @@
     }
     myo.forEach(function (m, i) {
       var my = yy + fs * 0.95 + i * fs * 1.35;
-      var valT = m.val + (m.unit ? ' ' + m.unit : '');
-      font(ctx, fs * 0.86, 600, isDec(m.val) ? false : true, PK);
-      var vw = tw(ctx, valT);
+      var vw = measureNumUnit(ctx, m.val, m.unit, fs * 0.9, PK);
       font(ctx, fs * 0.78, null, false, PK); ctx.fillStyle = th.ink3; ctx.textAlign = 'left';
       var lab = tw(ctx, m.lab) + vw + fs * 0.8 <= w ? m.lab : m.short;
       var lt = fitText(ctx, lab, w - vw - fs * 0.8);
       ctx.fillText(lt, x0, my);
-      var lx = x0 + tw(ctx, lt) + fs * 0.5;
-      font(ctx, fs * 0.86, 600, isDec(m.val) ? false : true, PK); ctx.fillStyle = th.ink2;
-      ctx.fillText(valT, lx, my);
+      numUnit(ctx, x0 + tw(ctx, lt) + fs * 0.5, my, m.val, m.unit, fs * 0.9, th.ink2, PK, th.ink3);
     });
   }
 
@@ -618,9 +681,11 @@
       var ct = '臨界 ' + f0(d.crit) + ' mL/分（摂取率の上限 ' + (d.erMax * 100).toFixed(0) + '%。モデルの仮定）';
       p.ctx.save(); font(p.ctx, fs * 0.8, null, false, PK);
       if (tw(p.ctx, ct) > (p.x1 - p.x0) * 0.62) ct = '臨界 ' + f0(d.crit) + '（モデルの仮定）';
+      var critY = p.y0 - p.y1 > fs * 10 ? d.demand * 0.55 : d.demand * 0.3;
       p.ctx.restore();
-      p.note(d.crit, d.demand * 0.55, ct, { color: th.ink2, size: fs * 0.8, box: true, anchor: d.crit > xMax * 0.55 ? 'left' : 'right' });
-      p.note(Math.min(d.crit, xMax) * 0.45, Math.min(d.crit, xMax) * 0.45 * d.erMax * 0.5, '供給依存', { color: th.danger, size: fs * 0.82, weight: 600, anchor: 'above' });
+      p.note(d.crit, critY, ct, { color: th.ink2, size: fs * 0.8, box: true });
+      // 帯の名前（低い図では、ほかの注記と重なるので出さない。薄い色の帯と、上の札で読める）
+      if (p.y0 - p.y1 > fs * 10) p.note(Math.min(d.crit, xMax) * 0.45, Math.min(d.crit, xMax) * 0.45 * d.erMax * 0.5, '供給依存', { color: th.danger, size: fs * 0.82, weight: 600, anchor: 'above' });
       var plateauX = Math.min(xMax * 0.96, Math.max(d.crit * 1.05, (d.crit + xMax) / 2));
       p.note(plateauX, d.demand, '需要どおり ' + f0(d.demand), { color: th.ink2, size: fs * 0.8, anchor: 'above' });
     }
@@ -646,6 +711,10 @@
     name: '酸素の需給',
     group: '全体',
     kind: 'canvas',
+    controls: [
+      { id: 'show', type: 'segment', label: '表示する部分', value: 'all',
+        options: [{ value: 'all', label: 'すべて' }, { value: 'bars', label: '帯と要素' }, { value: 'curve', label: '関係の図' }] }
+    ],
     reading: C || {
       simple: '帯の全体が 1 分間に体へ届く酸素の量、濃い部分が使われる量、残りが静脈へ戻る分です。'
         + '届く量が減っても、体は取り出す割合を上げてしばらくは間に合わせますが、取り出せる割合には上限があります。',
