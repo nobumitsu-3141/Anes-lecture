@@ -704,6 +704,64 @@ function testChronotropeOnTachycardia() {
   });
 }
 
+// (h) つまみの範囲の外に出る設定を作らない
+//   病態の各段の set（＋換気）、症例の各段まで当てた状態の params、1 回ぶんの介入を基準に当てた結果の
+//   params が、すべて HemoApply.knobLimits（knobs.js の min・max を内部の単位に直したもの）の中にあること。
+//   切り替えの介入（倍率・足し算）は「効いている値」が計算の側で決まるのでここでは見ない。
+//   見ているのは「段の定義そのものが、つまみで届かない値を持ち込まないこと」。
+function testKnobRangeOfContent() {
+  const lim = A.knobLimits(C);
+  function chk(where, params) {
+    Object.keys(params).forEach(function (k) {
+      if (!lim[k]) return;
+      const v = params[k];
+      if (typeof v !== 'number' || !Number.isFinite(v)) return;
+      ok(v >= lim[k][0] - 1e-9 && v <= lim[k][1] + 1e-9,
+        where + '：つまみ ' + k + ' が範囲の中',
+        v + '（範囲 ' + lim[k][0] + '〜' + lim[k][1] + '）');
+    });
+  }
+  C.presets.forEach(function (p) {
+    (p.levels || []).forEach(function (L, i) {
+      chk('病態 ' + p.id + '/' + i, Object.assign({}, L.set, L.vent));
+    });
+  });
+  C.scenarios.forEach(function (sc) {
+    for (let n = -1; n < (sc.steps || []).length; n++) {
+      chk('症例 ' + sc.id + '/' + n, A.stateAt(C, sc, n, HemoSim.DEFAULTS).params);
+    }
+  });
+  C.interventions.forEach(function (iv) {
+    if (iv.kind === 'toggle') return;
+    const st = newState();
+    applyBolus(C, st, iv.id);
+    chk('介入 ' + iv.id + '（1 回ぶん・基準の上）', st.params);
+  });
+}
+
+// (i) 出血で動くのは「面」：反射を 0 にすれば平面の傾きは変わらない（症例 1・病態「出血」の文の根拠）
+function testHemorrhageSurfaceVsCurve() {
+  function analyze(reflex, nBleed) {
+    const st = newState();
+    Object.assign(st.params, { vent: 'ppv', peepCm: 5, vt: 500, rr: 12, reflex: reflex });
+    for (let i = 0; i < nBleed; i++) applyBolus(C, st, 'bleed500');
+    const sim = new HemoSim(st.params);
+    Object.keys(st.mods).forEach(function (n) { sim.setMod(n, st.mods[n]); });
+    sim.settle(300, 0.001, 0.0008);
+    const mean = HemoEq.meanState(sim, { cycles: 6, beats: 16 });
+    return { s: HemoEq.surface(sim, mean), pt: HemoEq.point(sim, mean), sw: HemoEq.sweep(sim, {}) };
+  }
+  const a0 = analyze(0, 0), a2 = analyze(0, 2);
+  const dSlope = Math.abs(a2.s.Gs / a0.s.Gs - 1) * 100;
+  ok(dSlope < 1, '出血（反射 0）：1000 mL でも平面の傾きの変化が 1% 未満', dSlope.toFixed(3) + '%');
+  const dCurve = HemoEq.distanceToCurve(a2.pt, a0.sw.points);
+  ok(dCurve < 0.3, '出血（反射 0）：1000 mL でも点が元の統合心拍出量曲線の上に残る', dCurve.toFixed(3));
+  // 反射を 0.35 にすると、同じ出血で傾きも曲線も動く（文に「少し動く」と書いてある根拠）
+  const b0 = analyze(0.35, 0), b2 = analyze(0.35, 2);
+  const dSlope2 = Math.abs(b2.s.Gs / b0.s.Gs - 1) * 100;
+  ok(dSlope2 > 1, '出血（反射 0.35）：1000 mL で平面の傾きが 1% を超えて変わる', dSlope2.toFixed(3) + '%');
+}
+
 function main() {
   const t0 = Date.now();
   testShape();
@@ -718,6 +776,8 @@ function main() {
   testTamponadeSigns();
   testPressorCaps();
   testChronotropeOnTachycardia();
+  testKnobRangeOfContent();
+  testHemorrhageSurfaceVsCurve();
   const sec = ((Date.now() - t0) / 1000).toFixed(1);
   if (fails.length) {
     console.log('失敗 ' + fails.length + ' 件：');

@@ -16,7 +16,7 @@
    * 選んでいる病態と段階・入っている介入と段階・1 回ぶんの介入を押した回数は、
    * 「いまの状態」（engine.state()。js/content/apply.js の形）が持っている。ここには持たない。
    * modLevel は「まだ入れていない介入のカードで選んである強さ」だけ（入れると状態の側に移る）。 */
-  var state = { modLevel: {}, scenario: null };
+  var state = { modLevel: {}, scenario: null, caseDetached: false };
   function appState() { return engine().state(); }
   function HA() { return window.HemoApply; }
   function appContent() { return engine().content(); }
@@ -308,9 +308,18 @@
         showKnobValue(c, e.out, null);
         e.row.classList.add('off');
       } else {
-        e.range.value = v * (c.k || 1);
-        showKnobValue(c, e.out, v * (c.k || 1));
-        e.row.classList.toggle('off', isBase(c, v * (c.k || 1)));
+        var uv = v * (c.k || 1), eps = (c.step || 1e-6) / 2;
+        e.range.value = uv;
+        showKnobValue(c, e.out, uv);
+        e.row.classList.toggle('off', isBase(c, uv));
+        /* 「数値から始める」で合わせた状態や持ち越した状態は、つまみの範囲の外の値を持つことがある。
+         * 値は実際の値を出し、溝は端に止まるので、その行に小さな札を出す（動かすと範囲の中の値になる） */
+        if (fin(uv) && (uv < c.min - eps || uv > c.max + eps)) {
+          var oor = el('span', 'knob-oor', '範囲の外');
+          oor.title = 'いまの値 ' + uv.toFixed(c.d) + (c.unit ? ' ' + c.unit : '') + ' は、つまみの範囲（' + c.min + '〜' + c.max
+            + (c.unit ? ' ' + c.unit : '') + '）の外です。溝は端に止まっています。つまみを動かすと、範囲の中の値に変わります。';
+          e.out.appendChild(oor);
+        }
       }
     }
     syncPresetUi();
@@ -455,8 +464,8 @@
     applyPresetLevel(p, lv);
   }
 
-  /* 状態の名前は「病態の名前：段階の名前」（全角のコロン）。上の帯・知らせ・記録・経過の図の印・
-   * 症例の始まりの名前は、すべてここで作る（括弧を重ねない）。 */
+  /* 状態の名前は「病態の名前：段階の名前」（全角のコロン）。上の帯・知らせ・記録・経過の図の印の
+   * 病態の名前は、すべてここで作る（括弧を重ねない）。症例の最中の名前は caseName（「症例の題：N. 段の題」）。 */
   function presetName(p, lv) {
     var one = (p.levels || [])[lv] || {};
     var many = (p.levels || []).length > 1;
@@ -476,6 +485,7 @@
     var n = Math.max(0, (p.levels || []).length - 1);
     var level = clamp(lv, 0, n);
     var name = presetName(p, level);
+    state.caseDetached = false;
     engine().applyPresetRef({ id: p.id, level: level }, name);
     syncPresetUi();
     syncKnobs();
@@ -492,7 +502,8 @@
   function syncPresetUi() {
     var id, cur = currentPresetRef();
     for (id in presetCards) {
-      var c = presetCards[id], on = !!cur && cur.id === id;
+      // 症例の始まり・段で病態の値から変わっているときは「選ばれている」にしない（state.caseDetached）
+      var c = presetCards[id], on = !!cur && cur.id === id && !state.caseDetached;
       c.btn.setAttribute('aria-pressed', String(on));
       c.card.classList.toggle('on', on);
       clear(c.body);
@@ -703,6 +714,7 @@
   function resetUiState() {
     state.modLevel = {};
     state.scenario = null;
+    state.caseDetached = false;
     syncPresetUi();
     syncInterUi();
     syncActive();
@@ -714,7 +726,15 @@
     var S = state.scenario;
     return {
       modLevel: JSON.parse(JSON.stringify(state.modLevel || {})),
-      scenario: (S && S.running && S.sc) ? { id: S.sc.id, step: S.step, touched: !!S.touched } : null
+      scenario: (S && S.running && S.sc) ? {
+        id: S.sc.id, step: S.step, touched: !!S.touched,
+        // 段を当てたか（applied：当て終わった段の番号）・結果を見せたか・その表（前・後の値）・当てる前の控え
+        applied: fin(S.applied) ? S.applied : null, shown: !!S.shown, cancelled: !!S.cancelled,
+        before: S.before ? plainNums(S.before) : null,
+        rows: S.shown && S.watchRows ? S.watchRows.map(function (r) { return { key: r.key, before: r.before, after: r.after }; }) : null,
+        only: !!S.watchOnly
+      } : null,
+      caseDetached: !!state.caseDetached
     };
   }
   // 持ち越した状態を戻す（計算の状態と「いまの状態」は app.js が先に戻している）。内容に無い id は捨てる。
@@ -726,10 +746,27 @@
     if (o.scenario && o.scenario.id) {
       var sc = scs.filter(function (x) { return x.id === o.scenario.id; })[0];
       if (sc) {
-        var step = clamp(fin(o.scenario.step) ? o.scenario.step : -1, -1, (sc.steps || []).length - 1);
-        state.scenario = { sc: sc, step: step, running: true, touched: !!o.scenario.touched, before: null, after: null, shown: false };
+        var q = o.scenario, step = clamp(fin(q.step) ? q.step : -1, -1, (sc.steps || []).length - 1);
+        // 当てた段の番号が分からない古い形は null（「変化を見る」で段の前に当て直してから 1 回だけ当てる）
+        var applied = fin(q.applied) && q.applied >= -1 && q.applied <= step ? q.applied : null;
+        var S = state.scenario = { sc: sc, step: step, running: true, touched: !!q.touched, applied: applied,
+          before: (q.before && typeof q.before === 'object') ? plainNums(q.before) : null, after: null, shown: false, cancelled: false };
+        var cur = step >= 0 ? sc.steps[step] : null;
+        if (cur && applied === step && Array.isArray(q.rows) && q.rows.length) {
+          var only = !!q.only;
+          S.watchRows = q.rows.filter(function (r) { return r && typeof r.key === 'string' && ui.data.keyInfo(r.key); }).map(function (r) {
+            return { key: r.key, label: keyLabel(r.key), unit: keyUnit(r.key), before: fin(r.before) ? r.before : null,
+              after: fin(r.after) ? r.after : null, d: keyDigits(r.key), only: only };
+          });
+          S.watchOnly = only;
+          S.shown = true;
+        } else if (cur && applied === step) {
+          // 当てたあと、結果を見せる前に持ち越した（落ち着かせている最中だった）：当て直さずに「落ち着かせて結果を見る」
+          S.cancelled = true;
+        }
       }
     }
+    state.caseDetached = !!o.caseDetached;
     syncPresetUi();
     syncInterUi();
     syncActive();
@@ -781,13 +818,61 @@
   }
 
   function startCase(sc) {
-    state.scenario = { sc: sc, step: -1, running: true, touched: false, before: null, after: null, shown: false, settling: true };
+    state.scenario = { sc: sc, step: -1, running: true, touched: false, applied: -1, before: null, after: null, shown: false, cancelled: false, settling: true };
     state.modLevel = {};
     applyCaseStart(sc);
     renderCases();
   }
 
-  // 「いまの状態」に付ける名前（下敷きの病態があればその名前、無ければ症例の題）
+  // 数だけの表の写し（持ち越し用。有限でない値は null）
+  function plainNums(o) {
+    var out = {}, k;
+    for (k in o) out[k] = fin(o[k]) ? o[k] : null;
+    return out;
+  }
+
+  /* 症例の最中の状態の名前：「症例の題：N. 段の題」（当て終わった段で決める。病態の「病態：段階」と同じ形）。
+   * 始まりは「症例の題：はじめ」。やめたあとは caseQuitName（基準ではないことが分かる名前を残す）。 */
+  function caseName(S) {
+    var a = fin(S.applied) ? S.applied : -1, step = a >= 0 ? S.sc.steps[a] : null;
+    return S.sc.title + '：' + (step ? (a + 1) + '. ' + step.title : 'はじめ');
+  }
+  function caseQuitName(S) {
+    var a = fin(S.applied) ? S.applied : -1;
+    return S.sc.title + '：' + (a >= 0 ? (a + 1) + ' 段目までの状態' : '始まりの状態');
+  }
+  // 症例をやめる：状態はそのまま残し、名前だけを「…段目までの状態」にする（知らせにも同じ名前を出す）
+  function quitCase() {
+    var S = state.scenario;
+    if (S && S.running) {
+      var name = caseQuitName(S);
+      store.scenario.base = name;
+      mark(name);
+      toast('症例をやめました。いまの状態は「' + name + '」のままです。');
+    }
+    state.scenario = null;
+    syncPresetUi();
+    ui.shell.syncTopbar();
+    renderCases();
+  }
+  // いまの状態が、下敷きの病態の段階そのものか（症例の始まり・段で値が変わったら false）
+  function presetIsPure(st) {
+    if (!st.preset) return true;
+    var pure;
+    try { pure = HA().applyPreset(appContent(), HA().newState(), st.preset); } catch (e) { return false; }
+    function canon(x) {
+      if (x == null || typeof x !== 'object') return typeof x === 'number' ? Math.round(x * 1e9) / 1e9 : x;
+      if (Array.isArray(x)) return x.map(canon);
+      var o = {};
+      Object.keys(x).sort().forEach(function (k) { if (x[k] !== undefined) o[k] = canon(x[k]); });
+      return o;
+    }
+    var keys = ['params', 'o2', 'mods', 'on', 'counts'];
+    return keys.every(function (k) { return JSON.stringify(canon(st[k] || {})) === JSON.stringify(canon(pure[k] || {})); });
+  }
+  function syncCaseDetached() { state.caseDetached = !presetIsPure(appState()); }
+
+  // 病態の名前（下敷きの病態があればその名前、無ければ症例の題）。症例の始まりの説明の文に使う
   function stateLabel(st, fallback) {
     var list = ui.data.presets() || [], p = null;
     if (st.preset) list.forEach(function (x) { if (x.id === st.preset.id) p = x; });
@@ -799,33 +884,42 @@
   function applyCaseStart(sc) {
     var S = state.scenario;
     var st = HA().startState(appContent(), sc);
-    engine().applyState(st, stateLabel(st, sc.title), { fresh: true });
+    if (S) { S.applied = -1; S.before = null; S.cancelled = false; S.startLabel = stateLabel(st, sc.title); }
+    engine().applyState(st, S ? caseName(S) : stateLabel(st, sc.title), { fresh: true });
+    syncCaseDetached();
     syncPresetUi(); syncInterUi(); syncActive(); syncKnobs(); ui.shell.syncTopbar();
     if (S) S.settling = true;
     function done() { if (S) S.settling = false; syncKnobs(); renderCases(); }
     ui.shell.settle(done, done);
   }
 
-  /* 段を当て直す（前へ戻る・この段をやり直す）：
-   * HemoApply.stateAt で、始まりから n 段目までを当てた状態を作り直す。 */
-  function replayTo(n, done) {
+  /* 段を当て直す（前へ戻る・この段をやり直す・段の前に戻してから当てる）：
+   * HemoApply.stateAt で、始まりから n 段目までを当てた状態を作り直す（n ＝ −1 は始まり）。
+   * 当てた段の番号（S.applied）は n になる。落ち着かせる途中でやめたときは cancelled（無ければ done）を呼ぶ。 */
+  function replayTo(n, done, cancelled) {
     var S = state.scenario, sc = S.sc;
+    n = Math.max(-1, n);
     var st = HA().stateAt(appContent(), sc, n, engine().defaults);
-    engine().applyState(st, stateLabel(st, sc.title), { quiet: true, fresh: true });
+    S.applied = n; S.before = null; S.shown = false; S.watchRows = null; S.cancelled = false;
+    engine().applyState(st, caseName(S), { fresh: true });
     S.touched = false;
+    syncCaseDetached();
     syncPresetUi(); syncInterUi(); syncActive(); syncKnobs(); ui.shell.syncTopbar();
     S.settling = true;
     function fin2() { S.settling = false; syncKnobs(); if (done) done(); }
-    ui.shell.settle(fin2, fin2);
+    function stop2() { S.settling = false; syncKnobs(); if (cancelled) cancelled(); else if (done) done(); }
+    ui.shell.settle(fin2, stop2);
   }
 
-  // 段を 1 つ、いまの状態に重ねる（当て方は HemoApply）
-  function applyStep(step, quiet) {
-    var st = appState();
+  /* いまの段を 1 回だけ、いまの状態に重ねる（当て方は HemoApply）。当てた段の番号を S.applied に持つ
+   * （同じ段は何があっても 1 回しか当てない。runStep が見る）。名前は「症例の題：N. 段の題」で、経過の図の印も同じ名前。 */
+  function applyStep(S) {
+    var st = appState(), step = S.sc.steps[S.step];
     HA().applyStep(appContent(), st, step, engine().defaults);
-    engine().applyState(st, stateLabel(st, (state.scenario && state.scenario.sc.title) || null), { quiet: true });
+    S.applied = S.step;
+    engine().applyState(st, caseName(S));
+    syncCaseDetached();
     syncPresetUi(); syncInterUi(); syncActive();
-    if (!quiet && step && step.title) mark('症例：' + step.title);
   }
 
   // 何も変えない段か（前・後・差の表を出さず、「この段の数値」を 1 列で出す。K7）
@@ -863,10 +957,10 @@
     var quit = el('button', 'btn small quiet', 'やめる');
     quit.dataset.act = 'quit';
     quit.type = 'button';
-    quit.onclick = function () { state.scenario = null; renderCases(); };
+    quit.onclick = quitCase;
     var again = el('button', 'btn small quiet', '最初から');
     again.type = 'button';
-    again.onclick = function () { S.step = -1; S.shown = false; S.before = S.after = null; applyCaseStart(sc); renderCases(); };
+    again.onclick = function () { S.step = -1; S.shown = false; S.watchRows = null; S.before = S.after = null; applyCaseStart(sc); renderCases(); };
     var tools = el('div', 'case-tools');
     tools.appendChild(again);
     tools.appendChild(quit);
@@ -894,16 +988,18 @@
       host.appendChild(el('p', 'note caution', '症例の設定から変わっています。「この段をやり直す」で戻せます。'));
       var redo = el('button', 'btn small', 'この段をやり直す');
       redo.type = 'button';
+      // 段の前の状態（始まりから 1 つ前の段まで当てた状態）に戻す。この段は「変化を見る」で 1 回だけ当てる
       redo.onclick = function () {
         S.applying = true;
-        replayTo(S.step, function () { S.applying = false; renderCases(); });
+        replayTo(S.step - 1, function () { S.applying = false; renderCases(); });
+        renderCases();
       };
       host.appendChild(redo);
     }
 
     if (S.step < 0) {
       if (sc.intro) host.appendChild(el('p', 'case-say', sc.intro));
-      if (sc.start) host.appendChild(el('p', 'note', '始まりの状態（' + store.scenario.base + '）は、もう当ててあります。'
+      if (sc.start) host.appendChild(el('p', 'note', '始まりの状態（' + (S.startLabel || sc.title) + '）は、もう当ててあります。'
         + (S.settling ? '落ち着くまで進めています。' : '落ち着いたところで止めています。')));
       var go = el('button', 'btn primary progress' + (S.settling ? ' working' : ''), S.settling ? settleLabel() : '最初の段へ');
       go.dataset.act = 'first';
@@ -926,7 +1022,14 @@
       card.appendChild(ask);
     }
     if (!S.shown) {
-      var b = el('button', 'btn primary progress' + (S.settling ? ' working' : ''), S.settling ? settleLabel() : '変化を見る');
+      // この段はもう当たっている（落ち着く前にやめた・持ち越した）：押しても当て直さず、落ち着かせて結果を出すだけ
+      var pending = S.applied === S.step;
+      if (pending && S.cancelled && !S.settling) {
+        card.appendChild(el('p', 'note caution', '落ち着く前にやめました（この段はもう当たっています）。'
+          + '「落ち着かせて結果を見る」で、当て直さずに落ち着かせてから、前と後を比べます。'));
+      }
+      var b = el('button', 'btn primary progress' + (S.settling ? ' working' : ''),
+        S.settling ? settleLabel() : (pending ? '落ち着かせて結果を見る' : '変化を見る'));
       b.dataset.act = 'show';
       b.type = 'button';
       if (S.settling) { b.disabled = true; b.dataset.settleProgress = ''; }
@@ -994,6 +1097,7 @@
     var S = state.scenario;
     S.shown = false;
     S.watchRows = null;
+    S.cancelled = false;
     if (i < S.step) {
       // 前へ戻るときは、始まりの状態から当て直す
       S.applying = true;
@@ -1005,13 +1109,38 @@
     renderCases();
   }
 
+  /* 「変化を見る」：同じ段は何があっても 1 回しか当てない。
+   *   ・この段がもう当たっていて、当てる前の控え（S.before）がある（落ち着く前にやめた・持ち越した）
+   *       → 当て直さずに、落ち着かせて前・後・差の表を出す
+   *   ・いまの状態が「段の前」ではない（控えの無い持ち越し・段を飛ばして進んだ）
+   *       → 段の前の状態（stateAt(step − 1)。Node と同じ当て方）に当て直して落ち着かせ、そこから 1 回だけ当てる
+   *   ・いつもの道：控えを取って 1 回だけ当て、落ち着かせて表を出す */
   function runStep() {
-    var S = state.scenario, step = S.sc.steps[S.step], only = stepChangesNothing(step);
+    var S = state.scenario;
+    if (S.applied === S.step && S.before) { settleAndShow(S, false); return; }
+    if (S.applied !== S.step - 1) {
+      S.applying = true;
+      replayTo(S.step - 1, function () { S.applying = false; applyAndShow(S); },
+        function () { S.applying = false; renderCases(); });
+      renderCases();
+      return;
+    }
+    applyAndShow(S);
+  }
+  function applyAndShow(S) {
+    var step = S.sc.steps[S.step];
     S.applying = true;
     S.before = snapshotWatch(step.watch);
-    applyStep(step, false);
+    applyStep(S);
     syncKnobs(); ui.shell.syncTopbar();
+    settleAndShow(S, true);
+  }
+  // 落ち着かせて、前（S.before）・後・差の表を出す。fresh：いま当てたところ（「設定から変わっています」の注意を消す）
+  function settleAndShow(S, fresh) {
+    var step = S.sc.steps[S.step], only = stepChangesNothing(step);
+    S.applying = true;
     S.settling = true;
+    S.cancelled = false;
     renderCases();
     ui.shell.settle(function () {
       S.settling = false;
@@ -1021,13 +1150,15 @@
         return { key: k, label: keyLabel(k), unit: keyUnit(k), before: S.before[k], after: S.after[k], d: keyDigits(k), only: only };
       });
       S.shown = true;
-      S.touched = false;
+      if (fresh) S.touched = false;
       S.applying = false;
+      S.cancelled = false;
       syncKnobs();
       renderCases();
     }, function () {
-      // 別の操作で途中でやめたとき：表は出さず、押せる状態に戻す
-      S.settling = false; S.applying = false;
+      // 別の操作で途中でやめたとき：段はもう当たっている。表は出さず、「落ち着く前にやめました」と出して
+      // 「落ち着かせて結果を見る」（当て直さない）を押せるようにする
+      S.settling = false; S.applying = false; S.cancelled = true;
       renderCases();
     });
   }

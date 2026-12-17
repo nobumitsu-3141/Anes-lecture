@@ -514,6 +514,8 @@
           var oy = Math.min(cy0 + rect.h, q.y + q.h) - Math.max(cy0, q.y);
           if (ox > 0 && oy > 0) pen += ox * oy * 0.05 + 40;
         }
+        // o.reject：呼び出し側が「この四角には置けない」と決める（線に掛かる・ループの内側など）。重なりと同じ重さで数える
+        if (o.reject && o.reject({ x: cx0, y: cy0, w: rect.w, h: rect.h })) pen += 40;
         if (pen < bestPen) { bestPen = pen; best = { cd: cd, rect: rect, lx: lx, ty: ty }; }
         if (pen === 0) break;
       }
@@ -683,6 +685,173 @@
     return p;
   }
 
+  /* ---------- 1 拍の弁と時相（圧容積ループと 1 拍の図が共有する） ----------
+   * 計算の valveT は拍の中の最初の開・閉しか残さない（拡張中期に房室弁の流量が一度 0 になり、心房収縮で
+   * 再び開く拍では、開閉が拍の頭に記録される）。図は 1 拍の時系列の流量から、次の決め方で求め直す。
+   *   半月弁（大動脈弁・肺動脈弁）：拍の中でいちばん長く開いている区間の始まりと終わり
+   *   房室弁の閉鎖：半月弁の開放の直前で最後に閉じた時刻
+   *   房室弁の開放：半月弁の閉鎖のあとで最初に開いた時刻
+   *   収縮の始まり：心室の圧が立ち上がり始めた時刻（圧の傾きが最大の 3% を超えて上がり続ける区間の頭）
+   * 半月弁が 1 度も開かない拍（左室脱血が多いときなど）は ejected が偽。そのときは圧の傾きが最大の時点の前後で
+   * 房室弁が閉じている区間を「収縮（弁は開かない）」とする。
+   * 「流量が正＝開いている」。2 標本以下の短い途切れ・短い開きは均す。 */
+  var Beat = (function () {
+    function finN(v) { return typeof v === 'number' && isFinite(v); }
+    function openMask(q, n) {
+      var m = new Array(n), i, j;
+      for (i = 0; i < n; i++) m[i] = !!q && finN(q[i]) && q[i] > 0;
+      for (var pass = 0; pass < 2; pass++) {
+        var target = pass === 0;            // 1 回目：短い「閉」を埋める、2 回目：短い「開」を消す
+        i = 0;
+        while (i < n) {
+          if (m[i] === !target) {
+            j = i; while (j < n && m[j] === !target) j++;
+            if (i > 0 && j < n && j - i <= 2) for (var k = i; k < j; k++) m[k] = target;
+            i = j;
+          } else i++;
+        }
+      }
+      return m;
+    }
+    // いちばん長く「真」が続く区間 { s, e }（e は区間の次の標本。巡回なら拍の端をまたいでよい）
+    function longestRun(m, n, circular) {
+      var runs = [], i = 0, j;
+      while (i < n) {
+        if (!m[i]) { i++; continue; }
+        j = i; while (j < n && m[j]) j++;
+        runs.push({ s: i, e: j, len: j - i });
+        i = j;
+      }
+      if (!runs.length) return null;
+      if (circular && runs.length > 1 && runs[0].s === 0 && runs[runs.length - 1].e === n) {
+        var last = runs.pop();
+        runs[0] = { s: last.s, e: runs[0].e, len: last.len + runs[0].len };
+      }
+      if (circular && runs.length === 1 && runs[0].len === n) return { s: 0, e: 0, len: n, all: true };
+      var best = runs[0];
+      runs.forEach(function (r) { if (r.len > best.len) best = r; });
+      return { s: best.s, e: best.e % n, len: best.len };
+    }
+    /* 時系列から弁の時刻を求める。o: { qOut, qIn, pV, n, dt, circular }
+     * 返す位置はどれも標本の番号（無ければ −1）。
+     *   outOpen・outClose（半月弁の開放・閉鎖。outClose は閉じた最初の標本）、inClose・inOpen（房室弁）、
+     *   rise（収縮の始まり）、ejected、outMask（いちばん長い区間だけを残した半月弁の開閉）、inMask */
+    function valves(o) {
+      var n = o.n, circ = !!o.circular, i, k;
+      var mo = openMask(o.qOut, n), mi = openMask(o.qIn, n);
+      var run = longestRun(mo, n, circ);
+      var R = { n: n, outOpen: -1, outClose: -1, inClose: -1, inOpen: -1, rise: -1, ejected: !!run, inMask: mi };
+      var only = new Array(n);
+      for (i = 0; i < n; i++) only[i] = false;
+      if (run) {
+        if (run.all) { for (i = 0; i < n; i++) only[i] = true; }
+        else for (k = 0; k < run.len; k++) only[(run.s + k) % n] = true;
+      }
+      R.outMask = only;
+      function idx(x) { return circ ? ((x % n) + n) % n : x; }
+      function inside(x) { return circ || (x >= 0 && x < n); }
+      // 圧の傾き
+      var dp = null, maxDp = 0, iMax = -1;
+      if (o.pV && o.pV.length === n) {
+        dp = new Array(n);
+        for (i = 0; i < n; i++) {
+          var a = circ ? o.pV[(i + 1) % n] : o.pV[Math.min(n - 1, i + 1)];
+          var c = circ ? o.pV[(i - 1 + n) % n] : o.pV[Math.max(0, i - 1)];
+          dp[i] = (a - c) / (2 * (o.dt || 1));
+          if (finN(dp[i]) && dp[i] > maxDp) { maxDp = dp[i]; iMax = i; }
+        }
+      }
+      // 収縮の目印：半月弁が開いている区間の前半で圧の傾きが最大の時点（開かない拍は拍の中で傾きが最大の時点）。
+      // 徐脈の右室などで、心房収縮で半月弁が先に開き、そのまま駆出につながる拍があるので、房室弁の閉鎖は
+      // 区間の頭からではなく、この目印から前へ探す。
+      var anchor = iMax;
+      if (run && !run.all) {
+        R.outOpen = run.s; R.outClose = run.e === 0 && !circ ? n : run.e; if (!circ && run.s + run.len >= n) R.outClose = -1;
+        anchor = run.s;
+        if (dp) {
+          var bestDp = -Infinity;
+          for (k = 0; k <= Math.floor(run.len / 2); k++) { var ia2 = idx(run.s + k); if (!inside(run.s + k)) break; if (dp[ia2] > bestDp) { bestDp = dp[ia2]; anchor = ia2; } }
+        }
+      }
+      if (anchor < 0) return R;
+      // 房室弁の閉鎖：目印の直前で最後に開いていた標本の次
+      for (k = 1; k <= n; k++) {
+        var x = anchor - k;
+        if (!inside(x)) break;
+        if (mi[idx(x)]) { R.inClose = idx(x + 1); break; }
+      }
+      // 房室弁が閉じたのが半月弁の開放より後なら、駆出（印）の始まりは房室弁が閉じた時点にそろえる（等容収縮は無い）
+      if (R.inClose >= 0 && R.outOpen >= 0 && run && !run.all) {
+        var off = circ ? (R.inClose - run.s + n) % n : R.inClose - run.s;
+        if (off > 0 && off < run.len) R.outOpen = R.inClose;
+      }
+      // 房室弁の開放：半月弁の閉鎖（開かない拍は目印）のあとで最初に開いた標本
+      var from = run && !run.all ? (R.outClose >= 0 ? R.outClose : -1) : anchor;
+      if (from >= 0) {
+        for (k = 0; k < n; k++) {
+          var y = from + k;
+          if (!inside(y)) break;
+          if (mi[idx(y)]) { R.inOpen = idx(y); break; }
+          if (circ && k > 0 && idx(y) === anchor) break;
+        }
+      }
+      // 収縮の始まり：半月弁の開放（開かない拍は目印）から前へ、圧が上がり続けている所をたどる（房室弁の閉鎖より前へは行かない）
+      if (dp && maxDp > 0) {
+        var r0 = R.outOpen >= 0 ? R.outOpen : anchor, steps = 0;
+        while (steps < n) {
+          var pz = r0 - 1;
+          if (!inside(pz)) break;
+          pz = idx(pz);
+          if (!(dp[pz] > maxDp * 0.03)) break;
+          if (R.inClose >= 0 && pz === idx(R.inClose - 1)) break;
+          r0 = pz; steps++;
+        }
+        R.rise = idx(r0);
+      }
+      return R;
+    }
+    /* 区間 a → c（標本の番号。巡回）で容量が動いた量。拍の端をまたぐ区間は、継ぎ目の段差（別の拍どうしの差）を数えない */
+    function dvSpan(vol, a, c) {
+      var n = vol.length;
+      if (!(a >= 0) || !(c >= 0) || a >= n || c >= n) return NaN;
+      return c >= a ? vol[c] - vol[a] : (vol[n - 1] - vol[a]) + (vol[c] - vol[0]);
+    }
+    // 「等容」と呼べる容量の動きの上限（mL）：1 回拍出量の 5% か 3 mL の大きいほう
+    function isoLimit(sv) { return Math.max(3, finN(sv) ? Math.abs(sv) * 0.05 : 0); }
+    /* 時相の名前。kind：'ivc'（収縮の側）・'ivr'（弛緩の側）・'dclosed'（房室弁が閉じてから収縮が始まるまで）・'noej'
+     * dv：その区間で心室の容量が動いた量（mL。終わり − 始まり）、sv：1 回拍出量、
+     * o.cause：'reg'（逆流）・'assist'（補助の脱血）・null、o.outName：半月弁の名前（'大動脈弁' など）
+     * o.was：前の拍でもこの名前を「等容」以外にしていたか（ちらつき止め）。
+     * dclosed で容量が増えないときは null（充満のうち）。 */
+    function phaseName(kind, dv, sv, o) {
+      o = o || {};
+      // o.was：前の拍でも「等容」と呼ばなかったか。そのときは上限の 8 割まで下がるまで名前を戻さない（拍ごとにちらつかないように）
+      var lim = isoLimit(sv) * (o.was ? 0.8 : 1), moved = finN(dv) && Math.abs(dv) > lim;
+      var why = o.cause === 'assist' ? '（脱血あり）' : '（逆流あり）';
+      if (kind === 'noej') return '収縮（' + (o.outName || '動脈弁') + 'は開かない）';
+      // 容量が動く理由（逆流・補助の脱血）が無いのに動いて見えるのは、拍の窓の継ぎ目などの見かけなので、名前は変えない
+      if (!o.cause) moved = false;
+      if (kind === 'ivc') return moved ? '収縮の始まり' + why : '等容収縮';
+      if (kind === 'ivr') return moved ? '弛緩' + why : '等容弛緩';
+      if (kind === 'dclosed') return o.cause === 'reg' && finN(dv) && dv > lim ? '逆流で満ちる' : null;
+      return null;
+    }
+    /* 名前を拍ごとにちらつかせない：直近 10 拍の容量の動きのうち、絶対値が最大のものを返す（呼吸で拍ごとに上下する状態でも、
+     * 呼吸 1〜2 周期のあいだは同じ名前になる）。mem は図ごとの入れ物、id は拍の番号（同じ拍は 1 回だけ数える）。 */
+    function steady(mem, key, dv, id) {
+      if (!mem || !finN(dv)) return dv;
+      var h = mem[key] || (mem[key] = { ids: [], v: [] });
+      if (id == null || h.ids.indexOf(id) < 0) {
+        h.ids.push(id); h.v.push(dv);
+        if (h.ids.length > 10) { h.ids.shift(); h.v.shift(); }
+      }
+      var best = dv;
+      h.v.forEach(function (x) { if (Math.abs(x) > Math.abs(best)) best = x; });
+      return best;
+    }
+    return { openMask: openMask, longestRun: longestRun, valves: valves, isoLimit: isoLimit, phaseName: phaseName, steady: steady, dvSpan: dvSpan };
+  })();
+
   return {
     plot: plot,
     fit: fit,
@@ -699,6 +868,7 @@
     MIN_FONT: MIN_FONT,
     fz: fz,
     fitText: fitText,
-    leftMargin: leftMargin
+    leftMargin: leftMargin,
+    beat: Beat
   };
 });

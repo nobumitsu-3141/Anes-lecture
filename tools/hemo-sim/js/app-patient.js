@@ -236,12 +236,22 @@
     var b = el('span', 'rel rel-' + ({ '高': 'hi', '中': 'mid', '低': 'lo' }[r] || 'na'), r ? '確かさ ' + r : '確かさ 不明');
     return b;
   }
+  var KIND_TITLE = {
+    '侵襲': '侵襲的な測定の値（同じ量では優先）', '非侵襲': '非侵襲の測定の値', '人工呼吸器': '人工呼吸器の設定と測定値',
+    '仮定': '入力が無いので、正常に近い値を仮定した目標（モデルの仮定）'
+  };
   function kindBadge(from) {
     if (!from) return null;
-    var cls = from === '侵襲' ? 'inv' : from === '非侵襲' ? 'noninv' : 'est';
+    var cls = from === '侵襲' ? 'inv' : from === '非侵襲' || from === '人工呼吸器' ? 'noninv' : from === '仮定' ? 'assume' : 'est';
     var b = el('span', 'kind kind-' + cls, from);
-    b.title = from === '侵襲' ? '侵襲的な測定の値（同じ量では優先）' : from === '非侵襲' ? '非侵襲の測定の値' : 'ほかの値からの推定';
+    b.title = KIND_TITLE[from] || 'ほかの値からの推定';
     return b;
+  }
+  // つまみの欄の定義（HemoContent.knobs）から、表示の単位と換算（k）を読む
+  function knobDef(key) {
+    var C = window.HemoContent, hit = null;
+    ((C && C.knobs) || []).forEach(function (g) { (g.items || []).forEach(function (it) { if (it.key === key) hit = it; }); });
+    return hit;
   }
 
   function refItem(id) {
@@ -299,6 +309,11 @@
     if (n.range && fin(n.range[0]) && fin(n.range[1])) {
       pair('ありうる幅', withUnit(n.range[0]).replace(/ .*/, '') + ' 〜 ' + withUnit(n.range[1], n.unit));
     }
+    var kd = n.knobKey ? knobDef(n.knobKey) : null;
+    if (kd && fin(n.value)) {
+      var kk = kd.k || 1;
+      pair('つまみの欄の表示', fmt(n.value * kk) + (kd.unit ? ' ' + kd.unit : '') + '（「' + kd.lab + '」の欄。内部の値 ' + fmt(n.value) + ' × ' + kk + '。欄の範囲は ' + fmt(kd.min) + '〜' + fmt(kd.max) + (kd.unit ? ' ' + kd.unit : '') + '）');
+    }
     if (n.alternatives && n.alternatives.length) {
       var ul2 = el('ul', 'anno-list alt');
       n.alternatives.forEach(function (a) {
@@ -346,7 +361,11 @@
     var sum = el('summary');
     var top = el('span', 'anno-top');
     top.appendChild(el('span', 'anno-lab', n.label || n.name || n.key));
-    if (n.value != null && n.value !== '') top.appendChild(el('span', 'anno-val num', withUnit(n.value, n.unit)));
+    if (n.value != null && n.value !== '') {
+      // 弁のつまみは、つまみの欄と同じ表示の単位（%）で見出しに出す（内部の値と範囲は開いた中の「つまみの欄の表示」に）
+      var kd0 = n.knobKey ? knobDef(n.knobKey) : null;
+      top.appendChild(el('span', 'anno-val num', kd0 && fin(n.value) ? fmt(n.value * (kd0.k || 1)) + (kd0.unit ? ' ' + kd0.unit : '') : withUnit(n.value, n.unit)));
+    }
     sum.appendChild(top);
     var tags = el('span', 'anno-tags');
     tags.appendChild(relBadge(n.reliability));
@@ -611,7 +630,21 @@
     return s;
   }
 
+  // 範囲つきの目標の「入力」の列：値（下限〜上限）
+  function targetText(t) {
+    if (!fin(t.target)) return '—';
+    if (t.range && fin(t.rangeLo) && fin(t.rangeHi)) return fmt(t.target) + '（' + fmt(t.rangeLo) + '〜' + fmt(t.rangeHi) + '）';
+    return fmt(t.target);
+  }
+  function tolText(t) {
+    if (!fin(t.tolerance)) return '—';
+    if (t.range && fin(t.rangeLo) && fin(t.rangeHi)) return fmt(t.rangeLo) + '〜' + fmt(t.rangeHi) + ' ±' + fmt(t.tolerance);
+    return '±' + fmt(t.tolerance);
+  }
   function diffText(t) {
+    // 範囲つきの目標は、範囲の外に出た分だけを差として出す
+    if (t.range && fin(t.outside)) return t.outside === 0 ? '範囲の中' : (t.outside > 0 ? '+' : '') + fmt(t.outside);
+    if (!fin(t.target)) return '—';
     var d = fin(t.diff) ? t.diff : (fin(t.reproduced) && fin(t.target) ? t.reproduced - t.target : NaN);
     if (!fin(d)) return '—';
     var s = fmt(d);
@@ -631,7 +664,8 @@
       trh.appendChild(th);
     });
     thead.appendChild(trh); tbl.appendChild(thead);
-    var fitted = (res.targets || []).filter(function (t) { return t.fitted !== false; });
+    var fitted = (res.targets || []).filter(function (t) { return t.fitted !== false && !t.assumed; });
+    var asm = (res.targets || []).filter(function (t) { return t.fitted !== false && t.assumed; });
     var cmp = (res.targets || []).filter(function (t) { return t.fitted === false; });
     function body(list, title) {
       var tb = el('tbody');
@@ -644,7 +678,7 @@
         tb.appendChild(gr);
       }
       list.forEach(function (t) {
-        var tr = el('tr', t.fitted === false ? 'cmp' : t.ok ? 'ok' : 'ng');
+        var tr = el('tr', (t.fitted === false ? 'cmp' : t.ok ? 'ok' : 'ng') + (t.assumed ? ' assumed' : '') + (t.range ? ' ranged' : ''));
         var name = el('th', 'name');
         name.scope = 'row';
         name.appendChild(el('span', null, t.label || t.key));
@@ -652,10 +686,10 @@
         if (!big) { var kb = kindBadge(t.from); if (kb) name.appendChild(kb); }
         tr.appendChild(name);
         if (big) { var td0 = el('td'); var kb2 = kindBadge(t.from); if (kb2) td0.appendChild(kb2); tr.appendChild(td0); }
-        tr.appendChild(el('td', 'num', fmt(t.target)));
-        tr.appendChild(el('td', 'num strong', fmt(t.reproduced)));
+        tr.appendChild(el('td', 'num', targetText(t)));
+        tr.appendChild(el('td', 'num strong', fin(t.reproduced) ? fmt(t.reproduced) : '—'));
         tr.appendChild(el('td', 'num diff', diffText(t)));
-        if (big) tr.appendChild(el('td', 'num tol', fin(t.tolerance) ? '±' + fmt(t.tolerance) : '—'));
+        if (big) tr.appendChild(el('td', 'num tol', tolText(t)));
         var tdm = el('td', 'mark');
         tdm.appendChild(okMark(t));
         tr.appendChild(tdm);
@@ -664,17 +698,26 @@
       tbl.appendChild(tb);
     }
     body(fitted, null);
+    if (asm.length) body(asm, '仮定として置いた目標（入力が無いので正常と仮定。重みは実測より低い）');
     if (cmp.length) body(cmp, '比較のみ（合わせ込みには使っていない）');
     return tbl;
+  }
+  // 表の下の注（範囲つきの行の読み方、動脈ラインの 3 つ、逆流率の目安）
+  function tableNotes(res) {
+    if (!res.tableNotes || !res.tableNotes.length) return null;
+    var ul = el('ul', 'pt-table-notes');
+    res.tableNotes.forEach(function (t) { ul.appendChild(el('li', null, t)); });
+    return ul;
   }
 
   function statusLine(res) {
     var line = el('div', 'fit-status ' + (res.converged ? 'ok' : 'ng'));
-    var fitted = (res.targets || []).filter(function (t) { return t.fitted !== false; });
+    var fitted = (res.targets || []).filter(function (t) { return t.fitted !== false && !t.assumed; });
+    var asm = (res.targets || []).filter(function (t) { return t.fitted !== false && t.assumed; });
     var nOk = fitted.filter(function (t) { return t.ok; }).length;
     line.appendChild(el('strong', 'fit-verdict', res.converged ? '許容幅に入りました' : '許容幅に入らない項目があります'));
     var meta = el('span', 'fit-meta');
-    meta.appendChild(el('span', null, '合った項目 ' + nOk + ' / ' + fitted.length));
+    meta.appendChild(el('span', null, '合った項目 ' + nOk + ' / ' + fitted.length + (asm.length ? '（仮定の目標 ' + asm.filter(function (t) { return t.ok; }).length + ' / ' + asm.length + ' は別）' : '')));
     meta.appendChild(el('span', null, '所要時間 ' + ((S.resultWall || res.ms || 0) / 1000).toFixed(1) + ' 秒'));
     if (fin(res.iterations)) meta.appendChild(el('span', null, '反復 ' + res.iterations + ' 回'));
     meta.appendChild(el('span', null, S.lastMode === 'worker' ? '別スレッドで計算' : '画面側で計算'));
@@ -708,6 +751,8 @@
     var tw = el('div', 'table-wrap');
     tw.appendChild(targetTable(res, false));
     out.appendChild(tw);
+    var tnS = tableNotes(res);
+    if (tnS) out.appendChild(tnS);
 
     var acts = el('div', 'pt-actions');
     var apply = el('button', 'btn primary', 'この状態で始める');
@@ -765,8 +810,10 @@
       var tw = el('div', 'table-wrap');
       tw.appendChild(targetTable(res, true));
       body.appendChild(tw);
+      var tnB = tableNotes(res);
+      if (tnB) body.appendChild(tnB);
       body.appendChild(el('p', 'pt-legend',
-        '入力の種類：侵襲＝動脈ラインや肺動脈カテーテルなどの直接の測定（同じ量では優先）、非侵襲＝カフ・心エコーなど、推定＝ほかの値から式で求めた値。'
+        '入力の種類：侵襲＝動脈ラインや肺動脈カテーテルなどの直接の測定（同じ量では優先）、非侵襲＝カフ・心エコーなど、人工呼吸器＝人工呼吸器の設定と測定値、推定＝ほかの値から式で求めた値、仮定＝入力が無いので正常に近い値を仮定した目標。'
         + '「比較のみ」の行は、確かさが低いなどの理由で合わせ込みの目標にしていません。'));
       if (res.notes && res.notes.length) {
         var t = el('table', 'grid fit-table big');
@@ -802,8 +849,12 @@
     ui.api.play(true);
     engine().applyParams(res.params, name);
     if (res.o2) engine().applyOxygen(res.o2);
+    var estK = (res.measured && res.measured.estimated) || [];
+    // 図の点の札：入力の無い座標をモデルの値で補ったときは、そのことを札に書く（図の側がこの label を使う）
+    var estLab = estK.map(function (k) { return { rap: '右房圧', lap: '左房圧', co: '心拍出量' }[k] || k; });
     store.eq.measured = res.measured && fin(res.measured.rap) && fin(res.measured.lap) && fin(res.measured.co)
-      ? { rap: res.measured.rap, lap: res.measured.lap, co: res.measured.co, estimated: (res.measured.estimated || []).slice() }
+      ? { rap: res.measured.rap, lap: res.measured.lap, co: res.measured.co, estimated: estK.slice(),
+          label: estLab.length ? '入力の点（' + estLab.join('・') + 'はモデルの値）' : '入力の点' }
       : null;
     ui.controls.resetUiState();
     ui.controls.syncKnobs();
@@ -863,7 +914,8 @@
     [
       '全部を埋めなくて構いません。入れた項目だけを使います。血圧と心拍数だけでも動きます。',
       '非侵襲の値（カフの血圧・心エコー）だけで動きます。同じ量に侵襲的な測定（動脈ライン・肺動脈カテーテル）があれば、そちらを優先します。',
-      'どう推定したかは、下の各行を開くと読めます。入力した数値は保存しません。'
+      'どう推定したかは、下の各行を開くと読めます。入力した数値は保存しません。',
+      '教育用の推定です。治療の判断には使いません。'
     ].forEach(function (t) { ul.appendChild(el('li', null, t)); });
     lead.appendChild(ul);
     host.appendChild(lead);

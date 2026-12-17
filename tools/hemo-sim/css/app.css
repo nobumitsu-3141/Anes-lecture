@@ -457,6 +457,14 @@ svg { display: block; }
 .tile-sub { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tile-diff { display: inline-flex; align-items: center; gap: 3px; color: var(--ink); font-weight: 600; margin-left: auto; }
 .tile.out .tile-val { color: var(--danger); }
+/* 時間の基準の添え書き（最初の枠の右上。帯の数値は呼吸 1 周期の平均）。狭い枠では短い言い方にする */
+.tile:first-child { position: relative; }
+.tile-basis { position: absolute; top: var(--sp-1); right: var(--sp-2); font-size: 10.5px; line-height: 1.3; color: var(--ink-3); white-space: nowrap; pointer-events: none; }
+.tile-basis .short { display: none; }
+@media (max-width: 1100px) { .tile-basis .long { display: none; } .tile-basis .short { display: inline; } }
+.drawer-lead { margin: 0 0 var(--sp-2); font-size: var(--fs-1); color: var(--ink-2); }
+/* つまみの範囲の外の値（「数値から始める」・持ち越しの状態）の小さな札 */
+.knob-oor { margin-left: var(--sp-1); padding: 0 5px; font-size: var(--fs-1); font-weight: 600; color: var(--caution); border: 1px solid currentColor; border-radius: 999px; }
 
 /* 4.2.1 知らせの帯（反射・変化の途中・計算からの知らせ） */
 .statusbar {
@@ -481,6 +489,8 @@ svg { display: block; }
 .status-chip.reflex-part { color: var(--ink); font-variant-numeric: tabular-nums; }
 .status-chip.moving { color: var(--caution); border-color: var(--caution); }
 .status-chip.warn { color: var(--danger); border-color: var(--danger); background: var(--danger-bg); }
+/* 循環が成り立たない状態の知らせは長いので、狭い幅では折り返す（切れない） */
+.status-chip.collapse { white-space: normal; border-radius: var(--r-ctl); font-weight: 600; }
 
 /* 4.3 作業の面（図の舞台＋操作の欄） */
 .work {
@@ -1190,9 +1200,18 @@ body.lecture .tile-lab, body.lecture .tile-foot { font-size: var(--fs-2); }
   :root { --h-ctl: 44px; }
   .btn.small { min-height: 40px; min-width: 40px; }
   .control-tabs .tab { min-height: 44px; min-width: 44px; }
-  .knob .rail input[type="range"] { height: 36px; }
-  .knob .reset { min-height: 34px; padding: 0 10px; }
+  .knob .rail input[type="range"] { height: 40px; }
+  .knob .reset { min-height: 40px; padding: 0 10px; }
   .check input { width: 22px; height: 22px; }
+  .check { min-height: 40px; }
+  /* 見た目は変えず、当たりだけ 40px 以上に広げる（擬似要素。docs/UI.md 13 章）。
+   * 用語の「?」（18px）は上下左右に 12px。数値の帯の項目名は、枠の幅いっぱい・上から 40px まで */
+  .term-btn { position: relative; }
+  .term-btn::after { content: ''; position: absolute; inset: -12px; }
+  .lab-wrap { min-height: 40px; }      /* 「?」の当たりが、上下の溝や見出しに重ならない高さ */
+  .tile { position: relative; }
+  .tile-lab.as-term { position: static; }
+  .tile-lab.as-term::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: max(40px, 100% - 24px); }
   .knob-group > summary { min-height: 44px; }
   .panel-head .pick { min-height: 40px; }
   .field input[type="number"] { min-height: 40px; }
@@ -1364,6 +1383,13 @@ table.grid.fit-table tr.ng td.diff { color: var(--caution); font-weight: 600; }
 table.grid.fit-table tr.cmp th.name, table.grid.fit-table tr.cmp td { color: var(--ink-2); }
 table.grid.fit-table td.mark { width: 22px; padding-left: 0; padding-right: 0; text-align: center; }
 table.grid.fit-table tr.group-row th { font-weight: 500; color: var(--ink-2); }
+/* 列見出しは語の途中で折り返さない（1024 幅で「モデル」が割れた） */
+table.grid.fit-table thead th { white-space: nowrap; }
+/* 範囲つきの行の「入力」（値（下限〜上限））と「範囲の中」は 1 行に */
+table.grid.fit-table tr.ranged td.num { white-space: nowrap; }
+table.grid.fit-table tr.assumed th.name > span:first-child { font-style: normal; color: var(--ink-2); }
+.pt-table-notes { margin: 0; padding-left: 1.2em; font-size: var(--fs-2); color: var(--ink-2); line-height: 1.55; display: flex; flex-direction: column; gap: 2px; }
+.dialog.wide .pt-table-notes { font-size: var(--fs-3); }
 .okmark { display: inline-flex; width: 16px; height: 16px; vertical-align: -3px; }
 .okmark svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .okmark.ok { color: var(--good); }

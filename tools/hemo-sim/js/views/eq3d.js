@@ -946,8 +946,10 @@
         ctx.beginPath(); ctx.moveTo(s.x, s.y - r * 1.25); ctx.lineTo(s.x + r * 1.25, s.y); ctx.lineTo(s.x, s.y + r * 1.25); ctx.lineTo(s.x - r * 1.25, s.y); ctx.closePath();
         ctx.fill(); ctx.stroke(); ctx.restore();
       });
-      snapLabels.push({ p: mq, text: '測定値', color: th.accent });
-      hoverables.push({ kind: 'point', p: mq, name: '入力した測定値', r: 10 });
+      // 札の文字は「数値から始める」の側が渡す（入力の無い座標をモデルの値で補ったときは、そのことが書いてある）
+      var measLab = typeof meas.label === 'string' && meas.label ? meas.label : '入力の点';
+      snapLabels.push({ p: mq, text: measLab, color: th.accent });
+      hoverables.push({ kind: 'point', p: mq, name: measLab, r: 10 });
     }
 
     // 平衡点（球）

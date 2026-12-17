@@ -250,6 +250,19 @@
       host.appendChild(box);
       tileEls[t.id] = { box: box, num: num, sub: sub, diff: diff };
     });
+    /* 時間の基準の添え書き：帯の数値は呼吸 1 周期の平均（経過の図の右の列は拍ごとの値なので、同じ時点でも数字が違う）。
+     * 場所を取らないよう、最初の枠（項目名が短い）の右上に小さく置く。項目名のボタンの上に重なるので、押しても下の項目名に届く
+     * （pointer-events: none。説明は「すべての数値」の頭と、帯の読み上げの名前にもある） */
+    var first = host.firstChild;
+    if (first) {
+      var basis = el('span', 'tile-basis');
+      basis.appendChild(el('span', 'long', '呼吸 1 周期の平均'));
+      basis.appendChild(el('span', 'short', '周期平均'));
+      basis.title = '数値の帯の値は、呼吸 1 周期の平均です（拍ごとに直近の 1 周期ぶんで平均し直します）。'
+        + '経過の図の右の列は拍ごとの値なので、同じ時点でも数字が少し違います。';
+      first.appendChild(basis);
+    }
+    host.setAttribute('aria-label', 'いまの数値（呼吸 1 周期の平均）');
   }
 
   // 数値の帯・表が読む「表示の拍」（呼吸 1 周期ぶんの平均。docs/UI.md「数値の帯の平均」）
@@ -264,7 +277,12 @@
       var e = tileEls[t.id];
       // when が偽の枠は出さない（脈圧変動は換気しているときだけ）
       e.box.hidden = !!(t.when && !t.when(b, store));
-      if (e.box.hidden) { shown--; return; }
+      if (e.box.hidden) {
+        // 隠すときは中身も消す（前の状態の値を隠れたまま残さない。開いた直後と同じ「–」にする）
+        shown--;
+        e.num.textContent = '–'; e.sub.textContent = ''; clear(e.diff); e.diff.removeAttribute('title');
+        return;
+      }
       e.num.textContent = t.get(b, store);
       e.sub.textContent = t.sub ? t.sub(b, store) : '';
       clear(e.diff);
@@ -285,11 +303,32 @@
    *   ・反射が働いているとき：どの成分がどれだけ働いているか
    *   ・まだ落ち着いていないとき：「変化の途中」
    *   ・計算が丸めたり立て直したりしたとき：その知らせ */
+  /* 循環が成り立たない状態か（docs/UI.md「循環が成り立たない状態の知らせ」）。store.avg（呼吸 1 周期の平均）で判定する。
+   * 目安はモデルの読みの範囲としての目安で、診断の基準ではない。計算は変えない。 */
+  var COLLAPSE = { map: 30, flow: 1.0, lap: 0 };
+  var collapseOn = false;
+  function collapseWhy() {
+    var a = store.avg, why = [];
+    if (!a) return why;
+    if (isFinite(a.map) && a.map < COLLAPSE.map) why.push('平均動脈圧 ' + f(a.map, 0) + ' mmHg（目安 ' + COLLAPSE.map + ' 未満）');
+    if (isFinite(a.flow) && a.flow < COLLAPSE.flow) why.push('全身への流量 ' + f(a.flow, 1) + ' L/分（補助循環を含む。目安 ' + COLLAPSE.flow.toFixed(1) + ' 未満）');
+    if (isFinite(a.lap) && a.lap < COLLAPSE.lap) why.push('平均の左房圧 ' + f(a.lap, 1) + ' mmHg（0 未満）');
+    return why;
+  }
   function updateStatusBar() {
     var host = $('statusBar');
     if (!host) return;
     var items = [];
     var st = store.steady;
+    /* 循環が成り立たない状態の知らせ（1 つだけ。いちばん前に置く）。落ち着かせている最中・「変化の途中」の札が
+     * 出ているあいだは出さない。出すのは、落ち着いた周期（cycle.steady.ok）で目安に当たったとき。出たあとは、
+     * 「変化の途中」になるか目安から外れるまで出し続ける（周期ごとのうなりで点滅させない）。 */
+    var why = collapseWhy(), calm = !ui.engine.settling() && !!st && !st.settling;
+    collapseOn = !!(why.length && calm && (st.ok || collapseOn));
+    if (collapseOn) {
+      items.push({ cls: 'warn collapse', text: '循環が成り立たない状態です。モデルが扱える範囲の外の読みなので、数値をそのまま臨床像として読まないでください',
+        title: '当たった目安：' + why.join('、') + '。目安はモデルの読みの範囲としての目安で、診断の基準ではありません。' });
+    }
     if (st && st.settling && !ui.engine.settling()) {
       // 計算の判定（cycle.steady）の内訳で、何が動いているかを出し分ける
       var why = [];
@@ -459,6 +498,7 @@
       params: cap.params,
       curve: store.curve && !info.pending ? store.curve.slice() : null,
       eq: cap.eq, cycle: cap.cycle, o2: cap.o2, vent: cap.vent,
+      state: plainCopy(ui.engine.state()),                    // いまの状態（つまみ・上乗せ・酸素の入力・病態と段階）
       curveJob: info.pending ? ui.engine.pinCurve() : null      // 計算し直しの最中なら、届いたときに入れる
     });
     snapshotsChanged();
@@ -476,6 +516,72 @@
   }
   function snapshotsChanged() {
     syncTopbar(); updateReadout(); refreshDrawer(); store.emit('snapshots'); ui.draw(true);
+  }
+  function plainCopy(x) { try { return JSON.parse(JSON.stringify(x)); } catch (e) { return null; } }
+
+  /* 記録の持ち越し（docs/UI.md 12 章）。記録を軽い形の素の JSON にする。
+   * 入れるもの：名前・名札・数値の帯の値（disp の自前の値）・周期の平均（avg・cycle）・酸素・換気・つまみ（params）・
+   * いまの状態（state）・拍（beat。1 拍の時系列 wave を含む。圧容積ループと波形の重ね描き用）・循環平衡（eq の点・面・
+   * 曲線）・統合心拍出量曲線の点（curve）。配列の中の数（時系列・曲線の点）だけ有効数字 5 桁に丸める（表に出る値は丸めない。
+   * 非数は文字で残して戻す）。
+   * 入れないもの：beat の別名（lvV など。戻すときに作り直す）・計算し直し中の曲線の予約（curveJob）。
+   * 全体が SNAP_LIMIT を超えるときは、時系列と曲線の点（wave・eq.guyton・eq.curve・curve）を落として数値だけにする
+   * （その記録は、圧容積ループ・波形・曲線の重ね描きに出ない。図は足りない記録を飛ばす）。 */
+  var SNAP_LIMIT = 180 * 1024;
+  var BEAT_ALIAS = { lvV: 1, lvP: 1, rvV: 1, rvP: 1 };
+  function packNum(x, inArr) {
+    if (typeof x === 'number') return isFinite(x) ? (inArr ? Number(x.toPrecision(5)) : x) : String(x);
+    if (x == null || typeof x !== 'object') return x;
+    if (ArrayBuffer.isView(x) || Array.isArray(x)) return Array.prototype.map.call(x, function (v) { return packNum(v, true); });
+    var o = {}, k;
+    for (k in x) if (Object.prototype.hasOwnProperty.call(x, k) && typeof x[k] !== 'function' && x[k] !== undefined) o[k] = packNum(x[k], inArr);
+    return o;
+  }
+  function unpackNum(x) {
+    if (x === 'NaN') return NaN;
+    if (x === 'Infinity') return Infinity;
+    if (x === '-Infinity') return -Infinity;
+    if (x == null || typeof x !== 'object') return x;
+    if (Array.isArray(x)) return x.map(unpackNum);
+    var o = {}, k;
+    for (k in x) o[k] = unpackNum(x[k]);
+    return o;
+  }
+  function packOne(q, lite) {
+    var beat = {}, k;
+    for (k in (q.beat || {})) if (!BEAT_ALIAS[k] && !(lite && k === 'wave')) beat[k] = q.beat[k];
+    var own = {};
+    if (q.disp && q.disp !== q.beat) for (k in q.disp) if (Object.prototype.hasOwnProperty.call(q.disp, k)) own[k] = q.disp[k];
+    var eq = q.eq ? { point: q.eq.point, surface: q.eq.surface, guyton: lite ? null : q.eq.guyton, curve: lite ? null : q.eq.curve } : null;
+    return packNum({ label: q.label, beat: beat, disp: own, avg: q.avg, params: q.params, state: q.state || null,
+      curve: lite ? null : q.curve, eq: eq, cycle: q.cycle, o2: q.o2, vent: q.vent, lite: !!lite });
+  }
+  function packSnapshots() {
+    try {
+      var full = store.snapshots.map(function (q) { return packOne(q, false); });
+      if (JSON.stringify(full).length <= SNAP_LIMIT) return full;
+      return store.snapshots.map(function (q) { return packOne(q, true); });
+    } catch (e) { return []; }
+  }
+  // 持ち越した記録を戻す。形の合わないものは捨てる。古い形（記録なし）なら何もしない
+  function restoreSnapshots(list) {
+    if (!Array.isArray(list)) return;
+    var out = [];
+    list.slice(0, 3).forEach(function (raw) {
+      if (!raw || typeof raw !== 'object' || !raw.beat || typeof raw.beat !== 'object') return;
+      var q = unpackNum(raw), b = q.beat;
+      if (!(isFinite(b.map) && isFinite(b.hr))) return;
+      if (b.wave && typeof b.wave === 'object') { b.lvV = b.wave.vLv; b.lvP = b.wave.pLv; b.rvV = b.wave.vRv; b.rvP = b.wave.pRv; }
+      out.push({
+        name: 'ABC'.charAt(out.length), label: typeof q.label === 'string' ? q.label : '記録',
+        beat: b, disp: q.disp && typeof q.disp === 'object' ? mergeDisp(b, q.disp) : b,
+        avg: q.avg || null, params: q.params || {}, state: q.state || null,
+        curve: Array.isArray(q.curve) ? q.curve : null,
+        eq: q.eq && typeof q.eq === 'object' ? q.eq : { point: null, surface: null, guyton: null, curve: null },
+        cycle: q.cycle || null, o2: q.o2 || null, vent: q.vent || null, curveJob: null, restored: true, lite: !!q.lite
+      });
+    });
+    store.snapshots = out;
   }
 
   /* 落ち着くまで進める（入口はここ 1 つ。判定は計算の settleJob。docs/UI.md「落ち着かせ方」）。
@@ -880,6 +986,7 @@
     var b = dispBeat();
     clear(host);
     if (!b) return;
+    host.appendChild(el('p', 'drawer-lead', '数値の帯と同じく、呼吸 1 周期の平均です（経過の図の右の列は拍ごとの値）。'));
     var wrap = el('div', 'col2');
     ui.data.ALL_ROWS.forEach(function (sec) {
       var rows = visibleRows(sec, b, store);
@@ -1081,7 +1188,7 @@
     loadPrefs: loadPrefs, savePrefs: savePrefs, defaultLayout: defaultLayout,
     buildReadout: buildReadout, updateReadout: updateReadout, snapMark: snapMark,
     scenarioName: scenarioName, syncTopbar: syncTopbar, buildTopbar: buildTopbar,
-    takeSnapshot: takeSnapshot, removeSnapshot: removeSnapshot, settle: settle, settleText: settleText,
+    takeSnapshot: takeSnapshot, removeSnapshot: removeSnapshot, packSnapshots: packSnapshots, restoreSnapshots: restoreSnapshots, settle: settle, settleText: settleText,
     dispBeat: dispBeat, resetAll: resetAll,
     openDrawer: openDrawer, closeDrawer: closeDrawer, refreshDrawer: refreshDrawer, syncDrawerTabs: syncDrawerTabs,
     afterBeat: afterBeat, wireGlobal: wireGlobal, isNarrow: isNarrow, isInteractive: isInteractive,

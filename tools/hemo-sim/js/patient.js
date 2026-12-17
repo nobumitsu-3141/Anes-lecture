@@ -42,7 +42,7 @@
     { id: 'yarimizu2024', authors: 'Yarimizu J ほか', year: 2024, title: 'Changes in oxygen supply-demand balance during induction of general anesthesia', journal: 'J Anesth 2024', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11415443/', level: '本文', supports: '全身麻酔の導入後、酸素消費量は覚醒時より約 18〜25% 低下（11 人の探索研究）' },
     { id: 'grillo2020', authors: 'Grillo A ほか', year: 2020, title: 'Mean arterial pressure estimated by brachial pulse wave analysis and comparison with currently used algorithms', journal: 'J Hypertens 2020;38:2161-2168', url: 'https://doi.org/10.1097/HJH.0000000000002564', level: '抄録', supports: '拡張期 ＋ 脈圧 ÷ 3 は −5.0 ± 6.7 mmHg（平均 ± 1.96 SD）。固定の係数では個人差を拾えない' },
     { id: 'razminia2004', authors: 'Razminia M ほか', year: 2004, title: 'Validation of a new formula for mean arterial pressure calculation', journal: 'Catheter Cardiovasc Interv 2004;63:419-425', url: 'https://pubmed.ncbi.nlm.nih.gov/15558774/', level: '抄録', supports: '平均動脈圧 ＝ 拡張期 ＋ (0.33 ＋ 0.0012 × 心拍数) × 脈圧（12 人）' },
-    { id: 'nibp2026', authors: 'Schwartz J ほか', year: 2026, title: 'Reliability of noninvasive blood pressure monitoring during atrial fibrillation ablation under general anesthesia', journal: 'J Cardiothorac Vasc Anesth 2026', url: 'https://pubmed.ncbi.nlm.nih.gov/41904065/', level: '抄録', supports: 'カフは収縮期を平均 3.5 mmHg 過小、拡張期・平均を 2.3・1.4 mmHg 過大。収縮期の個人内 SD 12.3 mmHg' },
+    { id: 'nibp2026', authors: 'Schwartz J ほか', year: 2026, title: 'Reliability of noninvasive blood pressure monitoring during atrial fibrillation ablation under general anesthesia', journal: 'J Cardiothorac Vasc Anesth 2026;40(7):2026-2033', url: 'https://doi.org/10.1053/j.jvca.2026.03.003', level: '抄録', supports: 'カフは収縮期を平均 3.5 mmHg 過小、拡張期・平均を 2.3・1.4 mmHg 過大。収縮期の個人内 SD 12.3 mmHg' },
     { id: 'kelly1992', authors: 'Kelly RP ほか', year: 1992, title: 'Effective arterial elastance as index of arterial vascular load in humans', journal: 'Circulation 1992;86:513-521', url: 'https://doi.org/10.1161/01.cir.86.2.513', level: '抄録', supports: '実効動脈エラスタンス ＝ 収縮末期圧 ÷ 1 回拍出量（10 人）。0.9 × 収縮期血圧の近似は公開論文 3 本の引用で確認（原著本文は未確認）' },
     { id: 'chen2001', authors: 'Chen CH ほか', year: 2001, title: 'Noninvasive single-beat determination of left ventricular end-systolic elastance in humans', journal: 'J Am Coll Cardiol 2001;38:2028-2034', url: 'https://doi.org/10.1016/s0735-1097(01)01651-5', level: '抄録', supports: '単拍法の基本式。侵襲的な値との関係 Ees ＝ 0.86 × Ees(sb) ＋ 0.40（r ＝ 0.91、SEE 0.64、n ＝ 72）' },
     { id: 'long2026', authors: 'Long E ほか', year: 2026, title: 'Artificial intelligence-enabled non-invasive quantification of left ventricular end-systolic pressure: an in silico analysis', journal: 'BMC Cardiovasc Disord 2026;26（シミュレーションで作った成人 3837 人の値での検証）', url: 'https://doi.org/10.1186/s12872-026-06358-8', level: '二次', supports: '上腕の血圧だけの式（0.9 × 収縮期血圧など）は、シミュレーション上の侵襲的な収縮末期圧と r ＝ 0.91、誤差の二乗平均 5.39 mmHg、平均のずれ −4.01 mmHg、一致限界 −11.1〜3.06 mmHg。ずれの向きは年齢で変わる' },
@@ -50,15 +50,15 @@
     { id: 'starling1993', authors: 'Starling MR', year: 1993, title: 'Left ventricular-arterial coupling relations in the normal human heart', journal: 'Am Heart J 1993;125:1659-1666', url: 'https://pubmed.ncbi.nlm.nih.gov/8498308/', level: '抄録', supports: '正常の心臓で Ees/Ea ≒ 1.62' },
     { id: 'chantler2008', authors: 'Chantler PD, Lakatta EG, Najjar SS', year: 2008, title: 'Arterial-ventricular coupling: mechanistic insights into cardiovascular performance at rest and during exercise', journal: 'J Appl Physiol 2008;105:1342-1351（本文の数値は要約経由で確認。本文を直接は読んでいない）', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC2576043/', level: '二次', supports: '健康な成人の安静時 Ea 2.2 ± 0.8、Ees 2.3 ± 1.0 mmHg/mL（引用研究の平均 ± SD。基準範囲ではない）' },
     { id: 'chemla1998', authors: 'Chemla D ほか', year: 1998, title: 'Total arterial compliance estimated by stroke volume-to-aortic pulse pressure ratio in humans', journal: 'Am J Physiol 1998;274:H500-505', url: 'https://doi.org/10.1152/ajpheart.1998.274.2.H500', level: '抄録', supports: '1 回拍出量 ÷ 脈圧（大動脈）は面積法のコンプライアンスとほぼ一致（r ＝ 0.98、31 人）' },
-    { id: 'zoghbi2017', authors: 'Zoghbi WA ほか（米国心エコー図学会）', year: 2017, title: 'Recommendations for noninvasive evaluation of native valvular regurgitation', journal: 'J Am Soc Echocardiogr 2017;30(4):303-371', url: 'https://doi.org/10.1016/j.echo.2017.01.007', level: '本文', supports: '1 回拍出量 ＝ 0.785 × 径² × 速度時間積分。逆流量 ＝ 逆流のある弁の 1 回拍出量 − 逆流のない弁の 1 回拍出量。逆流量 30 mL 未満は軽症側、60 mL 以上は重症' },
-    { id: 'baumgartner2017', authors: 'Baumgartner H ほか（EACVI/ASE）', year: 2017, title: 'Recommendations on the echocardiographic assessment of aortic valve stenosis: a focused update', journal: 'J Am Soc Echocardiogr 2017;30(4):372-392', url: 'https://doi.org/10.1016/j.echo.2017.02.009', level: '本文', supports: '平均圧較差 ＝ Σ(4v²)/N、連続の式の弁口面積。重症の目安は平均圧較差 40 mmHg・弁口面積 1.0 cm²。流出路径の測定のばらつき 5〜8%' },
+    { id: 'zoghbi2017', authors: 'Zoghbi WA ほか（米国心エコー図学会）', year: 2017, title: 'Recommendations for noninvasive evaluation of native valvular regurgitation', journal: 'J Am Soc Echocardiogr 2017;30(4):303-371', url: 'https://doi.org/10.1016/j.echo.2017.01.007', level: '本文', supports: '1 回拍出量 ＝ 0.785 × 径² × 速度時間積分。逆流量 ＝ 逆流のある弁の 1 回拍出量 − 逆流のない弁の 1 回拍出量。逆流率 ＝ 逆流量 ÷ 逆流のある弁の 1 回拍出量。逆流量 30 mL 未満は軽症側、60 mL 以上は重症。逆流率は 50% 以上が重症' },
+    { id: 'baumgartner2017', authors: 'Baumgartner H ほか（EACVI/ASE）', year: 2017, title: 'Recommendations on the echocardiographic assessment of aortic valve stenosis: a focused update', journal: 'J Am Soc Echocardiogr 2017;30(4):372-392', url: 'https://doi.org/10.1016/j.echo.2017.02.009', level: '本文', supports: '平均圧較差 ＝ Σ(4v²)/N、連続の式の弁口面積。重症の目安は平均圧較差 40 mmHg・弁口面積 1.0 cm²。低流量の目安は 1 回拍出量係数 35 mL/m² 未満。流出路径の測定のばらつき 5〜8%' },
     { id: 'dorosz2012', authors: 'Dorosz JL ほか', year: 2012, title: 'Performance of 3-dimensional echocardiography in measuring left ventricular volumes and ejection fraction: a systematic review and meta-analysis', journal: 'J Am Coll Cardiol 2012;59:1799-1808', url: 'https://doi.org/10.1016/j.jacc.2012.01.037', level: '抄録', supports: '二次元心エコーは心臓 MRI より拡張末期容量 −48 mL、収縮末期容量 −28 mL、駆出率の一致限界 ±14%' },
     { id: 'nagueh1997', authors: 'Nagueh SF ほか', year: 1997, title: 'Doppler tissue imaging: a noninvasive technique for evaluation of left ventricular relaxation and estimation of filling pressures', journal: 'J Am Coll Cardiol 1997;30:1527-1533', url: 'https://doi.org/10.1016/s0735-1097(97)00344-6', level: '抄録', supports: '肺動脈楔入圧 ＝ 1.24 × (E/e′) ＋ 1.9（側壁の e′、r ＝ 0.87、差 0.1 ± 3.8 mmHg、60 人）' },
     { id: 'ommen2000', authors: 'Ommen SR ほか', year: 2000, title: 'Clinical utility of Doppler echocardiography and tissue Doppler imaging in the estimation of left ventricular filling pressures', journal: 'Circulation 2000;102:1788-1794', url: 'https://doi.org/10.1161/01.cir.102.15.1788', level: '抄録', supports: 'E/e′ ＜ 8 は正常、＞ 15 は上昇、8〜15 は個人差が大きい（100 人）' },
     { id: 'nagueh2025', authors: 'Nagueh SF ほか（米国心エコー図学会）', year: 2025, title: 'Recommendations for the evaluation of left ventricular diastolic function by echocardiography and for heart failure with preserved ejection fraction diagnosis: an update from the American Society of Echocardiography', journal: 'J Am Soc Echocardiogr 2025;38(7):537-569', url: 'https://doi.org/10.1016/j.echo.2025.03.011', level: '本文', supports: 'e′ 低下（中隔 ≤6、側壁 ≤7、平均 ≤6.5 cm/s）、E/e′ 上昇（中隔 ≥15、側壁 ≥13、平均 ≥14）、三尖弁逆流速度 ≥2.8 m/s。心房細動・重い僧帽弁逆流・僧帽弁狭窄では適用外' },
     { id: 'sharifov2016', authors: 'Sharifov OF ほか', year: 2016, title: 'Diagnostic accuracy of tissue Doppler index E/e′ for evaluating left ventricular filling pressure and diastolic dysfunction/heart failure with preserved ejection fraction: a systematic review and meta-analysis', journal: 'J Am Heart Assoc 2016', url: 'https://doi.org/10.1161/JAHA.115.002530', level: '抄録', supports: '駆出率が保たれた患者で、充満圧の上昇の検出の感度 24〜37%、特異度 91〜98%（24 研究）' },
     { id: 'haji2014', authors: 'Haji DL ほか', year: 2014, title: 'Interatrial septum motion but not Doppler assessment predicts elevated pulmonary capillary wedge pressure in patients undergoing cardiac surgery', journal: 'Anesthesiology 2014;121:719-729', url: 'https://doi.org/10.1097/ALN.0000000000000392', level: '抄録', supports: '麻酔・陽圧換気中は、ドプラによる楔入圧の推定は感度・特異度とも臨床的に役立たない（27 人）' },
-    { id: 'mukherjee2025', authors: 'Mukherjee M ほか（米国心エコー図学会）', year: 2025, title: 'Guidelines for the echocardiographic assessment of the right heart in adults and special considerations in pulmonary hypertension', journal: 'J Am Soc Echocardiogr 2025;38(3):141-186', url: 'https://doi.org/10.1016/j.echo.2025.01.006', level: '本文', supports: '下大静脈の径と虚脱率から右房圧 3・8・15 mmHg。陽圧換気中は使わない。右室収縮期圧 ＝ 4 × 三尖弁逆流速度² ＋ 右房圧。平均肺動脈圧 ＝ 1/3 × 収縮期 ＋ 2/3 × 拡張末期。右室機能の基準値' },
+    { id: 'mukherjee2025', authors: 'Mukherjee M ほか（米国心エコー図学会）', year: 2025, title: 'Guidelines for the echocardiographic assessment of the right heart in adults and special considerations in pulmonary hypertension', journal: 'J Am Soc Echocardiogr 2025;38(3):141-186（訂正あり：J Am Soc Echocardiogr 2025;38(7):641、doi:10.1016/j.echo.2025.05.001。PubMed で確認）', url: 'https://doi.org/10.1016/j.echo.2025.01.006', level: '本文', supports: '下大静脈の径と虚脱率から右房圧 3・8・15 mmHg。陽圧換気中は使わない。右室収縮期圧 ＝ 4 × 三尖弁逆流速度² ＋ 右房圧。平均肺動脈圧 ＝ 1/3 × 収縮期 ＋ 2/3 × 拡張末期。右室機能の基準値' },
     { id: 'magnino2017', authors: 'Magnino C ほか', year: 2017, title: 'Inaccuracy of right atrial pressure estimates through inferior vena cava indices', journal: 'Am J Cardiol 2017;120:1667-1673', url: 'https://doi.org/10.1016/j.amjcard.2017.07.069', level: '抄録', supports: '6 通りの方式のどれも精度が低く、一致率は平均 34%' },
     { id: 'fisher2009', authors: 'Fisher MR ほか', year: 2009, title: 'Accuracy of Doppler echocardiography in the hemodynamic assessment of pulmonary hypertension', journal: 'Am J Respir Crit Care Med 2009;179:615-621', url: 'https://doi.org/10.1164/rccm.200811-1691OC', level: '抄録', supports: '肺動脈収縮期圧のドプラ推定は、右心カテーテルとの差が ±10 mmHg を超える例が 48%（65 人）' },
     { id: 'chemla2004', authors: 'Chemla D ほか', year: 2004, title: 'New formula for predicting mean pulmonary artery pressure using systolic pulmonary artery pressure', journal: 'Chest 2004;126:1313-1317', url: 'https://pubmed.ncbi.nlm.nih.gov/15486398/', level: '抄録', supports: '平均肺動脈圧 ＝ 0.61 × 収縮期 ＋ 2（r² ＝ 0.98、検証 15 人で 0 ± 2 mmHg。高精度の圧での値）' },
@@ -130,7 +130,7 @@
     { group: '侵襲的な測定', items: [
       { key: 'artSbp', lab: '収縮期血圧（動脈ライン）', unit: 'mmHg', min: 50, max: 250, step: 1, hint: '橈骨動脈などの直接測定' },
       { key: 'artDbp', lab: '拡張期血圧（動脈ライン）', unit: 'mmHg', min: 20, max: 150, step: 1, hint: '直接測定' },
-      { key: 'artMap', lab: '平均血圧（動脈ライン）', unit: 'mmHg', min: 30, max: 180, step: 1, hint: '圧波形の平均（モニターの表示）' },
+      { key: 'artMap', lab: '平均血圧（動脈ライン）', unit: 'mmHg', min: 30, max: 180, step: 1, hint: '圧波形の平均（モニターの表示）。モデルの波形では平均が脈圧のほぼ中央に来るので、収縮期・拡張期・平均の 3 つは同時には合いません。3 つがそろうと平均を優先して合わせます' },
       { key: 'cvp', lab: '中心静脈圧', unit: 'mmHg', min: -5, max: 30, step: 1, hint: '平均値' },
       { key: 'paSys', lab: '肺動脈収縮期圧', unit: 'mmHg', min: 5, max: 120, step: 1, hint: '肺動脈カテーテル' },
       { key: 'paDia', lab: '肺動脈拡張期圧', unit: 'mmHg', min: 0, max: 60, step: 1, hint: '肺動脈カテーテル' },
@@ -255,6 +255,24 @@
   var GRADE_RANGE = { none: [0, 0], mild: [0, 30], moderate: [30, 60], severe: [60, 200] };
   var GRADE_AIM = { none: 0, mild: 15, moderate: 45, severe: 63 };
   var GRADE_LAB = { none: 'なし', mild: '軽度', moderate: '中等度', severe: '高度' };
+
+  /* E/e′ の区分（米国心エコー図学会の 2025 年の指針：nagueh2025）。
+   * 両側の e′ があれば平均 E/e′（上昇 ≥14、8 未満は通常は正常、8〜14 は灰色の領域）、
+   * 側壁だけなら ≥13、中隔だけなら ≥15 で上昇。片側だけのときの下側の目安は指針で確かめられていないので、
+   * 「8 未満は通常は正常」は平均 E/e′ についての記述であることを添える。 */
+  function eeClass(v) {
+    if (!isNum(v.mitralE)) return null;
+    var lat = isNum(v.ePrimeLat), sep = isNum(v.ePrimeSep), x, side, hi;
+    if (lat && sep) { x = v.mitralE / ((v.ePrimeLat + v.ePrimeSep) / 2); side = '平均'; hi = 14; }
+    else if (lat) { x = v.mitralE / v.ePrimeLat; side = '側壁'; hi = 13; }
+    else if (sep) { x = v.mitralE / v.ePrimeSep; side = '中隔'; hi = 15; }
+    else return null;
+    var grade, text;
+    if (x >= hi) { grade = 'high'; text = side + 'の E/e′ ' + fx(x, 1) + ' は、2025 年の指針の' + side + 'の閾値（' + hi + ' 以上）で「上昇」にあたります。'; }
+    else if (x < 8) { grade = 'normal'; text = side + 'の E/e′ ' + fx(x, 1) + ' は 8 未満で、通常は充満圧が正常とされる範囲です' + (side === '平均' ? '（2025 年の指針の表）。' : '（2025 年の指針の表のこの目安は平均 E/e′ についての記述。' + side + 'だけの値での下側の目安は確かめられていない）。'); }
+    else { grade = 'gray'; text = side + 'の E/e′ ' + fx(x, 1) + ' は、' + side + 'の上昇の閾値（' + hi + ' 以上）に届きません。' + (side === '平均' ? '平均 E/e′ の 8〜14 は 2025 年の指針の表で「灰色の領域」（充満圧を判定できない）です。' : '2025 年の指針の表では、平均 E/e′ の 8〜14 が「灰色の領域」（充満圧を判定できない）とされています（' + side + 'だけの値での灰色の領域の幅は確かめられていない）。'); }
+    return { value: x, side: side, hi: hi, grade: grade, text: text };
+  }
 
   /* 入力から式で直接求められる量と、その注釈。
    * 戻り値 { items, warnings, notice, values }。values は合わせ込みが使う「選んだ値」。 */
@@ -505,14 +523,15 @@
     var paSys = null, paSysFrom = null, paSysRel = null;
     if (isNum(v.paSys)) { paSys = v.paSys; paSysFrom = '侵襲'; paSysRel = '高'; }
     var paEcho = (isNum(v.trV) && rap != null) ? 4 * v.trV * v.trV + rap : null;
-    if (paSys == null && paEcho != null) { paSys = paEcho; paSysFrom = '非侵襲'; paSysRel = '中'; }
+    var rapPpvIvc = ppv && rapFrom === '非侵襲';     // 陽圧換気中の下大静脈からの右房圧（当てにならない）
+    if (paSys == null && paEcho != null) { paSys = paEcho; paSysFrom = '非侵襲'; paSysRel = rapPpvIvc ? '低' : '中'; }
     if (paSys != null) {
       add({ key: 'paSys', label: '肺動脈収縮期圧（pulmonary artery systolic pressure：PASP）', value: r1(paSys), unit: 'mmHg',
         method: paSysFrom === '侵襲' ? '肺動脈カテーテルの値を目標にしました。' : '三尖弁逆流（tricuspid regurgitation：TR）の最高流速から右室と右房の圧の差を求め、右房圧を足しました（右室流出路や肺動脈弁の狭窄が無ければ、右室収縮期圧 ＝ 肺動脈収縮期圧）。',
         formula: paSysFrom === '侵襲' ? '入力の値' : '肺動脈収縮期圧 ＝ 4 × 三尖弁逆流の最高流速² ＋ 右房圧 ＝ 4 × ' + v.trV + '² ＋ ' + rap,
         inputsUsed: paSysFrom === '侵襲' ? [used('paSys', v.paSys)] : [used('trV', v.trV), { label: '右房圧（上で選んだ値）', value: rap, unit: 'mmHg' }],
-        assumptions: paSysFrom === '侵襲' ? [] : ['右室流出路・肺動脈弁・肺動脈の近位に狭窄が無い。', '右房圧の推定の誤差がそのまま加わる。'],
-        reliability: paSysRel, reliabilityWhy: paSysFrom === '侵襲' ? '直接の測定。' : '右心カテーテルとの差が ±10 mmHg を超える例が 48%（肺高血圧の 65 人）。過小評価は右室不全や逆流の信号が弱いときに起きやすい。',
+        assumptions: paSysFrom === '侵襲' ? [] : ['右室流出路・肺動脈弁・肺動脈の近位に狭窄が無い。', '右房圧の推定の誤差がそのまま加わる。'].concat(rapPpvIvc ? ['右房圧は陽圧換気中の下大静脈からの推定で、当てにならない（指針は陽圧換気中には使わないよう求めている）。'] : []),
+        reliability: paSysRel, reliabilityWhy: paSysFrom === '侵襲' ? '直接の測定。' : '右心カテーテルとの差が ±10 mmHg を超える例が 48%（肺高血圧の 65 人）。過小評価は右室不全や逆流の信号が弱いときに起きやすい。' + (rapPpvIvc ? '足した右房圧が陽圧換気中の下大静脈からの推定なので、確かさを「低」に下げた（合わせ込みの目標は右房圧を足す前の圧較差なので、結果には影響しない）。' : ''),
         sources: paSysFrom === '侵襲' ? [] : ['mukherjee2025', 'fisher2009'],
         alternatives: (paSysFrom === '侵襲' && paEcho != null) ? [{ label: '三尖弁逆流からの推定', value: r1(paEcho), unit: 'mmHg', method: '4 × 流速² ＋ 右房圧', sources: ['mukherjee2025'] }] : [], from: paSysFrom });
     }
@@ -546,7 +565,7 @@
     val.paMean = pam;
 
     // ---------------- 左房圧
-    var lap = null, lapRel = null, lapFrom = null, lapWeightCut = false;
+    var lap = null, lapRel = null, lapFrom = null, lapWeightCut = false, mrEfNote = null;
     var eRatio = null, eUsed = null;
     if (isNum(v.mitralE)) {
       if (isNum(v.ePrimeLat)) { eRatio = v.mitralE / v.ePrimeLat; eUsed = '側壁'; }
@@ -568,20 +587,34 @@
       if (ppv || ga) { lw.push('麻酔・陽圧換気中は E/e′ による楔入圧の推定が臨床的に役立たないと報告されています（Haji 2014、27 人）。'); lapWeightCut = true; }
       if (af) { lw.push('心房細動では、指針の判定の流れは適用外です。'); lapWeightCut = true; }
       if (v.mrGrade === 'severe' || (isNum(v.mrRvol) && v.mrRvol >= 60)) { lw.push('重い僧帽弁逆流（逆流量 60 mL 以上、または程度が高度）では、指針の判定の流れは適用外です。'); lapWeightCut = true; }
+      else if (v.mrGrade === 'moderate' || (isNum(v.mrRvol) && v.mrRvol >= 30)) {
+        // 中等度以上の僧帽弁逆流：指針は、駆出率が保たれた原発性の僧帽弁逆流では E/e′ は有用でないようだとし、
+        // E/e′ は駆出率が低下した患者に限って考慮してよいとしている（nagueh2025）
+        var efMr = (edv != null && esv != null) ? (edv - esv) / edv : (isNum(v.ef) ? v.ef / 100 : null);
+        if (efMr != null && efMr >= 0.5) { lw.push('中等度以上の僧帽弁逆流（' + (isNum(v.mrRvol) ? '逆流量 ' + v.mrRvol + ' mL' : '程度が' + GRADE_LAB[v.mrGrade]) + '）があり、駆出率が保たれています（' + fx(efMr * 100, 0) + '%）。指針は、駆出率が保たれた原発性の僧帽弁逆流では E/e′ は有用でないようだとし、E/e′ は駆出率が低下した患者に限って考慮してよいとしています。'); lapWeightCut = true; }
+        else if (efMr == null) mrEfNote = '中等度以上の僧帽弁逆流があり、駆出率が分からないので、E/e′ が当てになるかを判断できません（指針は、駆出率が保たれた原発性の僧帽弁逆流では有用でないようだとしています）。目標には使いますが、確かさは低いままです。';
+        else mrEfNote = '中等度以上の僧帽弁逆流がありますが、駆出率が低下している（' + fx(efMr * 100, 0) + '%）ので、指針に従い E/e′ を目標に使いました（駆出率が低下した患者では E/e′ の上昇が左房圧と関係する）。';
+      }
       if ((isNum(v.mvMeanGrad) && v.mvMeanGrad > 0) || isNum(v.mva)) { lw.push('僧帽弁狭窄の入力（平均圧較差・弁口面積）があります。指針は程度を問わず僧帽弁狭窄を適用外としています。'); lapWeightCut = true; }
       if (lw.length) warn('警告', 'E/e′ による左房圧の推定は、この条件では当てになりません。' + lw.join('') + '確かさを下げ、合わせ込みの目標にはせず比較の表示だけにしました。');
-      var cls = eRatio < 8 ? '8 未満（正常の範囲とされる）' : eRatio > 15 ? '15 超（上昇とされる）' : '8〜15（個人差が大きい灰色の領域）';
-      var asePts = [];
-      if (isNum(v.ePrimeSep)) asePts.push('中隔 e′ ' + v.ePrimeSep + (v.ePrimeSep <= 6 ? '（低下）' : ''));
-      if (isNum(v.ePrimeLat)) asePts.push('側壁 e′ ' + v.ePrimeLat + (v.ePrimeLat <= 7 ? '（低下）' : ''));
-      if (eAvg != null) asePts.push('平均 E/e′ ' + fx(eAvg, 1) + (eAvg >= 14 ? '（上昇）' : ''));
-      if (isNum(v.trV)) asePts.push('三尖弁逆流 ' + v.trV + ' m/秒' + (v.trV >= 2.8 ? '（上昇）' : ''));
+      // 2025 年の指針の区分：使った側ごとの閾値（側壁 ≥13、中隔 ≥15、平均 ≥14）で「上昇」。
+      // 灰色の領域（判定できない）は平均 E/e′ の 8〜14（指針の表）。8 未満が通常は正常というのも平均 E/e′ についての記述
+      var ee = eeClass(v);
+      var cls = ee.text;
+      var asePts = [], ePrAvg = (isNum(v.ePrimeSep) && isNum(v.ePrimeLat)) ? (v.ePrimeSep + v.ePrimeLat) / 2 : null;
+      if (isNum(v.ePrimeSep)) asePts.push('中隔 e′ ' + v.ePrimeSep + ' cm/秒' + (v.ePrimeSep <= 6 ? '（低下：≤6）' : ''));
+      if (isNum(v.ePrimeLat)) asePts.push('側壁 e′ ' + v.ePrimeLat + ' cm/秒' + (v.ePrimeLat <= 7 ? '（低下：≤7）' : ''));
+      if (ePrAvg != null) asePts.push('平均 e′ ' + fx(ePrAvg, 1) + ' cm/秒' + (ePrAvg <= 6.5 ? '（低下：≤6.5）' : ''));
+      asePts.push(ee.side + 'の E/e′ ' + fx(ee.value, 1) + (ee.value >= ee.hi ? '（上昇：≥' + ee.hi + '）' : '（上昇の閾値 ' + ee.hi + ' 未満）'));
+      if (isNum(v.trV)) asePts.push('三尖弁逆流 ' + v.trV + ' m/秒' + (v.trV >= 2.8 ? '（上昇：≥2.8）' : ''));
       add({ key: 'lap', label: '左房圧（left atrial pressure：LAP）の推定', value: r1(lap), unit: 'mmHg',
-        method: '僧帽弁流入の E 波と僧帽弁輪の e′（' + eUsed + '）の比（E/e′ ＝ ' + fx(eRatio, 1) + '）から、肺動脈楔入圧を推定しました。E/e′ は ' + cls + '。' + (eUsed === '中隔' ? '原法は側壁の e′ で作られた式なので、中隔の e′ ではさらに不確かです。' : '') + (asePts.length ? '米国心エコー図学会（American Society of Echocardiography：ASE）の 2025 年の指針の項目：' + asePts.join('、') + '。' : ''),
+        method: '僧帽弁流入の E 波と僧帽弁輪の e′（' + eUsed + '）の比（E/e′ ＝ ' + fx(eRatio, 1) + '）から、肺動脈楔入圧を推定しました。' + cls + (eUsed === '中隔' ? '原法は側壁の e′ で作られた式なので、中隔の e′ ではさらに不確かです。' : '') +
+          '米国心エコー図学会（American Society of Echocardiography：ASE）の 2025 年の指針の左房圧の判定の 3 項目：' + asePts.join('、') + '。' +
+          '（2000 年の報告（Ommen ら）での目安は、8 未満が正常、15 超が上昇、その間は個人差が大きい。いまは上の 2025 年の指針の区分を使っています。）' + (mrEfNote || ''),
         formula: '肺動脈楔入圧 ＝ 1.24 × (E ÷ e′) ＋ 1.9 ＝ 1.24 × ' + fx(eRatio, 1) + ' ＋ 1.9',
         inputsUsed: [used('mitralE', v.mitralE), eUsed === '側壁' ? used('ePrimeLat', v.ePrimeLat) : used('ePrimeSep', v.ePrimeSep)],
-        assumptions: ['1 点の回帰式を個人に当てはめる。', '左房圧と左室の拡張期圧を区別しない。', '式の切片が 1.9 なので、1.9 mmHg 未満の左房圧（重い循環血液量減少など）は表せない。', '幅は、原法の差の標準偏差 3.8 mmHg の 2 倍とした（モデルの仮定）。E/e′ が 8 未満（正常の範囲とされる）のときは、合わせ込みでモデルの左房圧がこの幅の中にあれば合っているとみなす（拡張期の硬さは、幅を出るときだけ動かす）。'],
-        reliability: '低', reliabilityWhy: '原法は r ＝ 0.87、差 0.1 ± 3.8 mmHg（60 人）。ただし駆出率が保たれた患者では、充満圧の上昇の検出の感度が 24〜37%（メタ解析）。' + (lw.length ? lw.join('') : ''),
+        assumptions: ['e′ の低下は指針の図の表記（≤）で判定した。本文の要点の文では「<」と書かれている。', '1 点の回帰式を個人に当てはめる。', '左房圧と左室の拡張期圧を区別しない。', '式の切片が 1.9 なので、1.9 mmHg 未満の左房圧（重い循環血液量減少など）は表せない。', '幅は、原法の差の標準偏差 3.8 mmHg の 2 倍とした（モデルの仮定）。E/e′ が 8 未満（正常の範囲とされる）のときは、合わせ込みでモデルの左房圧がこの幅の中にあれば合っているとみなす（拡張期の硬さは、幅を出るときだけ動かす）。'],
+        reliability: '低', reliabilityWhy: '原法は r ＝ 0.87、差 0.1 ± 3.8 mmHg（60 人）。ただし駆出率が保たれた患者では、充満圧の上昇の検出の感度が 24〜37%（メタ解析）。' + (lw.length ? lw.join('') : '') + (mrEfNote && mrEfNote.indexOf('分からない') >= 0 ? mrEfNote : ''),
         sources: ['nagueh1997', 'ommen2000', 'nagueh2025', 'sharifov2016'].concat(ppv || ga ? ['haji2014'] : []),
         range: [r1(lap - 7.6), r1(lap + 7.6)], from: '非侵襲', warn: lw.length ? lw.join('') : null });
     }
@@ -610,7 +643,7 @@
         method: '左室から見た動脈の「硬さ」の目安です。収縮末期圧を 1 回拍出量で割りました。',
         formula: '実効動脈エラスタンス ＝ 収縮末期圧 ÷ 1 回拍出量 ＝ ' + fx(esp, 0) + ' ÷ ' + fx(svF, 0),
         inputsUsed: [{ label: '収縮末期圧（推定）', value: r1(esp), unit: 'mmHg' }, { label: '1 回拍出量', value: r1(svF), unit: 'mL' }],
-        assumptions: ['抵抗だけでなく、動脈のコンプライアンスや反射波も含む量。'],
+        assumptions: ['抵抗だけでなく、動脈のコンプライアンスや反射波も含む量。', '分母は「前に出る 1 回拍出量」（' + (best ? best.label : '') + '）。圧容積ループの図の実効動脈エラスタンスは左室の全部の拍出量（収縮末期圧 ÷（拡張末期容量 − 収縮末期容量））を使うので、弁逆流があると値が違う。'],
         reliability: '中', reliabilityWhy: '大動脈の入力インピーダンスから求めた値とほぼ一致（r² ＝ 0.98、10 人）。収縮末期圧と 1 回拍出量の推定の誤差がそのまま入る。健康な成人の安静時の報告は 2.2 ± 0.8 mmHg/mL（引用研究の平均 ± SD）。',
         sources: ['kelly1992', 'chantler2008'], from: '推定' });
       val.ea = ea;
@@ -658,8 +691,8 @@
           method: '体循環の入口と出口の圧の差を流量で割りました。モデルの体血管抵抗の初期値にします（合わせ込みでは血圧が合うように直す）。',
           formula: '体血管抵抗 ＝ (平均動脈圧 − 右房圧) ÷ 心拍出量 × 80 ＝ (' + fx(map, 0) + ' − ' + fx(rapS, 0) + ') ÷ ' + fx(val.co, 2) + ' × 80',
           inputsUsed: [{ label: '平均動脈圧', value: r1(map), unit: 'mmHg' }, { label: '右房圧', value: rapS, unit: 'mmHg' }, { label: '心拍出量', value: r2(val.co), unit: 'L/分' }],
-          assumptions: ['平均の流れに対する抵抗だけを表す（拍動の成分は含まない）。',
-            '出典なし（慣用の式・係数。確認できていない）。換算の 80 は単位の定義から導ける（1 mmHg·分/L ＝ 80 dyn·秒/cm⁵）。'],
+          assumptions: (rapPpvIvc ? ['右房圧は陽圧換気中の下大静脈からの推定で、当てにならない。'] : []).concat(['平均の流れに対する抵抗だけを表す（拍動の成分は含まない）。',
+            '出典なし（慣用の式・係数。確認できていない）。換算の 80 は単位の定義から導ける（1 mmHg·分/L ＝ 80 dyn·秒/cm⁵）。']),
           reliability: mapMeas != null && rapFrom === '侵襲' && val.svFrom === 'td' ? '中' : '低',
           reliabilityWhy: '平均動脈圧・右房圧・心拍出量の 3 つの誤差が重なる。式そのものの出典は確認できていない（慣用の式）。',
           sources: [], alternatives: [{ label: 'Wood 単位', value: r1(svrW), unit: 'mmHg·分/L', method: '× 80 をしない値', sources: [] }], from: '推定' });
@@ -730,18 +763,26 @@
           formula: '呼吸器系のコンプライアンス ＝ 1 回換気量 ÷ (プラトー圧 − PEEP) ＝ ' + v.vt + ' ÷ (' + v.pplat + ' − ' + peepU + ')',
           inputsUsed: [used('vt', v.vt), used('pplat', v.pplat), used('peep', peepU)],
           assumptions: ['自発呼吸の努力が無い（筋弛緩・鎮静下）。', '内因性 PEEP が無い。', '肺と胸壁を分けるには食道内圧が要る。ここでは胸壁を基準値と仮定する。'],
-          reliability: '高', reliabilityWhy: '定義どおりの計算（駆動圧 ＝ 1 回換気量 ÷ 呼吸器系のコンプライアンス）。ただし自発呼吸があるとプラトー圧は当てにならない。', sources: ['amato2015', 'pelosi1995'], from: '侵襲' });
+          reliability: '高', reliabilityWhy: '定義どおりの計算（駆動圧 ＝ 1 回換気量 ÷ 呼吸器系のコンプライアンス）。ただし自発呼吸があるとプラトー圧は当てにならない。', sources: ['amato2015', 'pelosi1995'], from: '人工呼吸器' });
       }
     }
 
     // ---------------- 弁
+    var asDisc = null;
+    if (isNum(v.avMeanGrad) && isNum(v.ava) && v.avMeanGrad < 40 && v.ava <= 1.0) {
+      var svi = (val.sv != null && bsa) ? val.sv / bsa : null;
+      asDisc = '平均圧較差（' + v.avMeanGrad + ' mmHg）は重症の目安の 40 mmHg に届かないのに、弁口面積（' + v.ava + ' cm²）は重症の目安の 1.0 cm² 以下で、2 つが食い違っています。低流量・低圧較差の型の可能性があります（指針の低流量の目安は 1 回拍出量係数 35 mL/m² 未満）。' +
+        (svi != null ? 'この入力の 1 回拍出量係数は ' + fx(val.sv, 0) + ' mL ÷ ' + fx(bsa, 2) + ' m² ＝ ' + fx(svi, 1) + ' mL/m² で、' + (svi < 35 ? '低流量の目安に当たります。' : '低流量の目安には当たりません（測定の誤差、流出路径の過小評価などの可能性）。') : '1 回拍出量係数は、1 回拍出量と身長・体重があれば計算できます。') +
+        'このモデルは型の区別（弁の真の狭さか、流量が少ないためか）を判定しません。';
+      warn('注意', '大動脈弁狭窄：' + asDisc);
+    }
     if (isNum(v.avMeanGrad) || isNum(v.ava)) {
       var asSev = (isNum(v.avMeanGrad) && v.avMeanGrad >= 40) || (isNum(v.ava) && v.ava <= 1.0);
       add({ key: 'as', label: '大動脈弁狭窄', value: isNum(v.avMeanGrad) ? v.avMeanGrad : v.ava, unit: isNum(v.avMeanGrad) ? 'mmHg' : 'cm²',
-        method: (isNum(v.avMeanGrad) ? 'モデルの平均圧較差（左室と大動脈の圧の差の、駆出中の平均）が入力に合うように、大動脈弁狭窄のつまみを決めます。' : 'モデルの弁口面積（連続の式：1 回拍出量 ÷ 弁を通る流速の速度時間積分。流速は 4v² の関係から）が入力に合うように、狭窄のつまみを決めます。') + (asSev ? '指針の重症の目安（平均圧較差 40 mmHg 以上、または弁口面積 1.0 cm² 以下）に当たります。' : ''),
+        method: (isNum(v.avMeanGrad) ? 'モデルの平均圧較差（左室と大動脈の圧の差の、駆出中の平均）が入力に合うように、大動脈弁狭窄のつまみを決めます。' : 'モデルの弁口面積（連続の式：1 回拍出量 ÷ 弁を通る流速の速度時間積分。流速は 4v² の関係から）が入力に合うように、狭窄のつまみを決めます。') + (asSev ? '指針の重症の目安（平均圧較差 40 mmHg 以上、または弁口面積 1.0 cm² 以下）に当たります。' : '') + (asDisc ? '平均圧較差と弁口面積が食い違っています（仮定の欄）。' : ''),
         formula: isNum(v.avMeanGrad) ? '平均圧較差 ＝ Σ(4v²) ÷ N（v は弁を通る流速 m/秒）' : '弁口面積 ＝ (流出路の断面積 × 流出路の速度時間積分) ÷ 弁の速度時間積分',
         inputsUsed: [isNum(v.avMeanGrad) ? used('avMeanGrad', v.avMeanGrad) : null, isNum(v.ava) ? used('ava', v.ava) : null].filter(Boolean),
-        assumptions: ['圧較差は流量に依存する。低流量では弁口面積と圧較差が食い違う。', '両方あるときは平均圧較差を目標にし、弁口面積は比較に出す。'],
+        assumptions: ['圧較差は流量に依存する。低流量では弁口面積と圧較差が食い違う。', '両方あるときは平均圧較差を目標にし、弁口面積は比較に出す（モデルの弁口面積は、合わせた状態の 1 回拍出量と、弁を通る流速（圧較差から 4v² の関係で求めた値）の速度時間積分から、連続の式で計算する）。'].concat(asDisc ? [asDisc] : []),
         reliability: '中', reliabilityWhy: '速度の測定のばらつきは 3〜4%。流出路径（5〜8%）が弁口面積の最大の誤差の原因。', sources: ['baumgartner2017'], from: '非侵襲' });
     }
     val.avGrad = isNum(v.avMeanGrad) ? v.avMeanGrad : null; val.ava = isNum(v.ava) ? v.ava : null;
@@ -765,6 +806,9 @@
     }
     val.mr = regItem('mr', '僧帽弁逆流', isNum(v.mrRvol) ? v.mrRvol : null, v.mrGrade || null);
     val.ar = regItem('ar', '大動脈弁逆流', isNum(v.arRvol) ? v.arRvol : null, v.arGrade || null);
+    // 入力の側の逆流率（比較の表示だけ）：僧帽弁逆流は 逆流量 ÷ 左室容量の差、大動脈弁逆流は 逆流量 ÷ 流出路の 1 回拍出量
+    val.mrRfIn = (isNum(v.mrRvol) && svVol != null && svVol > 5 && !arIn) ? v.mrRvol / svVol * 100 : null;
+    val.arRfIn = (isNum(v.arRvol) && svL != null && svL > 5) ? v.arRvol / svL * 100 : null;
     if (v.trGrade && v.trGrade !== 'none') add({ key: 'trReg', label: '三尖弁逆流', value: GRADE_LAB[v.trGrade], unit: '',
       method: '程度からモデルのつまみへの対応は、文献で確かめた式が無いので合わせていません（三尖弁逆流のつまみは 0 のまま）。熱希釈法の心拍出量の注意にだけ使います。',
       formula: '—', inputsUsed: [used('trGrade', GRADE_LAB[v.trGrade])], reliability: '低', reliabilityWhy: '対応の式なし。', sources: ['cigarroa1989'], from: '非侵襲' });
@@ -957,6 +1001,9 @@
     M.pvs = c.pvs; M.pit = c.pit; M.vHeart = c.vHeart; M.vVasc = c.vVasc;
     M.mrRvol = M.regMv; M.arRvol = M.regAo;
     M.svLvot = M.svFwd + M.regAo;          // 収縮期に大動脈弁（流出路）を通る量（大動脈弁逆流の分を含む全体）
+    // 逆流率 ＝ 逆流量 ÷ その弁を通る 1 回拍出量（%）。僧帽弁は左室の全部の拍出量（僧帽弁を流入期に通る量）、大動脈弁は流出路を通る量
+    M.mrRf = M.svTotal > 1 ? M.regMv / M.svTotal * 100 : null;
+    M.arRf = M.svLvot > 1 ? M.regAo / M.svLvot * 100 : null;
     M.avGrad = a.aggAvN ? a.aggAv / a.aggAvN : a.avN ? a.avGrad / a.avN : 0;
     M.ava = (a.avN && a.avVti > 0) ? M.svFwd / (a.avVti / a.avN) : null;
     M.mvGrad = a.aggMvN ? a.aggMv / a.aggMvN : a.mvN ? a.mvGrad / a.mvN : 0;
@@ -969,16 +1016,34 @@
 
   // ------------------------------------------------------------------ 目標
   var WEIGHT = { '高': 1, '中': 0.5, '低': 0.25 };
-  function buildTargets(d) {
+  // 仮定の目標（入力の無い左房圧）。値・範囲・重みはモデルの仮定（重みは実測の目標の「低」0.25 より低くする）
+  // aim：合わせ込みで狙う範囲（判定の範囲より 1 mmHg 内側。端を狙うと、計算の揺らぎで範囲をわずかに出るため）。
+  // 重み 0.2 は実測の目標のいちばん低い重み（「低」0.25）より低くした（許容 1 mmHg あたりで見ると 0.2。
+  // E/e′ からの左房圧（0.25 ÷ 1.5² ＝ 0.11）より強く、肺動脈楔入圧（1 ÷ 1.5² ＝ 0.44）より弱い）。
+  // 値は実測で決めた（lab の記録：0.1 では大動脈弁逆流「高度」で左房圧が 14.6 に残った）
+  var ASSUMED_LAP = { value: 10, range: [6, 14], aim: [7, 13], tol: 1, weight: 0.2 };
+  var ASSUMED_RAP = { value: 5, range: [0, 10], aim: [1, 9], tol: 1, weight: 0.2 };
+  // もっともらしさの確認の目安（モデルの仮定。診断の基準ではない）。入力に無い量が外れたら知らせる
+  var PLAUSIBLE = {
+    lap: { lab: '左房圧', unit: 'mmHg', lo: 0, hi: 25 }, lvedp: { lab: '左室拡張末期圧', unit: 'mmHg', lo: 0, hi: 30 },
+    rap: { lab: '右房圧', unit: 'mmHg', lo: 0, hi: 20 }, paMean: { lab: '平均肺動脈圧', unit: 'mmHg', lo: 8, hi: 40 },
+    co: { lab: '心拍出量', unit: 'L/分', lo: 2, hi: 12 }, svo2: { lab: '混合静脈血酸素飽和度', unit: '%', lo: 50, hi: 85 }
+  };
+  function buildTargets(d, opts0) {
     var V = d.values, T = [];
+    opts0 = opts0 || {};
     function t(key, label, unit, target, tol, rel, from, extra) {
       var o = { key: key, label: label, unit: unit, target: target, tolerance: tol, weight: WEIGHT[rel] || 0.25, rel: rel, from: from, fit: true };
       if (extra) for (var k in extra) o[k] = extra[k];
       T.push(o);
       return o;
     }
-    if (V.sbp != null) { t('sbp', '収縮期血圧', 'mmHg', V.sbp, 4, V.bpRel, V.bpFrom); t('dbp', '拡張期血圧', 'mmHg', V.dbp, 4, V.bpRel, V.bpFrom); }
-    if (V.mapMeas != null) t('map', '平均動脈圧', 'mmHg', V.mapMeas, 2, '高', '侵襲');
+    // 動脈ラインの平均があるときは、平均を主の目標（重み 2）にし、収縮期・拡張期は弱い重み（0.25）にする。
+    // このモデルの体動脈の波形では平均が脈圧のほぼ中央（50% 前後）に来るので、実測（橈骨動脈では 1/3 前後のことが多い）の
+    // 3 つは同時には合わない。大動脈起始部の抵抗を動かして形を合わせる案は、弁を通る見かけの圧較差が 10 mmHg を超えるので採らなかった
+    var art3 = V.sbp != null && V.mapMeas != null;
+    if (V.sbp != null) { t('sbp', '収縮期血圧', 'mmHg', V.sbp, 4, V.bpRel, V.bpFrom, art3 ? { weight: 0.25 } : null); t('dbp', '拡張期血圧', 'mmHg', V.dbp, 4, V.bpRel, V.bpFrom, art3 ? { weight: 0.25 } : null); }
+    if (V.mapMeas != null) t('map', '平均動脈圧', 'mmHg', V.mapMeas, 2, '高', '侵襲', V.sbp != null ? { weight: 2 } : null);
     if (V.hr != null) t('hr', '心拍数', '/分', V.hr, 1, '高', '非侵襲');
     if (V.sv != null) t('sv', '1 回拍出量（前に出る量）', 'mL', V.sv, 3, V.svRel, V.svSrc, V.svDisplayOnly ? { fit: false } : null);
     if (V.co != null) t('co', '心拍出量', 'L/分', V.co, 0.2, V.svRel, V.svSrc, { fit: V.sv == null && !V.svDisplayOnly });
@@ -991,6 +1056,25 @@
     if (V.rap != null) t('rap', '右房圧', 'mmHg', V.rap, 1, V.rapRel, V.rapFrom, { fit: !V.rapPpvWarn, range: V.rapRange || null, openLow: !!V.rapRange && V.rap === 3 });
     if (V.lap != null) t('lap', '左房圧', 'mmHg', V.lap, 1.5, V.lapRel, V.lapFrom, { fit: !V.lapWeightCut, range: V.lapRange || null, openLow: !!V.lapRange });
     if (V.lvedp != null) t('lvedp', '左室拡張末期圧', 'mmHg', V.lvedp, 1.5, '高', '侵襲');
+    // 仮定の目標：充満圧（左房圧・左室拡張末期圧）を合わせる入力が無いのに、拡張末期容量か弁逆流を合わせるときは、
+    // 左房圧を「正常に近い値」（10 mmHg、範囲 6〜14）と仮定して弱い重みで置く。置かないと、容量や逆流量を満たすために
+    // 充満圧だけが上がり、慢性の容量負荷（大きくて柔らかい左室）を急性の肺水腫並みの充満圧で表してしまう
+    var lapFit = V.lap != null && !V.lapWeightCut;
+    var regFit = !!((V.mr && V.mr.aim > 0) || (V.ar && V.ar.aim > 0));
+    if (!lapFit && V.lvedp == null && (V.edv != null || regFit))
+      t('lap', '左房圧（仮定）', 'mmHg', ASSUMED_LAP.value, ASSUMED_LAP.tol, '低', '仮定',
+        { range: ASSUMED_LAP.range.slice(), aim: ASSUMED_LAP.aim, assumed: true, weight: ASSUMED_LAP.weight, why: V.edv != null ? (regFit ? 'edvReg' : 'edv') : 'reg' });
+    // 左房圧を仮定で置くときは、右房圧の入力（中心静脈圧・下大静脈）も無ければ、右房圧も正常に近い値（5 mmHg、範囲 0〜10）と仮定する。
+    // 置かないと、大きな 1 回拍出量を基準の大きさの右室で送り出すために右房圧だけが上がる（若い長身の運動選手様の例で 14 mmHg）
+    // 容量の入力が無く逆流だけを合わせるときは、左室拡張末期圧も同じ範囲と仮定する（慢性の代償された逆流の像。
+    // これが無いと、左室の拡張期の硬さを決める目標が無い）
+    if (!lapFit && V.lvedp == null && V.edv == null && regFit && !opts0.noEdp)
+      t('lvedp', '左室拡張末期圧（仮定）', 'mmHg', ASSUMED_LAP.value, ASSUMED_LAP.tol, '低', '仮定',
+        { range: ASSUMED_LAP.range.slice(), aim: ASSUMED_LAP.aim, assumed: true, weight: ASSUMED_LAP.weight });
+    var rapFit = V.rap != null && !V.rapPpvWarn;
+    if (!lapFit && V.lvedp == null && (V.edv != null || regFit) && !rapFit && !opts0.noRap)
+      t('rap', '右房圧（仮定）', 'mmHg', ASSUMED_RAP.value, ASSUMED_RAP.tol, '低', '仮定',
+        { range: ASSUMED_RAP.range.slice(), aim: ASSUMED_RAP.aim, assumed: true, weight: ASSUMED_RAP.weight });
     if (V.paSys != null && V.trGrad == null) t('paSys', '肺動脈収縮期圧', 'mmHg', V.paSys, 3, V.paSysRel, V.paSysFrom);
     // 三尖弁逆流からの推定では、測っているのは右室と右房の収縮期の圧較差（4 × 流速²）。推定した右房圧の誤差を混ぜないよう、圧較差そのものを目標にする
     if (V.trGrad != null) t('trGrad', '右室と右房の収縮期の圧較差（4 × 三尖弁逆流速度²）', 'mmHg', V.trGrad, 4, V.paSysRel, V.paSysFrom);
@@ -1002,18 +1086,25 @@
     if (V.mr) t('mrRvol', '僧帽弁逆流の逆流量', 'mL', V.mr.aim, 5, V.mr.range ? '低' : '中', '非侵襲', { range: V.mr.range });
     if (V.ar) t('arRvol', '大動脈弁逆流の逆流量', 'mL', V.ar.aim, 5, V.ar.range ? '低' : '中', '非侵襲', { range: V.ar.range });
     if (V.svo2 != null) t('svo2', '混合静脈血酸素飽和度', '%', V.svo2, 2, '高', '侵襲', { fit: false });
+    // 逆流率（比較のみ）。入力の側は、容量とドプラから計算できるときだけ値を出す（無ければ「—」）
+    if (V.mr && V.mr.aim > 0) t('mrRf', '僧帽弁逆流の逆流率（逆流量 ÷ 左室の全部の 1 回拍出量）', '%', V.mrRfIn != null ? V.mrRfIn : null, 5, '低', V.mrRfIn != null ? '推定' : null, { fit: false });
+    if (V.ar && V.ar.aim > 0) t('arRf', '大動脈弁逆流の逆流率（逆流量 ÷ 流出路を通る 1 回拍出量）', '%', V.arRfIn != null ? V.arRfIn : null, 5, '低', V.arRfIn != null ? '推定' : null, { fit: false });
     return T;
   }
   function tfind(T, key) { for (var i = 0; i < T.length; i++) if (T[i].key === key && T[i].fit) return T[i]; return null; }
   function tget(T, key) { var tg = tfind(T, key); return tg ? tg.target : null; }
   // 目標との差を許容幅で割った値。範囲つきの目標は、範囲の外に出た分だけを差とする（連続な形にして最小二乗で扱えるように）
   // 範囲の下端と上端。openLow は「これより低い値は推定法で区別できない」（下大静脈のいちばん低い段階など）
-  function rangeLo(tg) { return tg.openLow ? -Infinity : Math.min(tg.range[0], tg.target); }
+  // 下に開いた範囲でも、圧の下限は 0 mmHg にする（負の右房圧・左房圧を「範囲の中」としないため）
+  function rangeLo(tg) { return tg.openLow ? 0 : Math.min(tg.range[0], tg.target); }
   function rangeHi(tg) { return Math.max(tg.range[1], tg.target); }
-  function tdev(tg, m) {
+  // aimed：合わせ込みの評価に使うとき。仮定の目標は、判定の範囲（6〜14 など）より 1 mmHg 内側（aim）を評価の範囲にして、
+  // 仕上げで端にはりつかないようにする（「合った」の判定は表示の範囲のまま）
+  function tdev(tg, m, aimed) {
     if (!isNum(m)) return 10;
     if (tg.range) {
       var lo = rangeLo(tg), hi = rangeHi(tg);
+      if (aimed && tg.aim) { lo = tg.aim[0]; hi = tg.aim[1]; }
       return m < lo ? (m - lo) / tg.tolerance : m > hi ? (m - hi) / tg.tolerance : 0;
     }
     return (m - tg.target) / tg.tolerance;
@@ -1028,7 +1119,7 @@
   // ------------------------------------------------------------------ 合わせ込み
   var PINFO = {
     hr: ['心拍数', '/分'], eesLv: ['左室の収縮末期エラスタンス（end-systolic elastance：Ees）', 'mmHg/mL'],
-    stiffLv: ['左室の拡張期の硬さ（基準に対する倍率）', '倍'], eesRv: ['右室の収縮末期エラスタンス（右室の収縮性）', 'mmHg/mL'],
+    stiffLv: ['左室の拡張期の硬さ（基準に対する倍率）', '倍'], aRv: ['右室の拡張期の係数 a', 'mmHg'], eesRv: ['右室の収縮末期エラスタンス（右室の収縮性）', 'mmHg/mL'],
     ras: ['体血管抵抗（細動脈の抵抗）', 'mmHg·秒/mL'], cas: ['動脈コンプライアンス', 'mL/mmHg'],
     rap: ['肺血管抵抗（肺細動脈の抵抗）', 'mmHg·秒/mL'], cap: ['肺動脈のコンプライアンス', 'mL/mmHg'],
     vu: ['無負荷血液量', 'mL'], as: ['大動脈弁狭窄のつまみ', '0〜1'], ms: ['僧帽弁狭窄のつまみ', '0〜1'],
@@ -1056,16 +1147,26 @@
 
     function init() {
       var d = derive(inputs), V = d.values, sc = scale(inputs), p = sc.params, base = copy(p);
-      var T = buildTargets(d);
+      var T = buildTargets(d, { noRap: !!opts._noRap, noEdp: !!opts._noEdp });
       var has = function (k) { return tget(T, k) != null; };
       var preL = has('lap') || has('lvedp') || has('edv');
+      var lapTg = tfind(T, 'lap'), assumedLap = !!(lapTg && lapTg.assumed);
+      st.assumedLap = assumedLap;
+      var edpTg = tfind(T, 'lvedp'), assumedEdp = !!(edpTg && edpTg.assumed);
+      st.assumedEdp = assumedEdp;
+      var diaFree = (has('edv') && (has('lap') || has('lvedp'))) || assumedEdp;
+      var rapTg = tfind(T, 'rap'), assumedRap = !!(rapTg && rapTg.assumed);
+      st.assumedRap = assumedRap;
       var free = {
         ras: has('sbp') || has('map'), cas: has('sbp'),
         eesLv: has('esv') || has('ef') || ((has('sv') || has('co') || has('svLvot')) && preL),
-        stiffLv: has('edv') && (has('lap') || has('lvedp')),
+        // 左室の拡張期の硬さ（指数の倍率）。仮定の目標のときも同じつまみを使う（候補の比較は docs/ARCHITECTURE.md の「数値から始める」の節）
+        stiffLv: diaFree,
         vol: has('rap') || preL || has('sv') || has('co') || has('svLvot'),
         // 右室の収縮性。右房圧が下大静脈の 3 段階からの推定なら範囲つきの目標なので、範囲を出るときだけ動く
-        eesRv: has('rap') && preL,
+        eesRv: has('rap') && preL && !assumedRap,
+        // 右房圧を仮定で置いたときは、右室の拡張期の圧容積関係を右へ動かす（左室と同じ考え方。係数 a を下げる）
+        aRv: assumedRap,
         rap: has('paMean') || has('paSys') || has('trGrad'), cap: has('paSys') && has('paDia'),
         as: has('avGrad') || has('ava'), ms: has('mvGrad'),
         mr: has('mrRvol') && V.mr.aim > 0, ar: has('arRvol') && V.ar.aim > 0
@@ -1088,7 +1189,7 @@
       p.mr = free.mr ? 0.3 : 0; p.ar = free.ar ? 0.3 : 0; p.tr = 0;
       // 式からの初期値
       var bnd = {
-        eesLv: [0.15 * base.eesLv, 4 * base.eesLv], stiffLv: [0.3, 5], eesRv: [0.15 * base.eesRv, 5 * base.eesRv],
+        eesLv: [0.15 * base.eesLv, 4 * base.eesLv], stiffLv: [0.3, 5], aRv: [0.1 * base.aRv, 3 * base.aRv], eesRv: [0.15 * base.eesRv, 5 * base.eesRv],
         ras: [0.15 * base.ras, 6 * base.ras], cas: [0.2 * base.cas, 5 * base.cas], rap: [0.3 * base.rap, 20 * base.rap],
         cap: [0.15 * base.cap, 5 * base.cap], vu: [0.35 * base.tbv, base.tbv - 400 * sc.k],
         // 逆流は 60〜80 mL の入力に合わせられるよう 2.5 まで（第 5 回の修正 F5。1 では頭打ちになった）
@@ -1115,16 +1216,16 @@
     // 重みつきの差（√重み × 差 ÷ 許容幅）の並び。二乗和が合わせ込みの評価になる
     function resid(M) {
       var r = [];
-      st.T.forEach(function (tg) { if (tg.fit) r.push(Math.sqrt(tg.weight) * tdev(tg, M[tg.key])); });
+      st.T.forEach(function (tg) { if (tg.fit) r.push(Math.sqrt(tg.weight) * tdev(tg, M[tg.key], true)); });
       return r;
     }
     function score(M) {
       var s = 0, worst = 0, okAll = true;
       st.T.forEach(function (tg) {
         if (!tg.fit) return;
-        var m = M[tg.key], dd = tdev(tg, m);
-        s += tg.weight * dd * dd;
-        if (Math.abs(dd) > worst) worst = Math.abs(dd);
+        var m = M[tg.key], dd = tdev(tg, m), da = tdev(tg, m, true);
+        s += tg.weight * da * da;
+        if (Math.abs(tg.aim ? da : dd) > worst) worst = Math.abs(tg.aim ? da : dd);
         if (!tok(tg, m)) okAll = false;
       });
       return { s: s, worst: worst, ok: okAll };
@@ -1169,10 +1270,14 @@
         if (lapT.range && g('edv') != null && g('lvedp') == null) {
           var lapE = M.lap + slopeL * (g('edv') - M.edv) * 0.8;
           lapG = clamp(lapE, rangeLo(lapT), rangeHi(lapT));
-          lapInside = lapG === lapE;      // 幅の中に収まる：硬さは動かさない（容量は血液量が合わせる）
+          lapInside = lapG === lapE;
+          // 仮定の目標は、範囲の端ではなく少し内側（aim）を狙う（端を狙うと、計算の揺らぎで範囲をわずかに出る）
+          if (!lapInside && lapT.aim) lapG = clamp(lapE, lapT.aim[0], lapT.aim[1]);      // 幅の中に収まる：硬さは動かさない（容量は血液量が合わせる）
         }
       }
       else if (g('lvedp') != null) lapG = M.lap + (g('lvedp') - M.lvedp);
+      // 仮定の目標（範囲つき）で範囲の外にいるときは、端ではなく少し内側を狙う
+      if (lapT && lapT.assumed && !(lapT.range && g('edv') != null) && (M.lap < rangeLo(lapT) || M.lap > rangeHi(lapT))) lapG = clamp(M.lap, lapT.aim[0], lapT.aim[1]);
       else if (g('edv') != null && !F.stiffLv) lapG = M.lap + slopeL * (g('edv') - M.edv) * 0.8;
       // 体血管抵抗と動脈コンプライアンス
       if (F.ras) {
@@ -1192,14 +1297,27 @@
         if (esvG != null) u.eesLv = bound('eesLv', P.eesLv * lim((M.esv - v0) / Math.max(esvG - v0, 3), 0.5, 2));
       }
       // 左室の拡張期の硬さ：目標の拡張末期容量で、目標の充満圧になるように
-      if (F.stiffLv && !lapInside) {
+      var edpT = tfind(T, 'lvedp');
+      var edpOut = edpT && edpT.assumed && (M.lvedp < rangeLo(edpT) || M.lvedp > rangeHi(edpT));
+      if (F.stiffLv && !lapInside && (g('edv') != null || edpOut)) {
         var pass = P.aLv * (Math.exp(bL * xL) - 1), ext = M.lvedp - pass;
-        var edpG = g('lvedp') != null ? g('lvedp') : M.lvedp + (lapG - M.lap);
-        var xg = g('edv') - v0, arg = (edpG - ext) / P.aLv + 1;
+        var edpG = edpT && edpT.assumed ? clamp(M.lvedp, edpT.aim[0], edpT.aim[1]) : g('lvedp') != null ? g('lvedp') : M.lvedp + (lapG - M.lap);
+        var xg = (g('edv') != null ? g('edv') : M.edv) - v0, arg = (edpG - ext) / P.aLv + 1;
         if (arg > 1.0001 && xg > 5) u.stiffLv = bound('stiffLv', clamp(Math.log(arg) / (P.bLv * xg), P.stiffLv * 0.5, P.stiffLv * 2));
       }
       // 右室の収縮性：右房圧が目標になるように（左側の充満は血液量が受け持つ）
-      if (F.eesRv) u.eesRv = bound('eesRv', P.eesRv * lim(Math.pow((M.rap + 4) / (rapG + 4), 1.5), 0.6, 1.6));
+      // 下に開いた範囲（下大静脈のいちばん低い段階）の下限 0 mmHg を下回っただけのときは、右室の収縮性では受け持たない
+      // （循環血液量の不足を右室の性質で吸収しないように。血液量が受け持つ）
+      var rapTe = tfind(T, 'rap'), rapFloorOnly = rapTe && rapTe.openLow && M.rap < 0;
+      if (F.eesRv && !rapFloorOnly) u.eesRv = bound('eesRv', P.eesRv * lim(Math.pow((M.rap + 4) / (rapG + 4), 1.5), 0.6, 1.6));
+      if (F.aRv) {
+        var rapT = tfind(T, 'rap');
+        if (rapT && (M.rap < rangeLo(rapT) || M.rap > rangeHi(rapT))) {
+          var rapAim = clamp(M.rap, rapT.aim[0], rapT.aim[1]);
+          u.aRv = bound('aRv', P.aRv * lim((rapAim + 2) / Math.max(M.rap + 2, 0.5), 0.6, 1.6));
+          rapG = rapAim;
+        }
+      }
       // 肺血管
       if (F.rap) {
         var pamG = g('paMean');
@@ -1231,6 +1349,8 @@
 
     function finishIter(M) {
       var sc = score(M);
+      var rT = tfind(st.T, 'rap');
+      if (rT && rT.assumed && isNum(M.rap)) st.rapOut = st.rapOut || M.rap < rangeLo(rT) || M.rap > rangeHi(rT);
       st.history.push({ it: st.it, worst: sc.worst });
       if (opts._trace) opts._trace({ it: st.it, M: M, p: copy(st.sim.p), sc: sc, T: st.T });   // 検査用
       // 「良くなった」は差の二乗和が 1 割以上下がったときだけ数える（わずかな改善が 3 回続くだけなら、
@@ -1283,6 +1403,9 @@
       // （定常状態は 1 つなので、画面が最初から計算しても同じ所に落ち着く。テストで確認）
       st.phase = 'verify';
       st.vsim = st.sim;
+      // 弁口面積の入力があれば、最後の確かめだけは時系列を記録して、モデルの弁口面積（連続の式）を比較に出す
+      // （平均圧較差を目標にしたときは、反復の途中では記録しない。速さのため）
+      if (st.V.ava != null && !st.needWave) { st.needWave = true; st.sim.trace = true; }
       st.runner.startSettle(st.V.rhythm === 'af' ? 24 : 60, stol(st.V.rhythm === 'af' ? 0.01 : 0.001));
     }
     /* 平均する周期の数。心房細動では 32 拍にいちばん近い周期の数（1 周期が 8 拍の版なら 4 周期、24 拍の版なら 1 周期）を平均する。
@@ -1325,7 +1448,9 @@
     // 回数は評価の回数で決める（時間で打ち切らないので、どこで計算しても同じ結果になる）。
     function polishKeys() {
       var F = st.free, ks = [];
-      ['ras', 'cas', 'eesLv', 'stiffLv', 'eesRv', 'rap', 'cap', 'as', 'ms', 'mr', 'ar'].forEach(function (k) { if (F[k]) ks.push(k); });
+      ['ras', 'cas', 'eesLv', 'stiffLv', 'eesRv', 'aRv', 'rap', 'cap', 'as', 'ms', 'mr', 'ar'].forEach(function (k) { if (F[k]) ks.push(k); });
+      // 右室の係数 a は、仮定の右房圧の範囲を出たときだけ動かす（範囲の中では差が 0 なので、仕上げでほかの目標のつじつま合わせに流されないように）
+      if (F.aRv && !st.rapOut) ks.splice(ks.indexOf('aRv'), 1);
       if (F.vol) ks.push('vu');
       return ks;
     }
@@ -1606,10 +1731,12 @@
       P.mapSet = r1(M.map);
       if ('reflexSet' in Sim.DEFAULTS) P.reflexSet = r1(M.map);
       var targets = T.map(function (tg) {
-        var m = M[tg.key], ok = tok(tg, m);
+        var m = M[tg.key], ok = isNum(tg.target) ? tok(tg, m) : false;
         return { key: tg.key, label: tg.label, unit: tg.unit, target: rnd(tg.key, tg.target), reproduced: rnd(tg.key, m),
-          diff: isNum(m) ? rnd(tg.key, m - tg.target) : null, tolerance: tg.tolerance, ok: ok,
-          weight: tg.fit ? tg.weight : 0, from: tg.from, fitted: tg.fit, range: tg.range || null, openLow: !!tg.openLow };
+          diff: isNum(m) && isNum(tg.target) ? rnd(tg.key, m - tg.target) : null, tolerance: tg.tolerance, ok: ok,
+          weight: tg.fit ? tg.weight : 0, from: tg.from, fitted: tg.fit, range: tg.range || null, openLow: !!tg.openLow,
+          assumed: !!tg.assumed, rangeLo: tg.range ? rnd(tg.key, rangeLo(tg)) : null, rangeHi: tg.range ? rnd(tg.key, rangeHi(tg)) : null,
+          outside: tg.range && isNum(m) ? rnd(tg.key, m < rangeLo(tg) ? m - rangeLo(tg) : m > rangeHi(tg) ? m - rangeHi(tg) : 0) : null };
       });
       var warnings = [{ level: '注意', text: NOTICE }].concat(d.warnings);
       var notes = [sc.note], assumed = [];
@@ -1620,7 +1747,9 @@
       // measured：注釈に出す値を、つまみの値ではなく合わせた状態で測った値にするとき { value, text }
       function pnote(key, keys, method, formula, assumptions, rel, why, extraSrc, alts, measured) {
         var info = PINFO[key];
-        var knob = (measured ? 'モデルのつまみ（' + key + '）は ' + fx(P[key], 3) + ' で、' : '') + '基準値（体格で拡大縮小）' + fx(base[key] != null ? base[key] : Sim.DEFAULTS[key], 3) + ' の ' + fx(P[key] / (base[key] || Sim.DEFAULTS[key] || 1), 2) + ' 倍です。';
+        var b0 = base[key] != null ? base[key] : Sim.DEFAULTS[key];
+        // 基準値が 0 のつまみ（弁膜症）は「何倍」が意味を持たないので、基準値が 0 であることだけ書く
+        var knob = (measured ? 'モデルのつまみ（' + key + '）は ' + fx(P[key], 3) + ' で、' : '') + (b0 ? '基準値（体格で拡大縮小）' + fx(b0, 3) + ' の ' + fx(P[key] / b0, 2) + ' 倍です。' : '基準値は 0（弁膜症なし）です。');
         var val = measured ? r2(measured.value) : key === 'stiffLv' ? r2(P[key]) : (Math.abs(P[key]) < 1 ? Math.round(P[key] * 1000) / 1000 : r2(P[key]));
         notes.push(note({ key: key, label: info[0], value: val, unit: info[1],
           method: method + '。' + (measured ? measured.text : '') + knob,
@@ -1651,7 +1780,16 @@
         'V0 の仮定と容量の測定誤差に強く依存する。比べられる報告として、健康な成人の安静時 2.3 ± 1.0 mmHg/mL（引用研究の平均 ± SD）。',
         ['chen2001', 'chantler2008'], null, esMeas(M.eesMeas, M.eesSrc, '左室'));
       else A('eesLv', '左室の収縮末期エラスタンス', '左室の容量（または駆出率）と、流量・充満圧の組み合わせが無いので、基準値のままです（仮定：基準値）。');
-      if (F.stiffLv) pnote('stiffLv', ['edv', 'lap', 'lvedp'], MI + 'モデルの拡張期の圧容積関係が、目標の拡張末期容量で目標の充満圧を通るように、硬さの倍率を直しました。1 点から曲線を決める考え方は Klotz 2006 と同じですが、その式は使っていません（定数が 2 通り出回っていて確定できないため）',
+      var asmLap = tfind(T, 'lap'), asmEdp = tfind(T, 'lvedp');
+      asmLap = asmLap && asmLap.assumed ? asmLap : null; asmEdp = asmEdp && asmEdp.assumed ? asmEdp : null;
+      if (F.stiffLv && (asmLap || asmEdp)) pnote('stiffLv', ['edv', 'lap', 'lvedp'], MI + '充満圧（左房圧・左室拡張末期圧）の入力が無いので、' +
+          (asmLap ? '左房圧' : '') + (asmLap && asmEdp ? 'と' : '') + (asmEdp ? '左室拡張末期圧' : '') + 'を正常に近い ' + ASSUMED_LAP.value + ' mmHg（範囲 ' + ASSUMED_LAP.range[0] + '〜' + ASSUMED_LAP.range[1] + '）と仮定し、' +
+          (tget(T, 'edv') != null ? '入力の拡張末期容量でその範囲の充満圧になるように' : '逆流を受けた左室の拡張末期圧がその範囲に入るように') + '、拡張期の硬さの倍率を直しました（範囲の中なら動かしません）。' +
+          '慢性の容量負荷（弁逆流、運動選手の心臓など）では、拡張期の圧容積関係が右へ動き、同じ圧でより大きな容量になります。その像を表すための仮定です。急に起きた逆流では左室は大きくなっておらず、充満圧はこれよりずっと高くなります（その像は「病態と介入」の弁膜症の段で見られます）',
+        '圧 ＝ a ×（e^(b × 倍率 ×（容量 − V0））− 1）＋ 心臓の外の圧 が、' + (tget(T, 'edv') != null ? '目標の容量' : 'いまの容量') + 'で仮定の圧（狙いは ' + ASSUMED_LAP.aim[0] + '〜' + ASSUMED_LAP.aim[1] + ' mmHg）になる倍率を解く',
+        ['左房圧の ' + ASSUMED_LAP.value + '（' + ASSUMED_LAP.range[0] + '〜' + ASSUMED_LAP.range[1] + '）mmHg はモデルの仮定（入力が無いので正常と仮定）。実際の充満圧はわからない。', '曲線の形（指数関数）と a はモデルの値。どのつまみで「右へ動く」を表すかは、候補（倍率の下限の拡大・係数 a・無負荷容量）を実測で比べて決めた（モデルの仮定）。'], '低',
+        '充満圧そのものを測っていないので、硬さは仮定から逆算した値で、個人の拡張機能を表さない。', ['klotz2006']);
+      else if (F.stiffLv) pnote('stiffLv', ['edv', 'lap', 'lvedp'], MI + 'モデルの拡張期の圧容積関係が、目標の拡張末期容量で目標の充満圧を通るように、硬さの倍率を直しました。1 点から曲線を決める考え方は Klotz 2006 と同じですが、その式は使っていません（定数が 2 通り出回っていて確定できないため）',
         '圧 ＝ a ×（e^(b × 倍率 ×（容量 − V0））− 1）＋ 心臓の外の圧 が、目標の容量で目標の圧になる倍率を解く',
         ['曲線の形（指数関数）と a はモデルの値。', '平均左房圧と拡張末期圧の関係はモデルに従う。'], '低', '1 点だけで曲線を決めるので、曲線の形は仮定。充満圧が E/e′ からの推定なら、その誤差（個人では大きい）がそのまま入る。', ['klotz2006']);
       else A('stiffLv', '左室の拡張期の硬さ', '拡張末期容量と充満圧（左房圧または左室拡張末期圧）の両方がそろっていないので、基準値のままです（仮定：基準値）。');
@@ -1659,6 +1797,10 @@
         '新しい右室の Ees ＝ いまの値 ×（(モデルの右房圧 ＋ 4) ÷ (目標の右房圧 ＋ 4)）^1.5 を繰り返す（収束を速める経験的な形）', ['右室の拡張期の硬さは基準値。'], '低',
         '右房圧の確かさ（中心静脈圧なら高、下大静脈からなら低）に強く依存する。', ['tello2019'], null, esMeas(M.eesRvMeas, M.eesRvSrc, '右室'));
       else A('eesRv', '右室の収縮性', '右房圧と左側の充満（左房圧・左室拡張末期圧・拡張末期容量）の両方がそろっていないので、基準値のままです（仮定：基準値）。');
+      if (F.aRv && Math.abs(P.aRv - base.aRv) > 1e-6 * base.aRv) pnote('aRv', ['rap'], MI + '右房圧の入力が無いので、右房圧を正常に近い ' + ASSUMED_RAP.value + ' mmHg（範囲 ' + ASSUMED_RAP.range[0] + '〜' + ASSUMED_RAP.range[1] + '）と仮定しました。基準の大きさの右室のままでは右房圧がこの範囲を出たので、右室の拡張期の圧容積関係を右へ動かしました（係数 a を下げる。左室と同じ考え方）',
+        '新しい a ＝ いまの a ×（狙いの右房圧 ＋ 2）÷（モデルの右房圧 ＋ 2）を繰り返す（狙いは ' + ASSUMED_RAP.aim[0] + '〜' + ASSUMED_RAP.aim[1] + ' mmHg）',
+        ['右房圧の ' + ASSUMED_RAP.value + '（' + ASSUMED_RAP.range[0] + '〜' + ASSUMED_RAP.range[1] + '）mmHg はモデルの仮定（入力が無いので正常と仮定）。'], '低', '右房圧を測っていないので、仮定からの逆算。', []);
+      else if (F.aRv) A('aRv', '右室の拡張期の性質', '右房圧の入力が無いので ' + ASSUMED_RAP.value + '（' + ASSUMED_RAP.range[0] + '〜' + ASSUMED_RAP.range[1] + '）mmHg と仮定しました。モデルの右房圧がこの範囲の中にあったので、基準値のままです。');
       if (F.rap) pnote('rap', ['paMean', 'paSys', 'trGrad', 'paDia', 'lap'], MI + '肺動脈圧が目標になるように、肺細動脈の抵抗を直しました', '新しい抵抗 ＝ いまの抵抗 ×（目標の肺動脈圧 − 左房圧）÷（モデルの差）×（モデルの流量 ÷ 目標の流量）を繰り返す',
         ['肺気量による抵抗の増加はモデルの仮定。', '肺血管抵抗の式（(平均肺動脈圧 − 左房圧) ÷ 心拍出量）の出典は確認できていない（慣用の式）。'], null, '肺動脈圧の確かさ（侵襲なら高、三尖弁逆流からなら中）に依存する。', []);
       else A('rap', '肺血管抵抗', '肺動脈圧（または三尖弁逆流の流速）が無いので、基準値のままです（仮定：基準値）。');
@@ -1679,6 +1821,7 @@
           pnote(k, tk, MI + 'モデルの' + (k === 'as' ? (tget(T, 'avGrad') != null ? '大動脈弁の平均圧較差' : '弁口面積（連続の式）') : k === 'ms' ? '僧帽弁の平均圧較差' : '1 拍の逆流量') + 'が目標になるように、つまみを 1 変数で探しました',
             k === 'as' || k === 'ms' ? '圧較差は つまみ² × 流量² に比例するので、新しいつまみ ＝ いまの値 × √(目標 ÷ モデル) を繰り返す' : '逆流量は つまみ × 圧の差 に比例するので、新しいつまみ ＝ いまの値 ×（目標 ÷ モデル）を繰り返す',
             ['つまみと重症度の対応はモデルの中の定数による。'], null, '入力の測定の確かさに依存する。');
+          notes[notes.length - 1].knobKey = k;      // 画面で、つまみの欄と同じ表示の単位（%）でも出す
         }
       });
       if (V.mr && V.mr.aim === 0) A('mr', '僧帽弁逆流', '「なし」の入力なので 0 にしました。');
@@ -1728,6 +1871,14 @@
       // 合わなかった項目
       var bad = targets.filter(function (r) { return r.fitted && !r.ok; });
       if (bad.length) warnings.push({ level: '警告', text: '許容幅に入らなかった項目：' + bad.map(function (r) { return r.label + '（目標 ' + r.target + '、再現 ' + r.reproduced + ' ' + r.unit + '）'; }).join('、') + '。入力どうしの矛盾か、モデルの限界の可能性があります。' });
+      // もっともらしさの確認：入力に無い主要な量が目安の範囲を外れたら、原因の候補とともに知らせる。
+      // 負の右房圧・左房圧は、入力（範囲つきの推定）があっても知らせる
+      var tableNotes = [];
+      if (tfind(T, 'map') && tfind(T, 'sbp') && tfind(T, 'dbp')) tableNotes.push('モデルの動脈圧の波形では、平均が脈圧のほぼ中央に来るので、収縮期・拡張期・平均の 3 つは同時には合いません（モデルの限界）。平均を主の目標にし（重み 2）、収縮期・拡張期は弱い重み（0.25）で合わせています。');
+      if (T.some(function (tg) { return tg.key === 'mrRf' || tg.key === 'arRf'; })) tableNotes.push('逆流率 ＝ 逆流量 ÷ その弁を通る 1 回拍出量。重症度の目安は、高度が 50% 以上（米国心エコー図学会の 2017 年の指針：zoghbi2017）。入力の側の値は、容量とドプラから計算できるときだけ出します。');
+      if (T.some(function (tg) { return tg.range && tg.fit; })) tableNotes.push('範囲つきの目標（「入力」の列が「値（下限〜上限）」の行）は、モデルの値が範囲の中なら合っているとみなします。「差」は範囲の外に出た分です。');
+      var plaus = plausibility(M, o2, T, F);
+      plaus.forEach(function (w) { warnings.push(w); });
       // 収縮期・拡張期・平均の 3 つがそろって目標で、どれかが合わなかったとき：平均が脈圧のどの位置にあるかを
       // 入力とモデルで比べる。モデルの波形の形はほぼ決まっているので、位置が違うと 3 つは同時には合わない（モデルの限界）
       [['sbp', 'dbp', 'map', '体血圧'], ['paSys', 'paDia', 'paMean', '肺動脈圧']].forEach(function (tr) {
@@ -1753,12 +1904,14 @@
       if (d.values.bvNadler) notes.push(note({ key: 'checkBv', label: '検算：総血液量と体格から見た循環血液量の目安', value: r0(P.tbv / d.values.bvNadler * 100), unit: '%',
         method: 'モデルの全血液量 ' + r0(P.tbv) + ' mL は、Nadler の式の目安 ' + r0(d.values.bvNadler) + ' mL の ' + fx(P.tbv / d.values.bvNadler * 100, 0) + '% です。負荷血液量は ' + r0(sbv) + ' mL（基準の ' + fx(sbv / sbv0 * 100, 0) + '%）。負荷血液量は直接は測れないので、もっともらしさの確認として出しています。',
         formula: '割合 ＝ モデルの全血液量 ÷ Nadler の式の値 × 100', reliability: '低', reliabilityWhy: 'Nadler の式は実測より 15% 前後低く見積もるという報告がある。', sources: ['nadler1962', 'oberholzer2024'], from: '検算' }));
-      var meas = null, mr = tget(T, 'rap'), ml = tget(T, 'lap'), mc = tget(T, 'sv') != null ? tget(T, 'sv') * (tget(T, 'hr') || M.hr) / 1000 : tget(T, 'co');
+      // 図の入力の点：仮定の目標は入力ではないので、モデルの値で補う側に入れる
+      var tIn0 = function (k) { var tg = tfind(T, k); return tg && !tg.assumed ? tg.target : null; };
+      var meas = null, mr = tIn0('rap'), ml = tIn0('lap'), mc = tget(T, 'sv') != null ? tget(T, 'sv') * (tget(T, 'hr') || M.hr) / 1000 : tget(T, 'co');
       if (mc != null && (mr != null || ml != null)) meas = { rap: mr != null ? mr : r1(M.rap), lap: ml != null ? ml : r1(M.lap), co: r2(mc), estimated: [mr == null ? 'rap' : null, ml == null ? 'lap' : null].filter(Boolean) };
       var nFree = Object.keys(F).filter(function (k) { return F[k]; }).length;
       var nT = T.filter(function (tg) { return tg.fit; }).length;
       return {
-        params: P, o2: { hb: o2in.hb, sao2: o2in.sao2, vo2: r0(o2in.vo2) }, targets: targets, notes: notes, assumed: assumed,
+        params: P, o2: { hb: o2in.hb, sao2: o2in.sao2, vo2: r0(o2in.vo2) }, targets: targets, notes: notes, assumed: assumed, tableNotes: tableNotes,
         warnings: warnings, measured: meas, iterations: st.it,
         // 収束：確かめ直した状態で、合わせた項目がすべて許容幅に入り、弁以外のパラメータが範囲の端に無いこと
         converged: !bad.length && !atBounds.some(function (b) { return !b.valve; }), ms: 0,
@@ -1766,6 +1919,41 @@
         notice: NOTICE, derived: d.items, reproducedAll: summary(M, o2), free: F, counts: { params: nFree, targets: nT },
         stateName: '入力した数値に合わせた状態'
       };
+    }
+
+    // 入力の有無（仮定の目標・比較のみの行は入力とみなさない）
+    function hasIn(T, keys) { return T.some(function (tg) { return tg.fit && !tg.assumed && keys.indexOf(tg.key) >= 0; }); }
+    function plausibility(M, o2, T, F) {
+      var out = [], vals = { lap: M.lap, lvedp: M.lvedp, rap: M.rap, paMean: M.paMean, co: M.co, svo2: o2.svo2 };
+      var inKeys = { lap: ['lap'], lvedp: ['lvedp'], rap: ['rap'], paMean: ['paMean', 'paSys', 'paDia', 'trGrad'], co: ['sv', 'co', 'svLvot'], svo2: [] };
+      var asm = function (k) { var tg = tfind(T, k); return tg && tg.assumed ? tg : null; };
+      Object.keys(PLAUSIBLE).forEach(function (k) {
+        var x = vals[k], pl = PLAUSIBLE[k];
+        if (!isNum(x)) return;
+        var isIn = k === 'svo2' ? st.V.svo2 != null : hasIn(T, inKeys[k]);
+        var neg = (k === 'rap' || k === 'lap') && x < -0.05;
+        if (isIn && !neg) return;
+        if (x >= pl.lo && x <= pl.hi && !neg) return;
+        var why = [];
+        if (neg) why.push(isIn ? '入力は「この値より低い値を区別できない」範囲つきの推定で、下限を 0 mmHg にして合わせましたが、ほかの目標（流量・容量）とのつじつまで 0 を下回りました。モデルでは循環血液量が極端に少ない状態にあたります' : '流量・容量の目標を満たすために血液量が少なく合わさりました');
+        if (k === 'lap' || k === 'lvedp') {
+          if (asm('lap') || asm('lvedp')) why.push('充満圧を正常（' + ASSUMED_LAP.range[0] + '〜' + ASSUMED_LAP.range[1] + ' mmHg）と仮定して合わせましたが、容量・逆流量・肺動脈圧などの目標と両立しませんでした');
+          else if (!F.stiffLv) why.push('左室の拡張期の硬さは基準値のまま（仮定）で、' + (tget(T, 'edv') != null ? '拡張末期容量の目標' : '流量や血圧の目標') + 'を満たすために充満圧が動きました');
+          if (tget(T, 'trGrad') != null || tget(T, 'paSys') != null) why.push('肺動脈圧の目標が高いと、左房圧も引き上げられます');
+        } else if (k === 'rap') {
+          if (asm('rap')) why.push('右房圧を正常（' + ASSUMED_RAP.range[0] + '〜' + ASSUMED_RAP.range[1] + ' mmHg）と仮定して合わせましたが、ほかの目標と両立しませんでした');
+          else if (!isIn) why.push('右室の性質は基準値のまま（仮定）で、流量や肺動脈圧の目標を満たすために右房圧が動きました');
+        } else if (k === 'paMean') {
+          why.push(F.rap ? '肺血管抵抗は肺動脈の収縮期圧（または三尖弁逆流の流速）から合わせたもので、平均は波形の形から決まります（モデルの仮定）' : '肺血管抵抗は基準値のまま（仮定）で、左房圧と流量から肺動脈圧が決まりました');
+        } else if (k === 'co') {
+          why.push('流量（1 回拍出量・心拍出量）の入力が無いので、血圧と容量などから決まった値です');
+        } else if (k === 'svo2') {
+          why.push('酸素消費量は ' + (st.V.vo2From === 'fick' ? 'Fick の式からの逆算' : '体表面積からの仮定（125 mL/分/m²）') + 'で、モデルの心拍出量とヘモグロビン' + (st.V.hb == null ? '（入力が無いので仮定の値）' : '') + 'から計算しました');
+        }
+        out.push({ level: '警告', key: 'plaus-' + k, text: '入力に無い' + pl.lab + 'が ' + fx(x, 1) + ' ' + pl.unit + ' になりました' + (neg ? '（負の値）' : '（目安の範囲 ' + pl.lo + '〜' + pl.hi + ' ' + pl.unit + ' の外）') + '。原因の候補：' + why.join('。') + '。目安の範囲はモデルの仮定で、診断の基準ではありません。' });
+        if (isIn && neg) out[out.length - 1].text = out[out.length - 1].text.replace('入力に無い', '合わせた');
+      });
+      return out;
     }
 
     job.step = step;
@@ -1780,7 +1968,7 @@
   function summary(M, o2) {
     return { sbp: r1(M.sbp), dbp: r1(M.dbp), map: r1(M.map), hr: r1(M.hr), co: r2(M.co), sv: r1(M.sv), edv: r1(M.edv), esv: r1(M.esv), ef: r1(M.ef),
       rap: r1(M.rap), lap: r1(M.lap), lvedp: r1(M.lvedp), paSys: r1(M.paSys), paDia: r1(M.paDia), paMean: r1(M.paMean), svo2: r1(o2.svo2),
-      mrRvol: r1(M.mrRvol), arRvol: r1(M.arRvol), svLvot: r1(M.svLvot), avGrad: r1(M.avGrad), mvGrad: r1(M.mvGrad), ava: M.ava != null ? r2(M.ava) : null };
+      mrRvol: r1(M.mrRvol), arRvol: r1(M.arRvol), mrRf: M.mrRf != null ? r1(M.mrRf) : null, arRf: M.arRf != null ? r1(M.arRf) : null, svLvot: r1(M.svLvot), avGrad: r1(M.avGrad), mvGrad: r1(M.mvGrad), ava: M.ava != null ? r2(M.ava) : null };
   }
 
   function fit(inputs, opts) {
@@ -1800,13 +1988,13 @@
       inputs: {height: 158, weight: 62, sex: 'F', age: 74, hr: 72, rhythm: 'sinus', sbp: 96, dbp: 56, lvedv: 81, lvesv: 37, lvotD: 1.9, lvotVti: 15.5, mitralE: 127, ePrimeLat: 6, trV: 2.8, ivcD: 14, ivcCollapse: 60, spo2: 98, hb: 13} },
     { id: 'phrv', name: '肺高血圧・右心不全', note: '肺血管抵抗が高く、右房圧が上がり、左房圧は低い。肺動脈カテーテルあり。',
       inputs: {height: 165, weight: 60, sex: 'F', age: 55, hr: 88, rhythm: 'sinus', artSbp: 95, artDbp: 67, artMap: 81, cvp: 8, paSys: 35, paDia: 18, paMean: 26, pcwp: 5, tdCo: 4.1, svo2: 70, sao2: 98, hb: 13, lvedv: 88, lvesv: 42} },
-    { id: 'hem', name: '出血', note: '循環血液量が減り、頻脈で血管が締まっている。動脈ラインと中心静脈圧あり。',
-      inputs: {height: 172, weight: 68, sex: 'M', age: 40, hr: 112, rhythm: 'sinus', artSbp: 104, artDbp: 83, artMap: 94, cvp: 0, spo2: 98, hb: 9, lvedv: 88, lvesv: 50, lvotD: 2, lvotVti: 12} },
+    { id: 'hem', name: '出血', note: '循環血液量が減り、頻脈で血管が締まり、脈圧が狭い。動脈ラインと中心静脈圧あり。動脈ラインの平均は、実際の橈骨動脈でよく見る「拡張期 ＋ 脈圧の 1/3 強」の位置にしてある。モデルの波形では平均が脈圧のほぼ中央に来るので、平均を優先して合わせ、収縮期・拡張期は 3 mmHg 前後低く出る（モデルの限界）。',
+      inputs: {height: 172, weight: 68, sex: 'M', age: 40, hr: 112, rhythm: 'sinus', artSbp: 102, artDbp: 80, artMap: 88, cvp: 0, spo2: 98, hb: 9, lvedv: 88, lvesv: 50, lvotD: 2, lvotVti: 12} },
     { id: 'sepsis', name: '敗血症様', note: '体血管抵抗が低く、心拍出量は保たれているが血圧が低い。動脈ラインと中心静脈圧あり。',
       inputs: {height: 175, weight: 75, sex: 'M', age: 62, hr: 108, rhythm: 'sinus', artSbp: 64, artDbp: 41, artMap: 53, cvp: 1, spo2: 98, hb: 13, lvedv: 97, lvesv: 34, lvotD: 2, lvotVti: 20} },
     { id: 'as', name: '大動脈弁狭窄', note: '弁口面積は重症の目安（1.0 cm² 以下）だが、流量が少なく平均圧較差は 40 mmHg に届かない（低流量）。',
       inputs: {height: 160, weight: 58, sex: 'F', age: 78, hr: 68, rhythm: 'sinus', sbp: 92, dbp: 60, lvedv: 90, lvesv: 38, lvotD: 1.9, lvotVti: 18, mitralE: 135, ePrimeLat: 10, trV: 2.5, ivcD: 14, ivcCollapse: 60, avMeanGrad: 36, ava: 0.75, spo2: 98, hb: 13} },
-    { id: 'mr', name: '僧帽弁逆流', note: '中等度の僧帽弁逆流で、左室は大きい。容量の差（全部の拍出量）と流出路の 1 回拍出量（前に出る量）の差が逆流量にあたる。',
+    { id: 'mr', name: '僧帽弁逆流', note: '中等度の僧帽弁逆流で、左室は大きい。容量の差（全部の拍出量）と流出路の 1 回拍出量（前に出る量）の差が逆流量にあたる。駆出率が保たれているので、E/e′ からの左房圧は比較だけにし（指針）、左房圧は正常と仮定して合わせる（仮定の目標の例）。',
       inputs: {height: 170, weight: 65, sex: 'M', age: 66, hr: 84, rhythm: 'sinus', sbp: 119, dbp: 79, lvedv: 158, lvesv: 46, lvotD: 2, lvotVti: 21, mitralE: 84, ePrimeLat: 10, trV: 2.2, ivcD: 14, ivcCollapse: 60, mrRvol: 47, spo2: 98, hb: 13} },
     { id: 'ppv', name: '陽圧換気中', note: '全身麻酔・陽圧換気中。経食道心エコーの E/e′ は、この条件では当てにならない（警告が出る例）。',
       inputs: {height: 170, weight: 70, sex: 'M', age: 50, hr: 75, rhythm: 'sinus', artSbp: 89, artDbp: 56, artMap: 73, cvp: 4, vent: 'ppv', anesth: 'ga', peep: 8, vt: 480, rr: 14, pplat: 20, spo2: 99, hb: 12.5, echoRoute: 'tee', lvedv: 104, lvesv: 43, lvotD: 2, lvotVti: 19.5, mitralE: 39, ePrimeLat: 10} },

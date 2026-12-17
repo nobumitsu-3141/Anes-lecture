@@ -805,6 +805,83 @@ section('12. 逆流のつまみの範囲を 2.5 まで広げた（第 5 回の�
   ok(tm.ok, c.lab + '：所要時間 3 秒以内（' + r.ms + ' ミリ秒' + tm.note + '）');
 });
 
+section('13. 独立点検の指摘への修正（仮定の目標・もっともらしさ・E/e′ の区分・動脈ラインの 3 つ・範囲つきの表示）');
+(function () {
+  function smp(id) { return P.samples.filter(function (x) { return x.id === id; })[0]; }
+  function rows(r, key) { return r.targets.filter(function (t) { return t.key === key; }); }
+  // 仮定の目標：充満圧の入力が無く、容量か逆流を合わせるとき（点検の例：大動脈弁逆流 60 mL、カフ＋心エコーだけ）
+  var ar60 = { height: 172, weight: 70, sex: 'M', age: 50, hr: 72, sbp: 138, dbp: 55, lvedv: 200, lvesv: 90, lvotD: 2.2, lvotVti: 29, arRvol: 60, spo2: 98, hb: 14 };
+  var r = fitT(ar60), a = rows(r, 'lap').filter(function (t) { return t.assumed; })[0];
+  ok(a && a.fitted && a.from === '仮定' && a.target === 10 && a.rangeLo === 6 && a.rangeHi === 14 && a.weight < 0.25,
+    '仮定の目標：大動脈弁逆流 60 mL（充満圧の入力なし）で、左房圧 10（6〜14）mmHg の仮定の目標を置く（重み ' + (a && a.weight) + '、実測の最低 0.25 より低い）');
+  var R = r.reproducedAll;
+  ok(r.converged && R.lap >= 6 && R.lap <= 14 && R.lvedp < 25 && R.rap >= 0 && R.rap <= 10,
+    '仮定の目標：合わせた左房圧 ' + R.lap + '・左室拡張末期圧 ' + R.lvedp + '・右房圧 ' + R.rap + ' mmHg（点検の時点では 32.1・43.6・18.2）');
+  var sn = r.notes.filter(function (n) { return n.key === 'stiffLv'; })[0];
+  ok(sn && sn.reliability === '低' && sn.method.indexOf('仮定し') >= 0 && sn.value < 1, '仮定の目標：拡張期の硬さの注釈に、何を仮定して逆算したかを書き、確かさは「低」（倍率 ' + (sn && sn.value) + '）');
+  ok(sn && sn.method.indexOf('急に起きた逆流') >= 0, '仮定の目標：急性の逆流では充満圧がずっと高いこと（病態と介入の段で見られること）を書く');
+  // 逆流だけ（容量なし）：左室拡張末期圧も同じ範囲と仮定する
+  var rg = fitT({ height: 172, weight: 70, sex: 'M', hr: 72, sbp: 138, dbp: 52, arGrade: 'severe' });
+  var ae = rows(rg, 'lvedp').filter(function (t) { return t.assumed; })[0];
+  ok(ae && rg.converged && rg.reproducedAll.lvedp <= 15 && rg.reproducedAll.lap <= 15 && rg.reproducedAll.edv > 170,
+    '仮定の目標：大動脈弁逆流「高度」だけでは、左房圧と左室拡張末期圧を仮定し、大きく柔らかい左室になる（拡張末期容量 ' + rg.reproducedAll.edv + ' mL、拡張末期圧 ' + rg.reproducedAll.lvedp + '）');
+  // 充満圧の実測の目標があるときは、仮定の目標を置かない
+  ['lvsys', 'phrv', 'diast', 'as', 'normal'].forEach(function (id) {
+    var t = P._internal.buildTargets(P.derive(smp(id).inputs));
+    ok(!t.some(function (x) { return x.assumed; }), '仮定の目標：見本「' + smp(id).name + '」（充満圧の目標あり）には仮定の目標を置かない');
+  });
+  // もっともらしさの確認：負の右房圧（循環血液量減少の入力）
+  var hv = fitT({ height: 170, weight: 70, hr: 125, sbp: 82, dbp: 58, lvedv: 60, lvesv: 22, lvotD: 2.0, lvotVti: 11, mitralE: 45, ePrimeLat: 15, ivcD: 8, ivcCollapse: 80, hb: 8, spo2: 98 });
+  var pw = hv.warnings.filter(function (w) { return w.key && w.key.indexOf('plaus-') === 0; });
+  ok(hv.reproducedAll.rap >= 0 || pw.some(function (w) { return w.key === 'plaus-rap' && w.text.indexOf('負の値') >= 0; }),
+    'もっともらしさ：合わせた右房圧が負（' + hv.reproducedAll.rap + '）なら知らせる');
+  ok(pw.every(function (w) { return w.text.indexOf('診断の基準ではありません') >= 0 && w.text.indexOf('原因の候補') >= 0; }), 'もっともらしさ：警告には原因の候補と「診断の基準ではない」を書く');
+  var dp = P._internal.buildTargets(P.derive({ hr: 70, sbp: 120, dbp: 70, mitralE: 60, ePrimeLat: 15, ivcD: 15, ivcCollapse: 60 }));
+  var rp = dp.filter(function (t) { return t.key === 'rap'; })[0];
+  ok(rp && rp.openLow, '範囲つきの目標：下大静脈のいちばん低い段階は下に開いた範囲のまま（下限は 0 mmHg として扱う）');
+  // E/e′ の区分（2025 年の指針：側壁 ≥13、中隔 ≥15、平均 ≥14、灰色は平均 8〜14）
+  function lapM(inp) { var n = item(P.derive(inp), 'lap'); return n ? n.method : ''; }
+  var m1 = lapM({ mitralE: 100, ePrimeLat: 7.5 }), m2 = lapM({ mitralE: 90, ePrimeSep: 6 }), m3 = lapM({ mitralE: 90, ePrimeLat: 9, ePrimeSep: 7 }), m4 = lapM({ mitralE: 100, ePrimeLat: 8.5 });
+  ok(m1.indexOf('側壁の閾値（13 以上）で「上昇」') >= 0, 'E/e′：側壁だけの 13.3 は、側壁の閾値 13 で「上昇」');
+  ok(m2.indexOf('中隔の閾値（15 以上）で「上昇」') >= 0, 'E/e′：中隔だけの 15.0 は、中隔の閾値 15 で「上昇」');
+  ok(m3.indexOf('平均の E/e′ 11.3') >= 0 && m3.indexOf('灰色の領域') >= 0, 'E/e′：両側があれば平均（11.3）で判定し、8〜14 は灰色の領域');
+  ok(m4.indexOf('上昇の閾値（13 以上）に届きません') >= 0 && m4.indexOf('平均 E/e′ の 8〜14') >= 0, 'E/e′：側壁だけの 11.8 は「届かない」とし、灰色の領域が平均についての記述であることを添える');
+  ok(m1.indexOf('2025 年の指針') < m1.indexOf('2000 年の報告'), 'E/e′：2000 年の報告の目安（8・15）は、2025 年の指針の区分のあとに置く');
+  ok(item(P.derive({ mitralE: 100, ePrimeLat: 7.5 }), 'lap').assumptions.some(function (x) { return x.indexOf('図の表記（≤）') >= 0 && x.indexOf('「<」') >= 0; }), 'E/e′：e′ の低下は図の表記（≤）で判定し、本文の要点では < と書かれていることを注記');
+  ok(lapM({ mitralE: 80, ePrimeLat: 7, ePrimeSep: 5 }).indexOf('平均 e′ 6.0 cm/秒（低下：≤6.5）') >= 0, 'E/e′：平均 e′ ≤6.5 を低下とする');
+  // 僧帽弁逆流での E/e′
+  var dmr = P.derive(smp('mr').inputs);
+  ok(dmr.values.lapWeightCut === true && rows(fitT(smp('mr').inputs), 'lap').some(function (t) { return t.assumed; }), '僧帽弁逆流：見本（47 mL、駆出率 71%）は E/e′ を比較のみにし、仮定の目標が働く');
+  var dlo = P.derive({ hr: 80, sbp: 110, dbp: 70, lvedv: 200, lvesv: 120, mrRvol: 40, mitralE: 110, ePrimeLat: 8 });
+  ok(dlo.values.lapWeightCut === false && item(dlo, 'lap').method.indexOf('駆出率が低下') >= 0, '僧帽弁逆流：駆出率 40% では E/e′ を目標に使い、理由を書く');
+  var dun = P.derive({ hr: 80, sbp: 110, dbp: 70, mrGrade: 'moderate', mitralE: 110, ePrimeLat: 8 });
+  ok(dun.values.lapWeightCut === false && item(dun, 'lap').reliability === '低' && item(dun, 'lap').reliabilityWhy.indexOf('駆出率が分からない') >= 0, '僧帽弁逆流：駆出率が分からないときは目標に使い、確かさ「低」と注記');
+  // 動脈ラインの 3 つ：平均を主の目標に（重み 2）、収縮期・拡張期は弱い重み
+  var rh = fitT(smp('hem').inputs), tm = tgt(rh, 'map'), ts = tgt(rh, 'sbp');
+  ok(tm.weight === 2 && ts.weight === 0.25 && rh.converged, '動脈ライン：平均の重み 2、収縮期・拡張期 0.25。見本「出血」（平均が脈圧の 36% の位置）も収束');
+  ok(rh.tableNotes.some(function (t) { return t.indexOf('3 つは同時には合いません（モデルの限界）') >= 0; }), '動脈ライン：対照表の注に「3 つは同時には合わない（モデルの限界）」');
+  var hi = smp('hem').inputs;
+  ok((hi.artMap - hi.artDbp) / (hi.artSbp - hi.artDbp) < 0.4, '見本「出血」の動脈ラインの平均は拡張期 ＋ 脈圧の 1/3 前後（' + ((hi.artMap - hi.artDbp) / (hi.artSbp - hi.artDbp)).toFixed(2) + '）');
+  // 範囲つきの表示の元になる値
+  var rn = fitT(smp('normal').inputs), trp = tgt(rn, 'rap');
+  ok(trp.range && trp.rangeLo === 0 && trp.rangeHi === 5 && isFinite(trp.outside) &&
+    Math.abs(trp.outside - Math.max(0, trp.reproduced - 5)) < 0.11, '範囲つき：右房圧 3（0〜5）の行に下限・上限・範囲の外に出た分（' + trp.outside + '）を渡す');
+  ok(rn.tableNotes.some(function (t) { return t.indexOf('範囲の外に出た分') >= 0; }), '範囲つき：表の下の凡例');
+  // 陽圧換気中の下大静脈からの右房圧を使う二次の量
+  var dpp = P.derive({ vent: 'ppv', ivcD: 24, ivcCollapse: 10, trV: 2.5, artSbp: 100, artDbp: 60, artMap: 75, hr: 75, lvotD: 2, lvotVti: 20 });
+  ok(item(dpp, 'paSys').reliability === '低' && item(dpp, 'paSys').assumptions.some(function (x) { return x.indexOf('陽圧換気中の下大静脈') >= 0; }) &&
+    item(dpp, 'svr').assumptions.some(function (x) { return x.indexOf('陽圧換気中の下大静脈') >= 0; }), '陽圧換気中：下大静脈の右房圧を使う肺動脈収縮期圧は確かさ「低」、体血管抵抗にも仮定を書く');
+  // 細部
+  var ra = fitT(smp('as').inputs);
+  ok(ra.warnings.some(function (w) { return w.text.indexOf('食い違って') >= 0 && w.text.indexOf('35 mL/m²') >= 0; }), '大動脈弁狭窄：平均圧較差 36・弁口面積 0.75 の食い違いと低流量の目安（1 回拍出量係数 35 mL/m²）を書く');
+  ok(isFinite(tgt(ra, 'ava').reproduced), '大動脈弁狭窄：モデルの弁口面積を比較の行に出す（' + tgt(ra, 'ava').reproduced + ' cm²）');
+  var rm = fitT(smp('mr').inputs), rf = tgt(rm, 'mrRf');
+  ok(rf && rf.fitted === false && Math.abs(rf.target - 47 / (158 - 46) * 100) < 0.2 && isFinite(rf.reproduced), '逆流率：比較の行（入力 ' + rf.target + '%、モデル ' + rf.reproduced + '%）');
+  ok(rm.notes.some(function (n) { return n.key === 'mr' && n.knobKey === 'mr'; }), '弁のつまみの注釈に、つまみの欄の表示に直すための key を渡す');
+  ok(item(P.derive(smp('ppv').inputs), 'crs').from === '人工呼吸器', '呼吸器系のコンプライアンスの入力の種類は「人工呼吸器」');
+  ok(item(P.derive(smp('mr').inputs), 'ea').assumptions.some(function (x) { return x.indexOf('前に出る 1 回拍出量') >= 0; }), '実効動脈エラスタンス：分母が前に出る 1 回拍出量であることを書く');
+})();
+
 console.log('\n=== (a) 侵襲的な値がそろった場合：入力｜再現値｜差 ===');
 tableA.forEach(function (x) {
   console.log('[' + x.c.name + '] ' + x.r.targets.filter(function (t) { return t.fitted; }).map(function (t) { return t.key + ' ' + t.target + '|' + t.reproduced + '|' + t.diff; }).join('  '));

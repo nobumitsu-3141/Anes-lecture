@@ -50,31 +50,25 @@
     }
   };
   // dclosed（房室弁が閉じてから心室の収縮が始まるまで）は充満（拡張期）に含める。帯と名前は「充満」、ホバーの読み取りだけ断りを添える
-  var PHASE_NAME = { fill: '充満', ivc: '等容収縮', ej: '駆出', ivr: '等容弛緩', dclosed: '充満（房室弁は閉じたあと）', closed: '弁が閉じたまま' };
+  var PHASE_NAME = { fill: '充満', ivc: '等容収縮', ej: '駆出', ivr: '等容弛緩', dclosed: '充満（房室弁は閉じたあと）', closed: '弁が閉じたまま',
+    arfill: '逆流で満ちる', noej: '収縮（弁は開かない）' };
+  // その拍の時相の名前（逆流・脱血で容量が動く区間は「等容」と呼ばない。plot-kit の beat.phaseName）
+  function phaseNameOf(R, type) {
+    if (R && R.names) {
+      if (type === 'arfill' && R.names.dclosed) return R.names.dclosed;
+      if (R.names[type]) return R.names[type];
+    }
+    return PHASE_NAME[type] || '';
+  }
 
   /* ---------- 1 拍の解析（拍ごとに 1 回。結果は図の入れ物に持つ） ---------- */
 
   function arr(w, k) { var a = w && w[k]; return a && a.length ? a : null; }
 
-  // 開いている（流量が正）の並び。2 標本以下の短い途切れ・短い開きは均す
-  function openMask(q, n) {
-    var m = new Array(n), i, j;
-    for (i = 0; i < n; i++) m[i] = fin(q[i]) && q[i] > 0;
-    for (var pass = 0; pass < 2; pass++) {
-      var target = pass === 0;            // 1 回目：短い「閉」を埋める、2 回目：短い「開」を消す
-      i = 0;
-      while (i < n) {
-        if (m[i] === !target) {
-          j = i; while (j < n && m[j] === !target) j++;
-          if (i > 0 && j < n && j - i <= 2) for (var k = i; k < j; k++) m[k] = target;
-          i = j;
-        } else i++;
-      }
-    }
-    return m;
-  }
+  // 弁と時相の決め方は圧容積ループと共有する（plot-kit.js の beat）
+  function BK() { return window.PlotKit && window.PlotKit.beat; }
 
-  function analyze(w, sd, T, vtFallback, atrialHint) {
+  function analyze(w, sd, T, vtFallback, atrialHint, assist, wasHint) {
     var t = arr(w, 't');
     var pA = arr(w, sd.art), pV = arr(w, sd.ven), pR = arr(w, sd.atr), vol = arr(w, sd.vol), qo = arr(w, sd.qOut), qi = arr(w, sd.qIn);
     if (!t || t.length < 8) return null;
@@ -93,9 +87,30 @@
     R.mA = mm(pA); R.mV = mm(pV); R.mR = mm(pR); R.mVol = mm(vol); R.mQo = mm(qo); R.mQi = mm(qi);
 
     // 時相：流量の符号から（流量が無いときは valveT から）
-    var lab = new Array(n);
-    if (qo && qi) {
-      var mo = openMask(qo, n), mi = openMask(qi, n);
+    var lab = new Array(n), VV = null;
+    R.names = {};
+    if (qo && qi && BK()) {
+      // 共有の部品で弁の時刻を求め、時相を区切る（半月弁はいちばん長く開いている区間、房室弁はその前の最後の閉鎖・あとの最初の開放）
+      VV = BK().valves({ qOut: qo, qIn: qi, pV: pV, n: n, dt: dt, circular: true });
+      R.valves = VV;
+    }
+    if (VV && VV.ejected && VV.outOpen >= 0 && VV.outClose >= 0 && VV.inClose >= 0 && VV.inOpen >= 0) {
+      var segOf = function (a, c, type) { for (var q = 0; q < n; q++) { var ii = (a + q) % n; if (ii === c && q > 0) break; if (a === c) break; lab[ii] = type; } };
+      for (i = 0; i < n; i++) lab[i] = 'fill';
+      var riseI = VV.rise >= 0 ? VV.rise : VV.inClose;
+      segOf(VV.inClose, riseI, 'dclosed');
+      segOf(riseI, VV.outOpen, 'ivc');
+      segOf(VV.outOpen, VV.outClose, 'ej');
+      segOf(VV.outClose, VV.inOpen, 'ivr');
+      R._iso = { rise: riseI };     // 名前は逆流の量を求めたあとで決める
+    } else if (VV && !VV.ejected && VV.inClose >= 0 && VV.inOpen >= 0) {
+      // 半月弁が 1 度も開かない拍：「充満」と「収縮（弁は開かない）」の 2 つ
+      for (i = 0; i < n; i++) lab[i] = 'fill';
+      for (var q2 = 0; q2 < n; q2++) { var i2n = (VV.inClose + q2) % n; if (q2 > 0 && i2n === VV.inOpen) break; lab[i2n] = 'noej'; }
+      R.noEject = true;
+      R.names.noej = BK().phaseName('noej', 0, 0, { outName: sd.outName });
+    } else if (qo && qi) {
+      var mo = BK() ? BK().openMask(qo, n) : qo.map(function (v) { return v > 0; }), mi = BK() ? BK().openMask(qi, n) : qi.map(function (v) { return v > 0; });
       for (i = 0; i < n; i++) lab[i] = mo[i] ? 'ej' : mi[i] ? 'fill' : null;
     } else if (vtFallback) {
       var vo = vtFallback[sd.vtOut + 'Open'], vc = vtFallback[sd.vtOut + 'Close'];
@@ -106,10 +121,10 @@
       }
     } else return R;
     // 閉じている区間：前後の開いている時相で名前を決める（拍の端は反対の端へつなげる）
-    var anyOpen = false;
-    for (i = 0; i < n; i++) if (lab[i]) { anyOpen = true; break; }
+    var anyOpen = false, anyNull = false;
+    for (i = 0; i < n; i++) { if (lab[i]) anyOpen = true; else anyNull = true; }
     if (!anyOpen) { for (i = 0; i < n; i++) lab[i] = 'closed'; }
-    else {
+    else if (anyNull) {
       var fixed = lab.slice();
       i = 0;
       while (i < n) {
@@ -167,10 +182,10 @@
         // 違う種類のときは、拍の終わりの時刻に起きた開閉として数える
       }
       var tb = A.b;
-      if (A.type === 'fill' && (B.type === 'ivc' || B.type === 'ej' || B.type === 'dclosed')) ev.push({ t: tb, kind: 'inClose' });
+      if (A.type === 'fill' && (B.type === 'ivc' || B.type === 'ej' || B.type === 'dclosed' || B.type === 'noej')) ev.push({ t: tb, kind: 'inClose' });
       if (B.type === 'ej' && A.type !== 'ej') ev.push({ t: tb, kind: 'outOpen' });
       if (A.type === 'ej' && B.type !== 'ej') ev.push({ t: tb, kind: 'outClose' });
-      if (B.type === 'fill' && (A.type === 'ivr' || A.type === 'ej')) ev.push({ t: tb, kind: 'inOpen' });
+      if (B.type === 'fill' && (A.type === 'ivr' || A.type === 'ej' || A.type === 'noej')) ev.push({ t: tb, kind: 'inOpen' });
       if (A.type === 'closed' && B.type === 'fill') ev.push({ t: tb, kind: 'inOpen' });
       if (A.type === 'fill' && B.type === 'closed') ev.push({ t: tb, kind: 'inClose' });
     }
@@ -179,24 +194,36 @@
     // 拍の頭で起きる開閉（最後の区間と最初の区間の種類が違うとき）
     if (ph.length > 1 && ph[ph.length - 1].type !== ph[0].type) {
       var L = ph[ph.length - 1], F = ph[0];
-      if (L.type === 'fill' && (F.type === 'ivc' || F.type === 'ej' || F.type === 'dclosed')) R.events.push({ t: 0, kind: 'inClose' });
+      if (L.type === 'fill' && (F.type === 'ivc' || F.type === 'ej' || F.type === 'dclosed' || F.type === 'noej')) R.events.push({ t: 0, kind: 'inClose' });
       if (F.type === 'ej' && L.type !== 'ej') R.events.push({ t: 0, kind: 'outOpen' });
       if (L.type === 'ej' && F.type !== 'ej') R.events.push({ t: 0, kind: 'outClose' });
       if (F.type === 'fill' && L.type !== 'fill') R.events.push({ t: 0, kind: 'inOpen' });
     }
     R.events.sort(function (a, b) { return a.t - b.t; });
+    // 逆流（流量が負の部分の量、mL）
+    function negVol(q) { var v = 0; if (!q) return 0; for (var k = 0; k < q.length; k++) if (q[k] < 0) v -= q[k] * dt; return v; }
+    R.regOut = negVol(qo); R.regIn = negVol(qi);
+    // 時相の名前：その区間で心室の容量が動いた量で決める（1 回拍出量の 5% か 3 mL を超えたら「等容」と呼ばない）
+    if (R._iso && vol && VV) {
+      var svB = R.mVol ? R.mVol.hi - R.mVol.lo : NaN, ri = R._iso.rise;
+      var cause = R.regOut > 1 || R.regIn > 1 ? 'reg' : assist ? 'assist' : null;
+      var was = wasHint || {}, bid = wasHint ? wasHint._id : null;
+      var sdv = function (key, v) { return wasHint && BK().steady ? BK().steady(wasHint._mem || (wasHint._mem = {}), sd.vol + key, v, bid) : v; };
+      var dvs = BK().dvSpan;
+      R.names.ivc = BK().phaseName('ivc', sdv('ivc', dvs(vol, ri, VV.outOpen)), svB, { cause: cause, was: was.ivc });
+      R.names.ivr = BK().phaseName('ivr', sdv('ivr', dvs(vol, VV.outClose, VV.inOpen)), svB, { cause: cause, was: was.ivr });
+      R.names.dclosed = cause === 'reg' ? BK().phaseName('dclosed', sdv('fill', dvs(vol, VV.inClose, ri)), svB, { cause: cause, was: was.fill }) : null;
+      if (wasHint) { wasHint.ivc = R.names.ivc !== '等容収縮'; wasHint.ivr = R.names.ivr !== '等容弛緩'; wasHint.fill = !!R.names.dclosed; }
+    }
     // 帯と名前の時相：dclosed を充満に含め、となりの充満とつなぐ（名前の無い区間を残さない）
     var merged = [];
     ph.forEach(function (q) {
-      var c = { type: q.type === 'dclosed' ? 'fill' : q.type, a: q.a, b: q.b, i0: q.i0, i1: q.i1 };
+      var c = { type: q.type === 'dclosed' ? (R.names.dclosed ? 'arfill' : 'fill') : q.type, a: q.a, b: q.b, i0: q.i0, i1: q.i1 };
       var last = merged[merged.length - 1];
       if (last && last.type === c.type) { last.b = c.b; last.i1 = c.i1; } else merged.push(c);
     });
     R.phases = merged;
 
-    // 逆流（流量が負の部分の量、mL）
-    function negVol(q) { var v = 0; if (!q) return 0; for (var k = 0; k < q.length; k++) if (q[k] < 0) v -= q[k] * dt; return v; }
-    R.regOut = negVol(qo); R.regIn = negVol(qi);
 
     // 狭窄：駆出中の心室圧 − 動脈圧の最大、流入中の心房圧 − 心室圧の平均
     R.gOut = 0; R.gOutI = -1; var gs = 0, gn = 0;
@@ -262,6 +289,9 @@
     if (e.atrial === 1 || e.atrial === true) return true;
     return null;
   }
+
+  // 時相の名前のちらつき止めの入れ物（図ごと）。_id はいま解析する拍の番号
+  function isoHint(S, id) { var h = S.isoWas || (S.isoWas = {}); h._id = id; return h; }
 
   /* ---------- 拍の記憶（2 拍を並べるため） ---------- */
 
@@ -400,15 +430,25 @@
     S.cache = S.cache || {};
     var atrialHint = atrialOf(env);
     if (S.atrialHint !== atrialHint) { S.atrialHint = atrialHint; S.cache = {}; }
+    // 左室からの脱血（補助）：等容の区間で容量が動く理由の名前に使う
+    var assistOn = sideKey === 'lv' && !!b && fin(b.lvad) && b.lvad > 0.05;
+    if (S.assistHint !== assistOn) { S.assistHint = assistOn; S.cache = {}; }
     var beats = [], off = 0;
     shown.forEach(function (x, bi) {
       var ck = sideKey + (bi === shown.length - 1 ? 'cur' : 'prev');
       var c = S.cache[ck];
-      if (!c || c.w !== x.w) { c = S.cache[ck] = { w: x.w, R: analyze(x.w, sd, x.T, x.vt, atrialHint) }; }
+      if (!c || c.w !== x.w) { c = S.cache[ck] = { w: x.w, R: analyze(x.w, sd, x.T, x.vt, atrialHint, assistOn, bi === shown.length - 1 ? isoHint(S, x.idx) : null) }; }
       if (c.R) { beats.push({ R: c.R, off: off, hr: x.hr }); off += c.R.T; }
     });
     if (!beats.length) return;
     var Ttot = off, cur = beats[beats.length - 1];
+    // 拍の長さ
+    var info = [];
+    beats.forEach(function (x) { info.push(fmt(x.R.T, 2) + ' 秒'); });
+    var hrTxt = '1 拍 ' + info.join('・') + '（' + fmt(60 / cur.R.T, 0) + '/分）';
+    var af = (env.effective && env.effective.rhythm === 'af') || (b && b.rhythm === 'af');
+    if (af) hrTxt += '　心房細動：心房収縮なし';
+    else if (!cur.R.aWave && atrialHint === false) hrTxt += '　心房収縮なし';
 
     /* --- 縦軸の範囲（広げるのはすぐ、縮めるのはゆっくり） --- */
     var pMax = 0, pMin = 0, vMax = 0, vMin = Infinity, qMax = 0, qMin = 0;
@@ -443,16 +483,32 @@
     var fu = Math.max(fs, nf);           // 時相の名前の行の高さの単位
     // 時相の名前の帯（2 行）。文字が帯の上端で切れないよう、文字の大きさから高さを決める（layoutStrip の行の位置と対応）
     var stripH = fs * 1.07 + nf * 2.3 + 2;
+    /* 狭い幅（スマートフォンなど）：拍の長さの文と、狭窄の圧の差は、波形の山を隠さないよう図の外（いちばん上の行）に出す */
+    var narrow = W < 560, headLines = [], headH = 0;
+    if (narrow) {
+      var R0h = cur.R, gTxt = R0h.gOut >= sd.gradOut && R0h.gOutI >= 0 ? sd.outName + 'をはさむ圧の差 最大 ' + fmt(R0h.gOut, 0) + ' mmHg' : null;
+      ctx.save(); ctx.font = nf + 'px ' + plot.FONT_UI;
+      var hw = W - fs * 1.0;
+      headLines.push(ctx.measureText(hrTxt).width <= hw ? hrTxt : fitText(ctx, hrTxt, hw));
+      if (gTxt) {
+        if (ctx.measureText(headLines[0] + '　' + gTxt).width <= hw) headLines[0] += '　' + gTxt;
+        else headLines.push(ctx.measureText(gTxt).width <= hw ? gTxt : fitText(ctx, gTxt, hw));
+      }
+      ctx.restore();
+      headH = headLines.length * nf * 1.3 + fs * 0.2;
+      stripH += headH;
+    }
     var gap = fs * 1.0;                  // 段と段の間
     var botM = fs * 3.0;                 // いちばん下の段の目盛りと軸の名前
     var avail = H - stripH - gap * 2 - botM;
     if (avail < 150) {                   // 低すぎるときは時相の名前を 1 行にする
-      stripH = fs * 1.07 + nf * 1.1 + 2; avail = H - stripH - gap * 2 - botM;
+      stripH = fs * 1.07 + nf * 1.1 + 2 + headH; avail = H - stripH - gap * 2 - botM;
     }
     var shares = [0.45, 0.24, 0.31];
     var areas = [], y = stripH;
     shares.forEach(function (f, i) { var h = Math.max(24, avail * f); areas.push([y, y + h]); y += h + gap; });
-    var tLabel = beats.length > 1 ? '時間（秒）' : '拍の始まり（心房の興奮）からの時間（秒）';
+    // 横軸の名前：心房細動では心房の興奮が無いので「心房の興奮から」とは書かない
+    var tLabel = beats.length > 1 ? '時間（秒）' : af ? '拍の始まりからの時間（秒）' : '拍の始まり（心房の興奮）からの時間（秒）';
 
     // 縦軸：3 段ぶんの目盛りの幅の最大から左の余白を決め、同じ値を 3 段に渡す（同じ時刻が 3 段で同じ横位置になる）。
     // 軸の名前は、段の高さに入らないときは単位だけにする（名前を消さない）。
@@ -496,7 +552,7 @@
         (x.R.phases || []).forEach(function (q) {
           var a = x.off + q.a, c = x.off + q.b;
           if (q.type === 'ej') p.band('x', a, c, { color: th.aux, alpha: 0.13 });
-          else if (q.type === 'ivc' || q.type === 'ivr' || q.type === 'closed') {
+          else if (q.type === 'ivc' || q.type === 'ivr' || q.type === 'closed' || q.type === 'noej') {
             p.band('x', a, c, { color: th.aux, alpha: 0.06 });
             hatch(p, a, c);
           }
@@ -617,19 +673,12 @@
     }
     function idxAt(R, tt) { return clamp(Math.round(tt / R.dt), 0, R.n - 1); }
     var ejq = phaseMid(R0, 'ej'), flq = phaseMid(R0, 'fill');
-    // 拍の長さ
-    var info = [];
-    beats.forEach(function (x) { info.push(fmt(x.R.T, 2) + ' 秒'); });
-    var hrTxt = '1 拍 ' + info.join('・') + '（' + fmt(60 / cur.R.T, 0) + '/分）';
-    var af = env.effective && env.effective.rhythm === 'af';
-    if (af) hrTxt += '　心房細動：心房収縮なし';
-    else if (!R0.aWave && atrialHint === false) hrTxt += '　心房収縮なし';
-    var stripTwo = stripH > fs * 1.07 + nf * 1.7;
+    var stripTwo = stripH - headH > fs * 1.07 + nf * 1.7;
     // 時相の名前の帯の置き場所を先に決める（時相の名前が最優先。拍の長さは空いていれば帯の上の行、無ければ図の中）
-    var strip = layoutStrip(ctx, env, p, beats, stripH, nf, fu, stripTwo ? hrTxt : null);
+    var strip = layoutStrip(ctx, env, p, beats, stripH, nf, fu, stripTwo && !narrow ? hrTxt : null, headH);
     // 優先順位：数値（狭窄の圧の差・拍の長さ）＞ 線の名前 ＞ 補足の注記。先に置いたものを後のものが避ける
-    if (!strip.infoPlaced) pl1.place(Ttot, pHi, hrTxt, { color: th.ink2, size: nf, dirs: ['dl'], offset: 2, far: false });
-    if (R0.gOut >= sd.gradOut && R0.gOutI >= 0) {
+    if (!strip.infoPlaced && !narrow) pl1.place(Ttot, pHi, hrTxt, { color: th.ink2, size: nf, dirs: ['dl'], offset: 2, far: false });
+    if (!narrow && R0.gOut >= sd.gradOut && R0.gOutI >= 0) {
       var gi = R0.gOutI;
       pl1.place(o0 + R0.t[gi], (R0.pV[gi] + R0.pA[gi]) / 2, sd.outName + 'をはさむ圧の差 最大 ' + fmt(R0.gOut, 0) + ' mmHg',
         { color: th.ink, box: true, size: nf, anchor: 'right', offset: fs * 1.2 });
@@ -718,10 +767,12 @@
         }
         // 換気があるときは、数値の帯（呼吸 1 周期の平均）と違って見えるので「この拍：」を頭に付ける
         var beatHead = env.beat && env.beat.vent && env.beat.vent !== 'none' ? 'この拍：' : '';
-        pl2.place(Ttot, (R0.edv + R0.esv) / 2, beatHead + (regIn > 1 || regOut > 1 ? '容量の差 ' + fmt(R0.edv - R0.esv, 0) + ' mL（逆流を含む）' : '1 回拍出量 ' + fmt(R0.edv - R0.esv, 0) + ' mL'), { optional: true, far: false, color: th.ink2, box: true, size: nf, anchor: 'left' });
+        pl2.place(Ttot, (R0.edv + R0.esv) / 2, beatHead + (R0.noEject ? '容量の差 ' + fmt(R0.edv - R0.esv, 0) + ' mL（補助が運んだぶん）' : regIn > 1 || regOut > 1 ? '容量の差 ' + fmt(R0.edv - R0.esv, 0) + ' mL（逆流を含む）' : '1 回拍出量 ' + fmt(R0.edv - R0.esv, 0) + ' mL'), { optional: true, far: false, color: th.ink2, box: true, size: nf, anchor: 'left' });
       }
       var lvadOn = sideKey === 'lv' && b && fin(b.lvad) && b.lvad > 0.05;
-      if (R0.isoChange > 3 && (regIn > 3 || regOut > 3 || lvadOn)) {
+      // 時相の名前がすでに「（逆流あり）」などに変わっているときは、この断りは出さない（名前が同じことを言う）
+      var renamed = R0.names && ((R0.names.ivc && R0.names.ivc !== '等容収縮') || (R0.names.ivr && R0.names.ivr !== '等容弛緩'));
+      if (!renamed && R0.isoChange > 3 && (regIn > 3 || regOut > 3 || lvadOn)) {
         pl2.place(Ttot * 0.02, vLo, (regIn > 3 || regOut > 3 ? '逆流' : '左室からの脱血（補助）') + 'のため、等容の時相でも容量が変わる', { color: th.ink2, box: true, size: nf, anchor: 'above', offset: 2, optional: 400 });
       }
       snapW.forEach(function (o) {
@@ -786,6 +837,13 @@
 
     /* ===== いちばん上：時相の名前 ===== */
     drawStrip(ctx, env, p, beats, stripH, nf, strip);
+    if (headLines.length) {
+      ctx.save();
+      ctx.font = nf + 'px ' + plot.FONT_UI; ctx.fillStyle = th.ink2;
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      headLines.forEach(function (tx, k) { ctx.fillText(tx, W - fs * 0.5, fs * 0.1 + nf * 0.65 + k * nf * 1.3); });
+      ctx.restore();
+    }
 
     /* ===== ホバーの読み取りの値 ===== */
     if (hs) drawReadout(ctx, env, hs, hT, sd, p, areas);
@@ -793,10 +851,10 @@
 
   /* 時相の名前の帯の置き場所を決める（描くのは drawStrip）。
    * 優先順位：等容収縮・等容弛緩 ＞ 駆出 ＞ 充満 ＞ 拍の長さ（info）＞「心房収縮」のかっこの名前。入らないものは省く。 */
-  function layoutStrip(ctx, env, p, beats, stripH, nf, fu, info) {
+  function layoutStrip(ctx, env, p, beats, stripH, nf, fu, info, headH) {
     var fs = env.fs, X = p.X;
     var barH = Math.max(4, fs * 0.42), barY = stripH - fs * 0.15 - barH;
-    var twoRows = stripH > fs * 1.07 + nf * 1.7;
+    var twoRows = stripH - (headH || 0) > fs * 1.07 + nf * 1.7;
     // 下の行は心房収縮のかっこ（帯の上 fs*0.48 まで）のすぐ上、上の行はその 1.2 行上
     var row1 = barY - fs * 0.5 - nf * 0.55;
     var rowY = twoRows ? [row1 - nf * 1.2, row1] : [row1];
@@ -811,13 +869,13 @@
     var labels = [];
     beats.forEach(function (x) {
       (x.R.phases || []).forEach(function (q) {
-        labels.push({ q: q, a: X(x.off + q.a), c: X(x.off + q.b), pri: q.type === 'ivc' || q.type === 'ivr' ? 0 : q.type === 'ej' ? 1 : 2 });
+        labels.push({ q: q, R: x.R, a: X(x.off + q.a), c: X(x.off + q.b), pri: q.type === 'ivc' || q.type === 'ivr' || q.type === 'noej' || q.type === 'arfill' ? 0 : q.type === 'ej' ? 1 : 2 });
       });
       if (x.R.aWave) x.aSpan = [X(x.off + x.R.aWave.a), X(x.off + x.R.aWave.b)];
     });
     labels.sort(function (u, v) { return u.pri - v.pri || (v.c - v.a) - (u.c - u.a); });
     labels.forEach(function (L) {
-      var name = PHASE_NAME[L.q.type], tw = ctx.measureText(name).width, mid = (L.a + L.c) / 2;
+      var name = phaseNameOf(L.R, L.q.type), tw = ctx.measureText(name).width, mid = (L.a + L.c) / 2;
       if (L.q.type === 'fill' && L.c - L.a < tw * 0.9) return;     // 短い充満の切れ端には名前を付けない
       var cover = false;                                             // 心房収縮のかっこの下の短い充満にも付けない
       beats.forEach(function (x) { if (x.aSpan && L.q.type === 'fill' && L.a >= x.aSpan[0] - 2 && L.c <= x.aSpan[1] + 2) cover = true; });
@@ -834,7 +892,7 @@
       if (row < 0) return;
       placed[row].push([lo, hi]);
       out.texts.push({ text: name, x: lo + tw / 2, y: rowY[twoRows ? row : 0], color: L.q.type === 'fill' ? 'ink3' : 'ink2',
-        leader: twoRows && row === 0 && (L.q.type === 'ivc' || L.q.type === 'ivr') ? mid : null });
+        leader: twoRows && row === 0 && L.q.type !== 'fill' && L.q.type !== 'ej' ? mid : null });
     });
     // 拍の長さ（上の行の右端）。入らなければ図の中に置く（呼び出し側）
     if (info && twoRows) {
@@ -877,7 +935,7 @@
         // 帯（本体の帯と同じ塗り分け）
         ctx.globalAlpha = 1;
         if (q.type === 'ej') { ctx.globalAlpha = 0.45; ctx.fillStyle = th.aux; ctx.fillRect(a, barY, c - a, barH); }
-        else if (q.type === 'fill') { ctx.globalAlpha = 0.18; ctx.fillStyle = th.aux; ctx.fillRect(a, barY, c - a, barH); }
+        else if (q.type === 'fill' || q.type === 'arfill') { ctx.globalAlpha = 0.18; ctx.fillStyle = th.aux; ctx.fillRect(a, barY, c - a, barH); }
         else {
           ctx.globalAlpha = 0.9; ctx.strokeStyle = th.aux; ctx.lineWidth = 1;
           ctx.strokeRect(a + 0.5, barY + 0.5, Math.max(1, c - a - 1), barH - 1);
@@ -912,7 +970,9 @@
 
   function drawReadout(ctx, env, hs, hT, sd, p, areas) {
     var th = env.theme, fs = env.fs, R = hs.R, i = hs.i;
-    var lines = [fmt(hT, 3) + ' 秒　' + PHASE_NAME[R.lab ? R.lab[i] : ''] ];
+    var lb = R.lab ? R.lab[i] : '';
+    if (lb === 'dclosed' && R.names && R.names.dclosed) lb = 'arfill';
+    var lines = [fmt(hT, 3) + ' 秒　' + phaseNameOf(R, lb)];
     function add(name, a, d, unit) { if (a && fin(a[i])) lines.push(name + ' ' + fmt(a[i], d) + ' ' + unit); }
     add(sd.artName, R.pA, 0, 'mmHg'); add(sd.venName, R.pV, 0, 'mmHg'); add(sd.atrName, R.pR, 1, 'mmHg');
     add(sd.volName, R.vol, 0, 'mL'); add(sd.outName + 'の流量', R.qo, 0, 'mL/秒'); add(sd.inName + 'の流量', R.qi, 0, 'mL/秒');
@@ -936,12 +996,12 @@
     var b = env.beat;
     if (!b || !b.wave) return '最初の拍を待っています。';
     var sd = SIDES[env.opts && env.opts.side === 'rv' ? 'rv' : 'lv'];
-    var R = analyze(b.wave, sd, b.T, b.valveT, atrialOf(env));
+    var R = analyze(b.wave, sd, b.T, b.valveT, atrialOf(env), sd === SIDES.lv && fin(b.lvad) && b.lvad > 0.05);
     if (!R || !R.phases) return '1 拍の時系列を読めません。';
-    var dur = { fill: 0, ivc: 0, ej: 0, ivr: 0 };
+    var dur = { fill: 0, arfill: 0, ivc: 0, ej: 0, ivr: 0, noej: 0 }, order = ['arfill', 'ivc', 'ej', 'ivr', 'noej', 'fill'];
     R.phases.forEach(function (q) { if (dur[q.type] != null) dur[q.type] += q.b - q.a; });
-    return (sd === SIDES.rv ? '右心系' : '左心系') + '。1 拍 ' + fmt(R.T, 2) + ' 秒のうち、等容収縮 ' + fmt(dur.ivc, 2) + ' 秒、駆出 ' + fmt(dur.ej, 2)
-      + ' 秒、等容弛緩 ' + fmt(dur.ivr, 2) + ' 秒、充満 ' + fmt(dur.fill, 2) + ' 秒。'
+    var parts = order.filter(function (k) { return dur[k] > 0; }).map(function (k) { return phaseNameOf(R, k) + ' ' + fmt(dur[k], 2) + ' 秒'; });
+    return (sd === SIDES.rv ? '右心系' : '左心系') + '。1 拍 ' + fmt(R.T, 2) + ' 秒のうち、' + parts.join('、') + '。'
       + (R.edv != null ? '拡張末期容量 ' + fmt(R.edv, 0) + ' mL、収縮末期容量 ' + fmt(R.esv, 0) + ' mL。' : '');
   }
 
@@ -962,10 +1022,12 @@
         + '充満の帯の終わりには、房室弁が閉じてから心室が縮み始めるまでの短い区間も含みます。',
       precise: '時相は弁を通る流量の符号と心室の圧の立ち上がりで決めています（流量が正＝開いている）。心室の収縮が始まってから動脈弁が開くまでが等容収縮、動脈弁が開いている間が駆出、'
         + '動脈弁が閉じてから房室弁が開くまでが等容弛緩、房室弁が開いてから次に心室の収縮が始まるまでが充満（拡張期。房室弁が閉じたあとの短い区間を含みます）です。'
-        + '弁の開閉の縦線と印は、実際に流量の向きが変わった時点に置いています。拍の始まりは心房の興奮で、心房収縮（a 波）はその直後に来ます。'
+        + '弁の開閉の縦線と印は、実際に流量の向きが変わった時点に置いています。拍の始まりは心房の興奮で、心房収縮（a 波）はその直後に来ます（心房細動では心房の興奮が無いので、心室の興奮の少し前を拍の始まりとしています）。'
+        + '逆流や補助の脱血で、弁が閉じているはずの区間にも容量が動くとき（1 回拍出量の 5% か 3 mL を超えるとき）は、その区間を「等容」と呼ばず、「収縮の始まり（逆流あり）」「弛緩（逆流あり）」「逆流で満ちる」（大動脈弁逆流で、房室弁が閉じたあとも逆流で満ちていく区間）などと呼びます。'
+        + '動脈弁が 1 度も開かない拍（左室からの脱血が多いときなど）は、「充満」と「収縮（弁は開かない）」の 2 つに分けます。'
         + '狭窄があると弁をはさむ圧の差を塗り、逆流があると流量の負の部分を塗ります。',
       axes: [
-        { name: '横軸', text: '拍の始まり（心房の興奮）からの時間（秒）。' },
+        { name: '横軸', text: '拍の始まり（心房の興奮）からの時間（秒）。心房細動では「拍の始まりからの時間」（心室の興奮の少し前から）。' },
         { name: '縦軸', text: '上から圧（mmHg）、心室の容量（mL）、弁を通る流量（mL/秒。正が順方向）。' }
       ]
     },

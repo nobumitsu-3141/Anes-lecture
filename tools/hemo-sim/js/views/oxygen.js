@@ -385,7 +385,8 @@
       ctx.fillText(it[0] + ' ', x, base);
       x = numUnit(ctx, x + lw0, base, it[1], it[2], fs * 1.05, d.limited && it[0] !== '運搬量' ? th.danger : svLow && it === items[3] ? th.caution : th.ink, PK, svLow && it === items[3] ? th.caution : th.ink3) + fs * 1.0;
     });
-    var stT = d.limited ? '供給依存　不足 ' + f0(d.deficit) + ' mL/分' : '需要を満たしている';
+    // 供給依存（摂取率が上限に当たっている）ときの混合静脈血酸素飽和度は、このモデルの摂取率の上限で決まる下限で、それ以上は下がらない
+    var stT = d.limited ? '供給依存　不足 ' + f0(d.deficit) + ' mL/分（飽和度はモデルの下限）' : '需要を満たしている';
     var bw = badgeW(ctx, stT, fs * 0.78, PK);
     if (x + bw > x0 + w) { x = x0; base += Math.max(fs * 1.6, fz(fs * 0.78) * 2.0); }
     badge(ctx, x, base - fz(fs * 0.78) * 1.25, stT, fs * 0.78, d.limited ? th.danger : th.good, th, PK, false);
@@ -456,7 +457,9 @@
         sub: d.erMax != null ? '上限 ' + (d.erMax * 100).toFixed(0) + '%（モデルの仮定）' : '' },
       { lab: '混合静脈血酸素飽和度', num: d.svo2 != null ? d.svo2.toFixed(0) : '—', unit: '%',
         color: limited ? bad : svLow ? th.caution : th.ink,
-        sub: '正常 ' + norm[0] + '〜' + norm[1] + '%' + (svLow ? '（低い）' : '') }
+        // 供給依存のときは、この値がモデルの下限（摂取率の上限で決まる）であることを添える
+        sub: limited ? 'モデルの下限（摂取率が上限' + (d.erMax != null ? ' ' + (d.erMax * 100).toFixed(0) + '%' : '') + 'のため）'
+          : '正常 ' + norm[0] + '〜' + norm[1] + '%' + (svLow ? '（低い）' : '') }
     ];
     var big = fs * (narrow ? 1.7 : 2.0);
     var subF = fs * 0.74, labF = fz(fs * 0.82);

@@ -144,6 +144,34 @@
     return out || src;
   }
 
+  // 段階の名前（括弧の中は落とした短い形）：「出血：中くらい（約 800 mL）」「出血（中くらい（約 800 mL））」→「中くらい」。無ければ null
+  function stageOf(text) {
+    var src = String(text || ''), i, depth = 0, ch, start = -1, inner = null;
+    if (/^\s*症例[：:]/.test(src)) return null;
+    // 括弧の外のコロンがあれば、その後ろ。無ければ最初の括弧の中身
+    for (i = 0; i < src.length; i++) {
+      ch = src.charAt(i);
+      if (depth === 0 && (ch === '：' || ch === ':')) { start = i + 1; break; }
+      if (ch === '（' || ch === '(') { if (depth === 0 && inner == null) inner = i + 1; depth++; }
+      else if (ch === '）' || ch === ')') { if (depth > 0) depth--; }
+    }
+    var part;
+    if (start >= 0) part = src.slice(start);
+    else if (inner != null) {
+      // 最初の括弧の中身（入れ子の括弧ごと）から、入れ子の括弧を落とす
+      depth = 1; var j = inner, body = '';
+      for (; j < src.length && depth > 0; j++) {
+        ch = src.charAt(j);
+        if (ch === '（' || ch === '(') depth++;
+        else if (ch === '）' || ch === ')') depth--;
+        if (depth > 0) body += ch;
+      }
+      part = body;
+    } else return null;
+    var st = shortMark(part);
+    return st || null;
+  }
+
   /* ---------- 軸の範囲 ---------- */
 
   function rangeOf(strip, tl, i0, i1, st) {
@@ -220,14 +248,23 @@
       headL = 'いま ' + clock(tLast) + (env.store && env.store.running ? '' : '（一時停止中。ポインターを置くと過去の値を読めます）');
       ctx.fillStyle = th.ink2;
     }
-    ctx.fillText(fitText(ctx, headL, W - fs * 1.2 - (side ? 0 : 0)), fs * 0.6, headY);
+    // 右の列があるときは、列の見出し「拍ごとの値」を右に小さく添える（数値の帯は呼吸 1 周期の平均なので、食い違って見えないように）
+    var colHead = side && !env.exporting ? '拍ごとの値' : null;
+    ctx.fillText(fitText(ctx, headL, (colHead ? x1 + fs * 0.4 : W) - fs * 1.2), fs * 0.6, headY);
+    if (colHead) {
+      font(ctx, fz(fs * 0.72), null, false, PK); ctx.fillStyle = th.ink3; ctx.textAlign = 'left';
+      ctx.fillText(colHead, x1 + fs * 0.8, headY);
+    }
 
     // 印（操作の時点）を時間幅の中だけ集める
-    var marks = [];
-    ((env.store && env.store.marks) || []).forEach(function (m) {
+    var marks = [], allMarks = (env.store && env.store.marks) || [];
+    allMarks.forEach(function (m, mi) {
       var t = markTime(tl, m.beat);
       if (t == null || t < t0 - 1e-6 || t > t1 + 1e-6) return;
-      marks.push({ t: t, text: String(m.text || ''), x: X(t) });
+      // 直前の印と病態の名前が同じとき（段階だけを変えたとき）は、段階の名前を残す
+      var prev = mi > 0 ? allMarks[mi - 1] : null, sm = shortMark(m.text), stg = null;
+      if (prev && shortMark(prev.text) === sm) stg = stageOf(m.text);
+      marks.push({ t: t, text: String(m.text || ''), x: X(t), stage: stg });
     });
     // 同じ時点に重なった印はまとめる（例：基準へ戻す → 病態）
     marks.sort(function (a, b) { return a.t - b.t; });
@@ -235,8 +272,8 @@
     marks.forEach(function (m) {
       var p = merged[merged.length - 1];
       // 頭の三角が重なるほど近い印は 1 つにまとめる（名前は新しいほう。「ほか n」を添える）
-      if (p && Math.abs(m.x - p.x) < Math.max(1.5, fs * 0.4)) { p.text = m.text; p.n++; p.all.push(m.text); }
-      else merged.push({ t: m.t, x: m.x, text: m.text, n: 1, all: [m.text] });
+      if (p && Math.abs(m.x - p.x) < Math.max(1.5, fs * 0.4)) { p.text = m.text; p.stage = m.stage; p.n++; p.all.push(m.text); }
+      else merged.push({ t: m.t, x: m.x, text: m.text, stage: m.stage, n: 1, all: [m.text] });
     });
 
     // 印の札を段に分けて置く（左から順に、空いている最も上の段へ）。maxLanes 段まで。戻り値は使った段の数。
@@ -247,13 +284,16 @@
       merged.forEach(function (m) {
         m.lane = -1; m.label = '';
         if (!maxLanes) return;
-        var label = shortMark(m.text) + (m.n > 1 ? '（ほか ' + (m.n - 1) + '）' : '');
+        var more = m.n > 1 ? '（ほか ' + (m.n - 1) + '）' : '';
+        var label = shortMark(m.text) + (m.stage ? '：' + m.stage : '') + more;
         var r = -1;
         for (var q = 0; q < maxLanes; q++) if (lanesEnd[q] == null || m.x - laneF * 0.2 > lanesEnd[q]) { r = q; break; }
         if (r < 0) return;
         // 札の幅：右の端まで
         var room = (x1 + (side ? colW * 0.6 : 0)) - m.x - laneF * 0.9;
         room = Math.min(room, fs * 11);
+        // 段階つきの名前が入らなければ、段階だけ
+        if (m.stage && tw(ctx, label) > room) label = m.stage + more;
         m.label = fitText(ctx, label, room);
         if (!m.label) return;
         m.lane = r;
@@ -650,6 +690,6 @@
     describe: describe,
     draw: draw,
     // 試験と点検のための内部の道具（画面は使わない）
-    debug: { timeline: timeline, markTime: markTime, nearest: nearest, shortMark: shortMark }
+    debug: { timeline: timeline, markTime: markTime, nearest: nearest, shortMark: shortMark, stageOf: stageOf }
   });
 })();

@@ -187,7 +187,7 @@
   /* ---------- 6. はじまり ---------- */
 
   /* ページの持ち越し：ページが新しい版に置き換わると、開いている人の画面は読み込み直される。
-   * window.claude.hot があれば、いまの状態（つまみ・介入・病態と段階・酸素の入力・図の並び・症例の位置）を
+   * window.claude.hot があれば、いまの状態（つまみ・介入・病態と段階・酸素の入力・図の並び・症例の位置・記録 A・B・C の軽い形）を
    * 素の JSON で渡し、読み込み直したあとに戻す。無い環境（file:// など）では何もしない。
    * 「数値から始める」の入力した数値は入れない（保存しない約束）。 */
   function captureState() {
@@ -198,6 +198,7 @@
         engine: ui.engine.capturePlain(),
         prefs: { layout: store.prefs.layout, panels: store.prefs.panels.slice(), lecture: !!store.prefs.lecture },
         controls: ui.controls.getState ? ui.controls.getState() : null,
+        snaps: ui.shell.packSnapshots ? ui.shell.packSnapshots() : [],      // 記録 A・B・C（軽い形。docs/UI.md 12 章）
         tab: ui.controls.currentTab ? ui.controls.currentTab() : null,
         running: !!store.running,
         mobilePanel: store.mobilePanel
@@ -219,6 +220,7 @@
     if (data && data.engine) { try { ui.engine.restorePlain(data.engine); } catch (e) { /* 戻せなければ基準のまま */ } }
     if (data && typeof data.running === 'boolean') store.running = data.running;
     if (data && typeof data.mobilePanel === 'number') store.mobilePanel = data.mobilePanel;
+    if (data && data.snaps) { try { sh.restoreSnapshots(data.snaps); } catch (e) { store.snapshots = []; } }
     ui.booted = true;
 
     sh.buildReadout();

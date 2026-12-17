@@ -7,7 +7,9 @@
  *
  * 確かめること
  *   1. 全部の病態（全段階）・介入（全段階）を順に当てて、コンソールのエラーが無い、数値の帯が有限、図が空でない。
+ *  1c. 循環が成り立たない極端な状態で知らせが 1 つだけ出る（基準と全病態の全段階では出ない。1 の中で確かめる）。
  *   2. 全部の症例を最初から最後まで進める。
+ *  2b. 症例の段は 1 回しか当たらない（途中でやめて押し直す・持ち越してから押す・やり直してから押す）。
  *   3. 「数値から始める」：全部の見本を入れて合わせ、結果の表が出て、「この状態で始める」で数値の帯が見本の値に近づく。
  *      別スレッドの経路（http）と、代替の経路（file:// と、http で別スレッドを使わない設定）。計算中も画面が止まらない。
  *   4. 全部の図を 1 枚表示にして、空でない・エラーが無い。書き出し（画像のダイアログ）。
@@ -22,7 +24,8 @@
  *   HEMO_SAMPLE_CONTENT=見本のファイル  内容（病態・介入・症例）がまだ空・少ないあいだ、約束どおりの形の見本を先に読み込む
  *                                      （本物のファイルに中身があれば、そちらが上書きする）
  *   E2E_QUICK=1                        幅は 3 種、長時間は 30 秒、見本の合わせ込みは代替の経路を 3 例に（開発中の確認用）
- *   E2E_ONLY=presets,cases,...         一部だけ走らせる（presets・inter・cases・patient・views・dialogs・widths・keys・hot・long・equal・refs）
+ *   E2E_ONLY=presets,cases,...         一部だけ走らせる（presets・collapse・inter・cases・caseonce・patient・views・dialogs・widths・keys・hot・long・equal・refs。
+ *                                      caseonce は 2b だけ。cases は 2 と 2b）
  * 終了コード：失敗があれば 1。
  */
 'use strict';
@@ -167,7 +170,10 @@ async function testPresets(browser) {
   if (!C.presets.length) { check(false, '病態が 1 つもない（js/content/presets.js）'); await P.close(); return; }
   note('病態 ' + C.presets.length + ' 個、段階の合計 ' + C.presets.reduce(function (a, p) { return a + Math.max(1, p.levels); }, 0));
   await tab(page, 'presets');
-  var bad = [], n = 0, t0 = Date.now();
+  var bad = [], n = 0, t0 = Date.now(), collapseBad = [];
+  await idle(page);
+  var cl0 = await page.evaluate(collapseProbe);
+  if (cl0.hit.length || cl0.chip) collapseBad.push('基準：' + cl0.hit.join('、') + (cl0.chip ? '（知らせが出ている）' : ''));
   for (var i = 0; i < C.presets.length; i++) {
     var p = C.presets[i];
     // 折りたたみの中にあるので、まとまりを開いてから押す
@@ -195,8 +201,13 @@ async function testPresets(browser) {
         P.errors.length = 0;
       }
       if (lv === 0 && st.name.indexOf(p.name) < 0) bad.push(p.name + '：上の帯の状態の名前が「' + st.name + '」');
+      // 循環が成り立たない状態の目安（store.avg で判定）に当たらず、知らせも出ない
+      var cl = await page.evaluate(collapseProbe);
+      if (cl.hit.length || cl.chip) collapseBad.push(p.name + ' 段階 ' + (lv + 1) + '：' + cl.hit.join('、') + (cl.chip ? '（知らせが出ている）' : ''));
     }
   }
+  check(!collapseBad.length, '基準と病態 ' + C.presets.length + ' 個・' + n + ' 段階で、循環が成り立たない状態の目安（store.avg：平均動脈圧 30 未満・'
+    + '全身への流量 1.0 L/分 未満・左房圧 0 未満）に当たらず、知らせも出ない' + (collapseBad.length ? '：' + collapseBad.slice(0, 6).join('／') : ''));
   check(!bad.length, '病態 ' + C.presets.length + ' 個・' + n + ' 段階で、エラーなし・数値の帯が有限・図が空でない'
     + '（' + ((Date.now() - t0) / 1000).toFixed(0) + ' 秒）' + (bad.length ? '：' + bad.slice(0, 6).join('／') : ''));
   // 基準に戻す
@@ -204,6 +215,55 @@ async function testPresets(browser) {
   await page.waitForTimeout(200);
   check(await page.evaluate(function () { return document.getElementById('stateName').textContent === '正常' || /正常|基準/.test(document.getElementById('stateName').textContent); }),
     '「基準に戻す」で状態の名前が戻る');
+  await P.close();
+}
+
+/* 循環が成り立たない状態の目安を、状態（store.avg）から読む。知らせ（.status-chip.collapse）が出ているかも返す */
+function collapseProbe() {
+  var a = window.__hemo.store.avg || {}, hit = [];
+  if (a.map < 30) hit.push('平均動脈圧 ' + a.map.toFixed(0));
+  if (a.flow < 1) hit.push('全身への流量 ' + a.flow.toFixed(2));
+  if (a.lap < 0) hit.push('左房圧 ' + a.lap.toFixed(1));
+  return { hit: hit, chip: !!document.querySelector('#statusBar .status-chip.collapse'),
+    n: document.querySelectorAll('#statusBar .status-chip.collapse').length, settling: window.__hemo._ui.engine.settling() };
+}
+
+/* 1c. 循環が成り立たない極端な 4 状態で、落ち着いたら知らせが 1 つだけ出る（落ち着かせている最中は出ない）。
+ * 基準に戻すと消える。状態は点検で使った組み合わせ（値は計算の単位）。 */
+async function testCollapse(browser) {
+  section('1c. 循環が成り立たない状態の知らせ');
+  var P = await open(browser), page = P.page, bad = [];
+  var combos = [
+    ['心嚢液 300＋全血液量 2600＋陽圧 PEEP 24', { effusion: 300, tbv: 2600, vent: 'ppv', peepCm: 24, reflex: 0.35 }],
+    ['陽圧 1 回換気量 900・呼吸数 40・気道抵抗 40・吸気 0.6', { vent: 'ppv', vt: 900, rr: 40, raw: 40, tiFrac: 0.6 }],
+    ['逆流 100%×3 弁＋肺動脈弁逆流＋全狭窄', { ar: 2.5, mr: 2.5, tr: 2.5, pr: 1, as: 1, ms: 1, ts: 1, ps: 1 }],
+    ['補助循環最大＋全血液量最小', { ecmo: 6, lvad: 6, iabp: 1, tbv: 2600 }]
+  ];
+  await idle(page);
+  for (var i = 0; i < combos.length; i++) {
+    var c = combos[i];
+    await page.click('#btnReset'); await idle(page);
+    await page.evaluate(function (o) { for (var k in o) window.__hemo.set(k, o[k]); }, c[1]);
+    var mid = await page.evaluate(function () {
+      return new Promise(function (res) {
+        window.__hemo._ui.shell.settle(function () { res(null); });
+        res({ settling: window.__hemo._ui.engine.settling(), chip: !!document.querySelector('#statusBar .status-chip.collapse') });
+      });
+    });
+    if (mid && mid.settling && mid.chip) bad.push(c[0] + '：落ち着かせている最中に知らせが出ている');
+    await idle(page);
+    await page.waitForTimeout(1500);
+    var r = await page.evaluate(collapseProbe);
+    if (!r.hit.length) bad.push(c[0] + '：目安に当たらない（状態が点検のときと違う）');
+    if (r.n !== 1) bad.push(c[0] + '：知らせの数 ' + r.n + '（' + r.hit.join('、') + '）');
+    else note(c[0] + '：' + r.hit.join('、'));
+  }
+  await page.click('#btnReset'); await idle(page); await page.waitForTimeout(300);
+  var z = await page.evaluate(collapseProbe);
+  if (z.chip) bad.push('基準に戻したあとも知らせが残る');
+  check(!bad.length, '極端な ' + combos.length + ' 状態で、落ち着いたら知らせが 1 つだけ出て、落ち着かせている最中と基準に戻したあとは出ない'
+    + (bad.length ? '：' + bad.join('／') : ''));
+  check(!P.errors.length, 'この確認のあいだ、コンソールのエラーが無い' + (P.errors.length ? '：' + P.errors.slice(0, 3).join(' | ') : ''));
   await P.close();
 }
 
@@ -351,6 +411,100 @@ async function testCases(browser) {
     check(/^1\./.test(t) && !P.errors.length, '症例の「前へ」で 1 段目に戻り、当て直せる（' + t + '）');
     await page.click('#tabpanel-cases [data-act="quit"]'); await idle(page);
   }
+  await P.close();
+}
+
+/* 2b. 症例の段は、何があっても 1 回しか当たらない。
+ * 1 回ぶんの介入（apply.bolus）を含む段を内容から全部拾い、その全部で次の 3 つを確かめる。
+ * 見るのは画面の「いまの状態」（engine.state()）と計算に入っている全血液量（engine.params().tbv）で、
+ * Node で同じ当て方をした HemoApply.stateAt と同じであること（全血液量・押した回数が 1 回ぶんだけ変わる）。
+ *   (a) 「変化を見る」で落ち着かせている最中に「1 拍進める」→ もう一度ボタンを押す
+ *   (b) 段の結果を見たあとで持ち越し（読み込み直し）→ 押すボタンが出ていれば押す
+ *   (c) 段を見る前につまみを動かす →「この段をやり直す」→「変化を見る」 */
+async function hotReload(P) {
+  var page = P.page;
+  var snap = await page.evaluate(function () { return JSON.stringify(window.__hotSnap()); });
+  await page.evaluate(function (s) { sessionStorage.setItem('__hot', s); }, snap);
+  await P.ctx.addInitScript(function (s) { window.__hotRaw = s; }, snap);
+  await page.reload();
+  await page.waitForFunction('window.__hemo && window.__hemo.store && window.__hemo.store.beat', null, { timeout: 30000 });
+  await page.waitForTimeout(400);
+  return snap;
+}
+async function testCaseOnce(browser) {
+  section('2b. 症例の段は 1 回しか当たらない（途中でやめる・持ち越し・やり直し）');
+  var targets = {}, nT = 0;
+  (CONTENT_N.scenarios || []).forEach(function (sc) {
+    (sc.steps || []).forEach(function (st, i) {
+      if (((st.apply || {}).bolus || []).length) { (targets[sc.id] = targets[sc.id] || {})[i] = 1; nT++; }
+    });
+  });
+  if (!nT) { check(true, '1 回ぶんの介入を含む症例の段が無い（確かめるものが無い）'); return; }
+  var P = await open(browser, { init: HOT_INIT }), page = P.page, bad = [], done = 0;
+  var SHOW = '#tabpanel-cases [data-act="show"]';
+  async function stateCheck(sc, s, label) {
+    await idle(page);
+    var got = await page.evaluate(function () {
+      var e = window.__hemo._ui.engine;
+      return { st: JSON.parse(JSON.stringify(e.state())), tbv: e.params().tbv };
+    });
+    var ref = HemoApply.stateAt(CONTENT_N, sc, s, HemoSimN.DEFAULTS);
+    var refTbv = ref.params.tbv != null ? ref.params.tbv : HemoSimN.DEFAULTS.tbv;
+    var d = sameState(got.st, ref);
+    if (Math.abs(got.tbv - refTbv) > 1e-6) d.push('計算の全血液量 画面 ' + got.tbv + ' / Node ' + refTbv);
+    if (d.length) bad.push(label + '：' + d.slice(0, 3).join('、'));
+  }
+  for (var ci = 0; ci < (CONTENT_N.scenarios || []).length; ci++) {
+    var sc = CONTENT_N.scenarios[ci], T = targets[sc.id];
+    if (!T) continue;
+    await tab(page, 'cases');
+    await page.click('[data-case-start="' + sc.id + '"]'); await idle(page);
+    await page.click('#tabpanel-cases [data-act="first"]'); await idle(page);
+    for (var s = 0; s < sc.steps.length; s++) {
+      var lab = sc.title + ' 段 ' + (s + 1);
+      if (!T[s]) {
+        await page.click(SHOW); await idle(page);
+      } else {
+        // (a) 落ち着かせている最中に「1 拍進める」→ もう一度押す
+        await page.click(SHOW);
+        await page.waitForFunction(function () { return window.__hemo._ui.engine.settling(); }, null, { timeout: 5000 }).catch(function () { /* 間に合わず終わった */ });
+        await page.click('#btnBeat');
+        await page.waitForTimeout(150);
+        var mid = await page.evaluate(function () {
+          var h = document.getElementById('tabpanel-cases'), b = h.querySelector('[data-act="show"]');
+          return { btn: b ? b.textContent : null, text: h.textContent };
+        });
+        if (mid.btn != null && !/落ち着く前にやめました/.test(mid.text)) bad.push(lab + ' (a)：やめたことが札に出ない（ボタン「' + mid.btn + '」）');
+        if (await page.$(SHOW)) { await page.click(SHOW); await idle(page); }
+        await stateCheck(sc, s, lab + ' (a) 途中でやめて押し直す');
+        // (b) 段を見たあとで持ち越す → 押すボタンが出ていれば押す
+        await hotReload(P);
+        await tab(page, 'cases');
+        await idle(page);
+        if (await page.$(SHOW)) { await page.click(SHOW); await idle(page); }
+        await stateCheck(sc, s, lab + ' (b) 持ち越しのあと');
+        // (c) 前の段から来直して（まだ当てていない段にして）、つまみを動かす →「この段をやり直す」→「変化を見る」
+        await page.click('#tabpanel-cases [data-act="prev"]'); await idle(page);
+        await page.click(SHOW); await idle(page);
+        await page.click('#tabpanel-cases [data-act="next"]'); await idle(page);
+        await page.evaluate(function () { var e = window.__hemo.engine; window.__hemo.set('hr', (e.params().hr || 70) + 7); });
+        await page.waitForTimeout(100);
+        var redo = await page.$('#tabpanel-cases button:has-text("この段をやり直す")');
+        if (!redo) bad.push(lab + ' (c)：「この段をやり直す」が出ない');
+        else { await redo.click(); await idle(page); }
+        if (await page.$(SHOW)) { await page.click(SHOW); await idle(page); }
+        await stateCheck(sc, s, lab + ' (c) やり直してから押す');
+        done++;
+      }
+      await page.click('#tabpanel-cases [data-act="next"]'); await idle(page);
+    }
+    var back = await page.$('#tabpanel-cases button:has-text("症例の一覧へ")');
+    if (back) { await back.click(); await idle(page); }
+  }
+  check(done === nT && !bad.length, '1 回ぶんの介入を含む症例の段 ' + nT + ' 段の全部で、途中でやめて押し直す・持ち越してから押す・やり直してから押す、'
+    + 'のどれでも全血液量と押した回数が 1 回ぶんだけ変わる（HemoApply.stateAt と一致）'
+    + (bad.length ? '：' + bad.slice(0, 8).join('／') + (bad.length > 8 ? ' ほか ' + (bad.length - 8) + ' 件' : '') : ''));
+  check(!P.errors.length, 'この確認のあいだ、コンソールのエラーが無い' + (P.errors.length ? '：' + P.errors.slice(0, 3).join(' | ') : ''));
   await P.close();
 }
 
@@ -807,6 +961,87 @@ async function testHot(browser) {
   var Q = await open(browser);
   check(!Q.errors.length, 'window.claude が無い環境（file://）でも動く');
   await Q.close();
+}
+
+/* 7b. 記録 A・B を取って持ち越す → 名札・比較の表・記録の中身（数値の帯・平均・状態・1 拍の時系列）が戻り、重ね描きが落ちない。
+ * 古い形（記録なし）と、時系列や曲線の点が無い記録でも落ちない。 */
+async function testHotSnaps(browser) {
+  var P = await open(browser, { init: HOT_INIT }), page = P.page, bad = [];
+  await idle(page);
+  async function readSnaps() {
+    return page.evaluate(function () {
+      var s = window.__hemo.store;
+      document.getElementById('btnCompare').click();
+      // 比較の表のうち、記録の列（名札と値）だけ（「いま」の列は動いているので比べない）
+      var cells = document.querySelectorAll('#drawerBody table.compare .snap-label, #drawerBody table.compare td.num:not(.now)');
+      var txt = Array.prototype.map.call(cells, function (c) { return c.textContent; }).join('|');
+      return { n: s.snapshots.length, txt: txt,
+        slots: Array.prototype.map.call(document.querySelectorAll('#snapSlots .slot'), function (b) { return b.textContent; }).join('|'),
+        list: s.snapshots.map(function (q) {
+          return { label: q.label, map: q.disp && q.disp.map, avgMap: q.avg && q.avg.map, co: q.disp && q.disp.co,
+            tbv: q.state && q.state.params ? q.state.params.tbv : null, pTbv: q.params && q.params.tbv,
+            wave: q.beat && q.beat.wave && q.beat.wave.vLv ? q.beat.wave.vLv.length : 0, eqPoint: !!(q.eq && q.eq.point) };
+        }) };
+    });
+  }
+  await page.click('#btnSnap');
+  await page.evaluate(function () { window.__hemo.set('tbv', 4000); });
+  await page.evaluate(function () { return new Promise(function (r) { window.__hemo._ui.shell.settle(r); }); });
+  await idle(page);
+  await page.click('#btnSnap');
+  await page.waitForTimeout(300);
+  var a = await readSnaps();
+  var snap = await hotReload(P);
+  note('持ち越しの大きさ（記録 2 つ）：' + (snap.length / 1024).toFixed(1) + ' KB');
+  if (snap.length > 200 * 1024) bad.push('持ち越しが 200 KB を超える（' + snap.length + ' 字）');
+  await idle(page);
+  var b = await readSnaps();
+  if (a.n !== 2 || b.n !== 2) bad.push('記録の数 ' + a.n + ' → ' + b.n);
+  if (a.slots !== b.slots) bad.push('名札「' + a.slots + '」→「' + b.slots + '」');
+  if (a.txt !== b.txt) {
+    var ta = a.txt.split('|'), tb2 = b.txt.split('|'), dd = [];
+    for (var q = 0; q < Math.max(ta.length, tb2.length); q++) if (ta[q] !== tb2[q]) dd.push((q + 1) + ' 番目「' + ta[q] + '」→「' + tb2[q] + '」');
+    bad.push('比較の表の記録の列が変わった：' + dd.slice(0, 5).join('、'));
+  }
+  a.list.forEach(function (x, i) {
+    var y = b.list[i] || {};
+    ['map', 'avgMap', 'co', 'tbv', 'pTbv'].forEach(function (k) {
+      if (typeof x[k] === 'number' && !(Math.abs(x[k] - y[k]) <= Math.abs(x[k]) * 1e-4)) bad.push('記録 ' + 'AB'[i] + ' の ' + k + ' ' + x[k] + ' → ' + y[k]);
+    });
+    if (x.label !== y.label) bad.push('記録 ' + 'AB'[i] + ' の名札');
+    if (x.wave !== y.wave || !y.eqPoint) bad.push('記録 ' + 'AB'[i] + ' の重ね描きの点（時系列 ' + x.wave + ' → ' + y.wave + '・平衡点 ' + y.eqPoint + '）');
+  });
+  // 重ね描き：記録を重ねる図を出して描く（落ちない・空でない）
+  await page.evaluate(function () { var d = window.__hemo._ui; if (d.shell.closeDrawer) d.shell.closeDrawer(); });
+  for (var v = 0; v < 2; v++) {
+    var ids = v ? ['wiggers', 'guyton2d', 'oxygen', 'lv-loop'] : ['lv-loop', 'eq3d', 'wiggers', 'guyton2d'];
+    for (var j = 0; j < 4; j++) { if (await page.$('#panel-view-' + j + ' option[value="' + ids[j] + '"]')) await page.selectOption('#panel-view-' + j, ids[j]); }
+    await page.waitForTimeout(600);
+    var ink = await panelsInk(page);
+    if (!inkOk(ink)) bad.push('重ね描きの図が空：' + JSON.stringify(ink));
+  }
+  if (P.errors.length) { bad.push('エラー ' + P.errors.slice(0, 2).join(' | ')); P.errors.length = 0; }
+  check(!bad.length, '記録 A・B を持ち越すと、名札・比較の表・記録の数値と状態・重ね描きの点が戻り、図が落ちない' + (bad.length ? '：' + bad.slice(0, 6).join('／') : ''));
+  // 時系列と曲線の点が無い記録（大きすぎて落とした形）
+  var lite = JSON.parse(snap);
+  (lite.snaps || []).forEach(function (q) { if (q.beat) delete q.beat.wave; q.curve = null; if (q.eq) { q.eq.guyton = null; q.eq.curve = null; } q.lite = true; });
+  await P.ctx.addInitScript(function (s2) { window.__hotRaw = s2; }, JSON.stringify(lite));
+  await page.reload();
+  await page.waitForFunction('window.__hemo && window.__hemo.store && window.__hemo.store.beat', null, { timeout: 30000 });
+  await idle(page); await page.waitForTimeout(800);
+  var ink2 = await panelsInk(page), nl = await page.evaluate(function () { return window.__hemo.store.snapshots.length; });
+  check(nl === 2 && inkOk(ink2) && !P.errors.length, '時系列・曲線の点の無い記録を持ち越しても、記録は残り、図は落ちない'
+    + (P.errors.length ? '：' + P.errors.slice(0, 2).join(' | ') : '（記録 ' + nl + '）'));
+  P.errors.length = 0;
+  // 古い形（記録なし）
+  var old = JSON.parse(snap); delete old.snaps;
+  await P.ctx.addInitScript(function (s3) { window.__hotRaw = s3; }, JSON.stringify(old));
+  await page.reload();
+  await page.waitForFunction('window.__hemo && window.__hemo.store && window.__hemo.store.beat', null, { timeout: 30000 });
+  await idle(page); await page.waitForTimeout(500);
+  var n0 = await page.evaluate(function () { return window.__hemo.store.snapshots.length; });
+  check(n0 === 0 && !P.errors.length, '古い形の持ち越し（記録なし）でも落ちない' + (P.errors.length ? '：' + P.errors.slice(0, 2).join(' | ') : ''));
+  await P.close();
 }
 
 /* ---------- 8. 長時間 ---------- */
@@ -1342,10 +1577,16 @@ async function testSvTile(browser) {
 /* 9i. 開いた直後と「基準に戻す」の直後で、数値の帯の文字が全部同じ */
 async function testOpenEqualsReset(browser) {
   var P = await open(browser), page = P.page;
+  /* 枠ごとに、隠れている枠も含めて比べる（innerText は隠れた枠を含まないので使わない）。
+   * 各枠：隠れているか・項目名・値・添え書き・差 */
   async function band() {
     return page.evaluate(function () {
       var r = document.getElementById('readout');
-      return r ? r.innerText.replace(/\s+/g, ' ').trim() : '';
+      if (!r) return '';
+      return Array.prototype.map.call(r.querySelectorAll('.tile'), function (t) {
+        var q = function (sel) { var x = t.querySelector(sel); return x ? x.textContent.replace(/\s+/g, ' ').trim() : ''; };
+        return (t.hidden ? '[隠]' : '') + q('.full') + '=' + q('.tile-val .n') + q('.tile-val .unit') + '/' + q('.tile-sub') + '/' + q('.tile-diff');
+      }).join(' | ');
     });
   }
   await page.evaluate(function () { window.__hemo.play(false); });
@@ -1353,7 +1594,15 @@ async function testOpenEqualsReset(browser) {
   await page.click('#btnReset');
   await idle(page);
   var b = await band();
-  check(a.length > 10 && a === b, '開いた直後と「基準に戻す」の直後で、数値の帯の文字が同じ' + (a === b ? '（' + a.slice(0, 60) + '…）' : '：開いた直後「' + a + '」／基準に戻した直後「' + b + '」'));
+  check(a.length > 10 && a === b, '開いた直後と「基準に戻す」の直後で、数値の帯の枠ごとの文字が同じ（隠れている枠も含む）' + (a === b ? '（' + a.slice(0, 60) + '…）' : '：開いた直後「' + a + '」／基準に戻した直後「' + b + '」'));
+  // 陽圧換気の病態を通ってから基準に戻しても同じ（隠れた脈圧変動の枠に前の値が残らない）
+  await page.evaluate(function () { window.__hemo.set('vent', 'ppv'); });
+  await page.evaluate(function () { return new Promise(function (r) { window.__hemo._ui.shell.settle(r); }); });
+  await idle(page);
+  await page.click('#btnReset');
+  await idle(page);
+  var c = await band();
+  check(a === c, '陽圧換気から「基準に戻す」の直後も、枠ごとの文字が開いた直後と同じ' + (a === c ? '' : '：開いた直後「' + a + '」／戻した直後「' + c + '」'));
   await P.close();
 }
 
@@ -1437,14 +1686,17 @@ async function testRefs(browser) {
     check(!P.errors.length, '読み込み時にコンソールのエラーが無い' + (P.errors.length ? '：' + P.errors.join(' | ') : ''));
     await P.close();
     if (want('presets')) await testPresets(browser);
+    if (want('presets') || want('collapse')) await testCollapse(browser);
     if (want('inter')) await testInterventions(browser);
     if (want('cases')) await testCases(browser);
+    if (want('cases') || want('caseonce')) await testCaseOnce(browser);
     if (want('patient')) await testPatient(browser, server);
     if (want('views')) await testViews(browser);
     if (want('dialogs')) await testDialogs(browser);
     if (want('widths')) await testWidths(browser);
     if (want('keys')) await testKeyboard(browser);
     if (want('hot')) await testHot(browser);
+    if (want('hot')) await testHotSnaps(browser);
     if (want('long')) await testLong(browser);
     if (want('equal')) await testEqual(browser);
     if (want('refs')) await testRefs(browser);

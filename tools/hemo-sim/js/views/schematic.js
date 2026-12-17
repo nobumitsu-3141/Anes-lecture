@@ -1109,15 +1109,114 @@
         var c = sd > 0 ? Math.max(cx, g.cx + vgap + wMax / 2) : Math.min(cx, g.cx - vgap - wMax / 2);
         return { n: n, cx: c, cy: cy, room: b.y1 - g.avY, vTxt: vTxt, w: wMax, bot: b.y1 };
       });
-      vRects.forEach(function (v) {
-        if (v.room < small * 1.4) return;
-        text(v.n[0], v.cx, v.cy, { align: 'center', weight: 600, size: big, color: th.ink, halo: false });
-        // 容量は心室の輪郭の内側に収まるときだけ（輪郭の線と重ねない）
-        if (showVol) {
-          var vr = rectOf(v.vTxt, v.cx, v.cy + small * 1.3, { align: 'center' }), poly = v.n[3] === 'LV' ? heart.lv : heart.rv;
-          var inside = [[vr.x, vr.y], [vr.x + vr.w, vr.y], [vr.x, vr.y + vr.h], [vr.x + vr.w, vr.y + vr.h]].every(function (q) { return inPoly(poly, q[0], q[1]); });
-          if (inside) text(v.vTxt, v.cx, v.cy + small * 1.3, { align: 'center', color: th.ink2, halo: false });
+      /* 心室の名前は消さない。自分の多角形の内側で、相手の多角形の外にある点を数点試して置く（文字の四角の四隅と辺の中点を、
+       * 輪郭の線の太さぶん外へ広げて調べる。相手の輪郭の頂点が四角に入るときも不可）。入らなければ、心房と同じように
+       * 心室の外側（下、次に外の横）に置き、短い引き出し線を付ける。容量の数字は内側に入るときだけ。 */
+      var mgn = lw * 1.6;
+      // 心膜の札の場所（輪の下の中央。心嚢液か心膜の圧があるとき）
+      var periSpot = null;
+      if (heart.peri && (num(eff.effusion, 0) > 0 || num(nw.pperi, 0) > 4)) {
+        ctx.font = font(env, small, 600); var pwd = ctx.measureText('心膜の圧 00.0 mmHg').width + 8;
+        var pyB0 = heart.peri.y + heart.peri.ry + lw;
+        periSpot = { x: heart.peri.x - pwd / 2, y: pyB0 - small, w: pwd, h: small * 1.28 * 2 + small * 0.4 };
+      }
+      function rectOk(r, own, other) {
+        var x0 = r.x - mgn, x1 = r.x + r.w + mgn, y0 = r.y - mgn, y1 = r.y + r.h + mgn, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+        var pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [xm, y0], [xm, y1], [x0, ym], [x1, ym]];
+        for (var q = 0; q < pts.length; q++) {
+          if (!inPoly(own, pts[q][0], pts[q][1])) return false;
+          if (inPoly(other, pts[q][0], pts[q][1])) return false;
         }
+        for (var k = 0; k < other.length; k += 2) if (other[k] >= x0 && other[k] <= x1 && other[k + 1] >= y0 && other[k + 1] <= y1) return false;
+        for (k = 0; k < own.length; k += 2) if (own[k] > x0 && own[k] < x1 && own[k + 1] > y0 && own[k + 1] < y1) return false;
+        return !overlapsAny(r) && inFrame(r);
+      }
+      vRects.forEach(function (v) {
+        var isLV = v.n[3] === 'LV', own = isLV ? heart.lv : heart.rv, other = isLV ? heart.rv : heart.lv, bx = v.n[1];
+        // 候補：これまでの位置 → 箱の中の格子（箱の中心に近い順）
+        var cands = [[v.cx, v.cy]], gi, gj;
+        for (gi = 1; gi <= 5; gi++) for (gj = 1; gj <= 5; gj++) cands.push([bx.x0 + (bx.x1 - bx.x0) * gi / 6, bx.y0 + (bx.y1 - bx.y0) * gj / 6]);
+        var c0x = (bx.x0 + bx.x1) / 2, c0y = bx.y0 + (bx.y1 - bx.y0) * 0.6;
+        var first = cands.shift();
+        cands.sort(function (a, b2) { return Math.hypot(a[0] - c0x, a[1] - c0y) - Math.hypot(b2[0] - c0x, b2[1] - c0y); });
+        cands.unshift(first);
+        var nameR = null, volR = null, at = null;
+        for (var ci = 0; ci < cands.length && !at; ci++) {
+          var cx2 = cands[ci][0], cy2 = cands[ci][1] + big * 0.35;
+          var rN = rectOf(v.n[0], cx2, cy2, { align: 'center', size: big, weight: 600 });
+          if (!rectOk(rN, own, other)) continue;
+          at = [cx2, cy2]; nameR = rN;
+          if (showVol) {
+            var rV = rectOf(v.vTxt, cx2, cy2 + small * 1.3, { align: 'center' });
+            if (rectOk(rV, own, other)) volR = rV;
+          }
+        }
+        if (at) {
+          text(v.n[0], at[0], at[1], { align: 'center', weight: 600, size: big, color: th.ink, halo: false });
+          if (volR) text(v.vTxt, at[0], at[1] + small * 1.3, { align: 'center', color: th.ink2, halo: false });
+          return;
+        }
+        // 外側：心室の下 → 外の斜め下 → 外の横（右室は左、左室は右）を、近い順に。文字の四角がどちらの心室の輪郭にも掛からない所。
+        // 引き出し線は、文字の四角の近い角から、心室の輪郭のいちばん近い頂点（相手の多角形の外のもの）へ
+        var sd2 = isLV ? 1 : -1, al2 = isLV ? 'left' : 'right';
+        function outsideOk(r) {
+          // 外側は、輪郭の線（滑らかな曲線で描くので多角形より少し外へ出る）から文字の 3 分の 1 ほど離す
+          var mo = Math.max(mgn, big * 0.35);
+          var x0 = r.x - mo, x1 = r.x + r.w + mo, y0 = r.y - mo, y1 = r.y + r.h + mo, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+          var pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [xm, y0], [xm, y1], [x0, ym], [x1, ym], [xm, ym]];
+          for (var q = 0; q < pts.length; q++) if (inPoly(own, pts[q][0], pts[q][1]) || inPoly(other, pts[q][0], pts[q][1])) return false;
+          var polys = [own, other, isLV ? heart.la : heart.ra, isLV ? heart.ra : heart.la];
+          for (var pi = 0; pi < polys.length; pi++) {
+            var pl = polys[pi]; if (!pl) continue;
+            for (var k = 0; k < pl.length; k += 2) if (pl[k] >= x0 && pl[k] <= x1 && pl[k + 1] >= y0 && pl[k + 1] <= y1) return false;
+          }
+          // 心膜の輪：心嚢液の中（輪の外壁の内側）に収まるのは可。外壁をまたぐのは不可
+          if (ring) {
+            var ox2 = ring.rx + lw * 1.2, oy2 = ring.ry + lw * 1.2, nIn = 0;
+            for (q = 0; q < 4; q++) if (Math.pow((pts[q][0] - ring.x) / ox2, 2) + Math.pow((pts[q][1] - ring.y) / oy2, 2) <= 1) nIn++;
+            if (nIn > 0 && nIn < 4) return false;
+          }
+          // 心タンポナーデなどで心膜の札（輪の下の中央、2 行）が入る場所は空けておく（あとで置く要の数値なので）
+          if (periSpot && r.x < periSpot.x + periSpot.w && periSpot.x < r.x + r.w && r.y < periSpot.y + periSpot.h && periSpot.y < r.y + r.h) return false;
+          for (var pq = 0; pq < placed.length; pq++) {
+            var qq = placed[pq];
+            if (r.x < qq.x + qq.w + gapX && qq.x < r.x + r.w + gapX && r.y < qq.y + qq.h && qq.y < r.y + r.h) return false;
+          }
+          return inFrame(r);
+        }
+        // 候補：近い所（大きい文字 → 狭い図では小さい文字）、それでも無ければ少し遠い所（大きい文字）
+        var cxB = (bx.x0 + bx.x1) / 2, outs = [];
+        function addOuts(dds, sz) {
+          dds.forEach(function (dd) {
+            outs.push([cxB + sd2 * sz * 0.3, bx.y1 + sz * dd + sz * 0.8, sz]);                        // 下
+            outs.push([(isLV ? bx.x1 : bx.x0) + sd2 * sz * dd * 0.6, bx.y1 + sz * dd * 0.6, sz]);        // 外の斜め下
+            outs.push([(isLV ? bx.x1 : bx.x0) + sd2 * sz * dd * 0.6, (bx.y0 + bx.y1) / 2 + sz * 0.35, sz]); // 外の横
+          });
+        }
+        addOuts([0.9, 1.4, 2.1], big);
+        if (small < big) addOuts([0.9, 1.4, 2.1], small);
+        addOuts([2.8, 3.6], big);
+        for (var oi = 0; oi < outs.length; oi++) {
+          var ox = outs[oi][0], oy = outs[oi][1], osz = outs[oi][2];
+          var rO = rectOf(v.n[0], ox, oy, { align: al2, size: osz, weight: 600 });
+          if (!outsideOk(rO)) continue;
+          // 引き出し線：文字の四角の中心にいちばん近い、自分の輪郭の頂点（相手の多角形の外）
+          var rcx = rO.x + rO.w / 2, rcy = rO.y + rO.h / 2, tgt = null, best = Infinity;
+          for (var k2 = 0; k2 < own.length; k2 += 2) {
+            if (inPoly(other, own[k2], own[k2 + 1])) continue;
+            var dd2 = Math.hypot(own[k2] - rcx, own[k2 + 1] - rcy);
+            if (dd2 < best) { best = dd2; tgt = [own[k2], own[k2 + 1]]; }
+          }
+          if (tgt) {
+            var lx = Math.max(rO.x, Math.min(rO.x + rO.w, tgt[0])), ly = Math.max(rO.y, Math.min(rO.y + rO.h, tgt[1]));
+            ctx.save(); ctx.strokeStyle = th.ink3; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(tgt[0], tgt[1]); ctx.stroke(); ctx.restore();
+          }
+          text(v.n[0], ox, oy, { align: al2, weight: 600, size: osz, color: th.ink, halo: true });
+          return;
+        }
+        // どこにも入らないときは、これまでの位置に地を敷いて描く（名前は消さない）
+        text(v.n[0], v.cx, v.cy, { align: 'center', weight: 600, size: big, color: th.ink, halo: true });
       });
       // 心房：名前は外側に
       var atr = [['右房', heart.b.RA, -1, beat.cvp], ['左房', heart.b.LA, 1, beat.lap]];

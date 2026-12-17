@@ -184,8 +184,8 @@ function contentChecks(page) {
       .then(function (id) {
         return page.waitForFunction('!window.__hemo.store.busy || window.__hemo.store.busy.kind !== "settle"', null, { timeout: 20000 })
           .then(function () { return page.waitForTimeout(300); })
-          .then(function () { return page.textContent('#stateName'); })
-          .then(function (name) { check(name.length > 0 && name !== '正常', '病態を当てられる（' + name + '・' + id + '）'); });
+          .then(function () { return page.evaluate(function () { var r = window.__hemo._ui.engine.state().preset; return [document.getElementById('stateName').textContent, r && r.id]; }); })
+          .then(function (r) { check(r[0].length > 0 && r[0] !== '正常' && r[1] === id, '病態を当てられる（名前 ' + r[0] + '・いまの状態の病態 ' + r[1] + '・' + id + '）'); });
       })
       .then(function () { return page.$$eval('#tabpanel-presets .card.on .chips .chip', function (n) { return n.length; }); })
       .then(function (n) { check(n >= 0, '選んだ病態に、基準と比べた向きの札が出る（' + n + ' 個）'); })
@@ -198,14 +198,15 @@ function contentChecks(page) {
           if (!seg) return null;
           var bs = seg.querySelectorAll('.btn');
           bs[bs.length - 1].click();
-          return bs[bs.length - 1].textContent;
+          return [bs[bs.length - 1].textContent, bs.length - 1];
         });
       })
-      .then(function (lab) {
-        if (!lab) { skip('段階の切り替え（段階が 1 つの病態）'); return null; }
+      .then(function (lb) {
+        if (!lb) { skip('段階の切り替え（段階が 1 つの病態）'); return null; }
+        var lab = lb[0];
         return page.waitForFunction('!window.__hemo.store.busy || window.__hemo.store.busy.kind !== "settle"', null, { timeout: 20000 })
-          .then(function () { return page.textContent('#stateName'); })
-          .then(function (name) { check(name.indexOf(lab) >= 0, '段階を選ぶと、上の帯の状態の名前に出る（' + name + '）'); });
+          .then(function () { return page.evaluate(function () { var r = window.__hemo._ui.engine.state().preset; return [document.getElementById('stateName').textContent, r && r.level]; }); })
+          .then(function (r) { check(r[0].indexOf(lab) >= 0 && r[1] === lb[1], '段階を選ぶと、いまの状態の段階が変わり、上の帯の状態の名前に出る（' + r[0] + '・段階 ' + r[1] + '）'); });
       })
       // 介入：入れると「いま効いている介入」に出て、外せる（病態が重ねた介入が残っていると紛れるので、先に基準へ戻す）
       .then(function () { return page.click('#btnReset'); })
@@ -216,7 +217,7 @@ function contentChecks(page) {
           var i, c;
           for (i = 0; i < cards.length; i++) {
             c = cards[i];
-            if (c.querySelector('.segmented')) { c.closest('details').open = true; c.querySelector('.card-pick').click(); return c.querySelector('.card-pick').textContent; }
+            if (c.querySelector('.segmented')) { c.closest('details').open = true; c.querySelector('.card-pick').click(); window.__lastInter = c.dataset.inter; return c.querySelector('.card-pick').textContent; }
           }
           return null;
         });
@@ -224,9 +225,14 @@ function contentChecks(page) {
       .then(function (name) {
         if (!name) { skip('入切の介入'); return null; }
         return page.waitForTimeout(300)
-          .then(function () { return page.$$eval('#activeMods .active-tag', function (ns) { return ns.map(function (n) { return n.textContent; }); }); })
-          .then(function (tags) {
-            check(tags.length === 1 && tags[0].indexOf(name) >= 0, 'いま効いている介入の一覧に出る（' + tags.join('・') + '）');
+          .then(function () { return page.evaluate(function () {
+            return { tags: Array.prototype.map.call(document.querySelectorAll('#activeMods .active-tag'), function (n) { return n.textContent; }),
+              on: Object.keys(window.__hemo._ui.engine.state().on), id: window.__lastInter, mods: Object.keys(window.__hemo.engine.mods()).length };
+          }); })
+          .then(function (r) {
+            var tags = r.tags;
+            check(tags.length === 1 && tags[0].indexOf(name) >= 0 && r.on.length === 1 && r.on[0] === r.id && r.mods >= 1,
+              'いま効いている介入の一覧に出て、いまの状態と計算の上乗せにも入る（' + tags.join('・') + '・' + r.on.join('・') + '）');
             return page.click('#tab-knobs');
           })
           .then(function () { return page.isVisible('#activeMods'); })
@@ -234,8 +240,8 @@ function contentChecks(page) {
             check(vis, 'タブを切り替えても、いま効いている介入が見える');
             return page.click('#activeMods .active-tag .btn');
           })
-          .then(function () { return page.isVisible('#activeMods'); })
-          .then(function (vis) { check(!vis, '一覧から介入を外せる'); });
+          .then(function () { return page.evaluate(function () { return [!!document.getElementById('activeMods').offsetParent && !document.getElementById('activeMods').hidden, Object.keys(window.__hemo._ui.engine.state().on).length, Object.keys(window.__hemo.engine.mods()).length]; }); })
+          .then(function (r) { check(!r[0] && r[1] === 0 && r[2] === 0, '一覧から介入を外せる（いまの状態と計算の上乗せからも消える：' + r[1] + '・' + r[2] + '）'); });
       })
       // 1 回ぶんの介入（bolus）は、押した回数が出る
       .then(function () { return page.click('#tab-presets'); })
@@ -248,7 +254,7 @@ function contentChecks(page) {
               c.closest('details').open = true;
               var b = c.querySelector('.card-pick');
               b.click(); b.click();
-              return c.querySelector('.count').textContent;
+              return c.querySelector('.count').textContent + '|' + (window.__hemo._ui.engine.state().counts[c.dataset.inter] || 0);
             }
           }
           return null;
@@ -256,7 +262,8 @@ function contentChecks(page) {
       })
       .then(function (count) {
         if (count == null) { skip('1 回ぶんの介入'); return null; }
-        check(/2/.test(count), '1 回ぶんの介入は、押した回数が出る（' + count + '）');
+        var cc = count.split('|');
+        check(/2/.test(cc[0]) && cc[1] === '2', '1 回ぶんの介入は、押した回数が出て、いまの状態の回数も 2（' + cc[0] + '・' + cc[1] + '）');
       })
       // 症例：始めて、最後まで進める
       .then(function () { return page.click('#tab-cases'); })
@@ -286,9 +293,22 @@ function runScenario(page, done) {
       return page.click('#tabpanel-cases .btn:has-text("変化を見る")')
         .then(function () { return page.waitForFunction('!window.__hemo.store.busy || window.__hemo.store.busy.kind !== "settle"', null, { timeout: 20000 }); })
         .then(function () { return page.waitForTimeout(150); })
-        .then(function () { return page.$$eval('#tabpanel-cases table.watch tbody tr', function (n) { return n.length; }); })
-        .then(function (n) {
-          if (done === 0) check(n >= 1, '「変化を見る」で、数値の前と後と差が出る（' + n + ' 行）');
+        .then(function () { return page.evaluate(function () {
+          // 表の行の数と、いまの状態が「始まりからこの段まで当てた状態」（HemoApply.stateAt）と同じか
+          var ui = window.__hemo._ui, e = ui.engine, host = document.getElementById('tabpanel-cases');
+          var title = (host.querySelector('.case-step-title') || {}).textContent || '', k = parseInt(title, 10) - 1;
+          var head = (host.querySelector('.case-title') || {}).textContent, sc = (ui.data.scenarios() || []).filter(function (x) { return x.title === head; })[0];
+          var same = false;
+          if (sc && k >= 0) {
+            var ref = window.HemoApply.stateAt(e.content(), sc, k, e.defaults), got = e.state();
+            var keys = function (o) { return JSON.stringify(Object.keys(o || {}).sort().map(function (q) { return [q, o[q]]; })); };
+            same = keys(ref.params) === keys(got.params) && keys(ref.counts) === keys(got.counts) && keys(ref.on) === keys(got.on);
+          }
+          return { n: host.querySelectorAll('table.watch tbody tr').length, same: same, step: k + 1 };
+        }); })
+        .then(function (r) {
+          if (done === 0) check(r.n >= 1, '「変化を見る」で、数値の前と後と差が出る（' + r.n + ' 行）');
+          if (!r.same) check(false, '症例の ' + r.step + ' 段目で、いまの状態が「始まりからこの段まで当てた状態」と違う');
           return runScenario(page, done + 1);
         });
     }
@@ -305,9 +325,9 @@ function runScenario(page, done) {
 function operations(page, errors) {
   console.log('操作');
   return page.click('#btnRun')
-    .then(function () { return page.getAttribute('#btnRun', 'aria-pressed'); })
-    .then(function (v) {
-      check(v === 'false', '一時停止できる');
+    .then(function () { return page.evaluate(function () { return [document.getElementById('btnRun').getAttribute('aria-pressed'), window.__hemo.store.running]; }); })
+    .then(function (r) {
+      check(r[0] === 'false' && r[1] === false, '一時停止できる（ボタンと store.running）');
       return page.click('#btnRun');
     })
     .then(function () { return page.selectOption('#speedSel', '4'); })
@@ -326,8 +346,8 @@ function operations(page, errors) {
     .then(function () { return page.waitForFunction('!window.__hemo.store.busy || window.__hemo.store.busy.kind !== "settle"', null, { timeout: 15000 }); })
     .then(function () { check(true, '落ち着くまで進められる'); })
     .then(function () { return page.click('#btnSnap'); })
-    .then(function () { return page.$$eval('#snapSlots .slot.filled', function (n) { return n.length; }); })
-    .then(function (n) { check(n === 1, '記録できる'); })
+    .then(function () { return page.evaluate(function () { return [document.querySelectorAll('#snapSlots .slot.filled').length, window.__hemo.store.snapshots.length]; }); })
+    .then(function (r) { check(r[0] === 1 && r[1] === 1, '記録できる（名札と store.snapshots）'); })
     .then(function () { return page.click('#btnCompare'); })
     .then(function () { return page.$$eval('#drawerBody table', function (n) { return n.length; }); })
     .then(function (n) { check(n >= 1, '記録の比較表が出る'); })
@@ -605,8 +625,11 @@ function operations(page, errors) {
       });
     })
     .then(function (labs) { check(labs.indexOf('全身への流量') < 0, '補助循環が無いときは、全身への流量の枠を出さない'); })
-    .then(function () { return page.textContent('#stateName'); })
-    .then(function (name) { check(name.indexOf('正常') === 0, '基準に戻せる（' + name + '）'); });
+    .then(function () { return page.evaluate(function () {
+      var st = window.__hemo._ui.engine.state(), n = function (o) { return Object.keys(o || {}).length; };
+      return [document.getElementById('stateName').textContent, n(st.params) + n(st.mods) + n(st.on) + n(st.counts) + (st.preset ? 1 : 0), window.__hemo.engine.params().ecmo];
+    }); })
+    .then(function (r) { check(r[0].indexOf('正常') === 0 && r[1] === 0 && !r[2], '基準に戻せる（名前 ' + r[0] + '・いまの状態の差 ' + r[1] + ' 個・補助循環 ' + r[2] + '）'); });
 }
 
 function layouts(page) {

@@ -158,6 +158,7 @@ module.exports = function (t, u) {
   t.section('脈圧変動が読めない理由を返す（第 1 版 F10）');
   [['無呼吸', {}, '無呼吸'], ['自発呼吸', { vent: 'spont' }, '自発呼吸'],
   ['心房細動＋陽圧換気', { rhythm: 'af', hr: 110, vent: 'ppv' }, '心房細動'],
+  ['心房細動＋自発呼吸', { rhythm: 'af', hr: 110, vent: 'spont' }, '心房細動'],
   ['回路を外す', { vent: 'ppv', disconnect: 1 }, '無呼吸']].forEach(function (c) {
     var s = u.settled(c[1], null, 160, 0.0008);
     t.ok(s.cycle.ppvValid === false && typeof s.cycle.ppvReason === 'string' &&
