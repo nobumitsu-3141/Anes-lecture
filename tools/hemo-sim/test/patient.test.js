@@ -776,6 +776,35 @@ ok(I.rapFromIvc(15, null).text.indexOf('モデルの仮定') >= 0 && I.rapFromIv
 
 // ------------------------------------------------------------------ 表（報告用）
 function row(cells, w) { return '| ' + cells.map(function (c, i) { return pad(c, w[i] || 6); }).join(' | ') + ' |'; }
+section('12. 逆流のつまみの範囲を 2.5 まで広げた（第 5 回の修正 F5）');
+/* 逆流量 60〜80 mL（Zoghbi 2017 で重症側）の入力は、つまみの上限が 1 のままでは
+ * 頭打ちになって合わせられなかった。僧帽弁逆流・大動脈弁逆流を 1 例ずつ、
+ * 侵襲の値がそろった入力（5.(a) と同じ作り方）で確かめる。 */
+[{ key: 'mr', knob: 2.2, lab: '僧帽弁逆流' }, { key: 'ar', knob: 2.0, lab: '大動脈弁逆流' }].forEach(function (c) {
+  var p = I.scaleParams(Sim.DEFAULTS, 1);
+  p[c.key] = c.knob; p.hr = 80; p.eesLv *= 0.85; p.stiffLv = 0.9;
+  var M = measureTruth(p), d = 2.0, inKey = c.key + 'Rvol';
+  var reg = c.key === 'mr' ? M.mrRvol : M.arRvol;
+  var lvotSv = c.key === 'mr' ? M.sv : M.svLvot;      // 大動脈弁逆流では流出路は「全体」
+  var o = O2.compute(M.flow, { hb: 13, sao2: 98, vo2: 125 * bsa(170, 70) });
+  ok(reg >= 60 && reg <= 80, c.lab + '：架空の患者の逆流量が 60〜80 mL（' + f(reg) + ' mL）');
+  var inp = { height: 170, weight: 70, sex: 'M', hr: rd(M.hr), hb: 13, spo2: 98,
+    lvedv: rd(M.edv), lvesv: rd(M.esv), lvotD: d, lvotVti: rd(lvotSv / (0.785 * d * d), 1),
+    artSbp: rd(M.sbp), artDbp: rd(M.dbp), artMap: rd(M.map), cvp: rd(M.rap, 1),
+    paSys: rd(M.paSys), paDia: rd(M.paDia), paMean: rd(M.paMean, 1), pcwp: rd(M.lap, 1),
+    tdCo: rd(M.co, 2), svo2: rd(o.svo2, 1), sao2: 98 };
+  inp[inKey] = rd(reg);
+  var r = fitT(inp), t = tgt(r, inKey);
+  ok(t && t.fitted && t.ok, c.lab + '：逆流量 ' + rd(reg) + ' mL の入力が許容幅の中で合う（再現 ' +
+    (t && t.reproduced) + ' mL、目標 ' + (t && t.target) + '、許容 ±' + (t && t.tolerance) + '）');
+  ok(r.params[c.key] > 1.02 && r.params[c.key] < 2.5,
+    c.lab + '：つまみが 1 を超え、上限 2.5 にも達しない値で合う（' + r.params[c.key].toFixed(3) +
+    '。上限 1 では頭打ちだった）');
+  ok(r.converged, c.lab + '：収束した（' + r.iterations + ' 回、' + r.ms + ' ミリ秒）');
+  var tm = timeOf(r);
+  ok(tm.ok, c.lab + '：所要時間 3 秒以内（' + r.ms + ' ミリ秒' + tm.note + '）');
+});
+
 console.log('\n=== (a) 侵襲的な値がそろった場合：入力｜再現値｜差 ===');
 tableA.forEach(function (x) {
   console.log('[' + x.c.name + '] ' + x.r.targets.filter(function (t) { return t.fitted; }).map(function (t) { return t.key + ' ' + t.target + '|' + t.reproduced + '|' + t.diff; }).join('  '));

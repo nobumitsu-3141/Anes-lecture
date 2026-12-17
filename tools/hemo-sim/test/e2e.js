@@ -244,6 +244,24 @@ async function testInterventions(browser) {
         var on = await page.evaluate(function (name) { return !!window.__hemo.engine.mods()[name]; }, it.name);
         var active = await page.evaluate(function () { return !document.getElementById('activeMods').hidden; });
         if (!on || !active) bad.push(it.name + ' 段階 ' + (lv + 1) + '：入っていない、または「いま効いている介入」に出ない');
+        // 入れたまま強さを変えたとき、いまの状態・上乗せの中身・押されている札が、選んだ強さになっている
+        if (levels > 1) {
+          var applied = await page.evaluate(function (a) {
+            var e = window.__hemo._ui.engine, st = e.state(), c = e.content(), def = null;
+            (c.interventions || []).forEach(function (x) { if (x.id === a.id) def = x; });
+            var one = def && (def.levels || [])[a.lv], m = (def && st.mods[def.name]) || {};
+            var same = !!one && JSON.stringify(m.mul || {}) === JSON.stringify(one.mul || {})
+              && JSON.stringify(m.add || {}) === JSON.stringify(one.add || {})
+              && JSON.stringify(m.cap || null) === JSON.stringify(one.cap || null);
+            var b = document.querySelectorAll('[data-inter="' + a.id + '"] .segmented .btn'), pressed = -1;
+            for (var q = 0; q < b.length; q++) if (b[q].getAttribute('aria-pressed') === 'true') pressed = q;
+            return { on: st.on[a.id], same: same, pressed: pressed };
+          }, { id: it.id, lv: lv });
+          if (applied.on !== lv || !applied.same || applied.pressed !== lv) {
+            bad.push(it.name + ' 段階 ' + (lv + 1) + '：入れたまま強さを変えても反映されない（いまの状態 ' + applied.on
+              + '・押されている札 ' + applied.pressed + '・中身の一致 ' + applied.same + '）');
+          }
+        }
         var fin = await readoutFinite(page);
         if (fin.length) bad.push(it.name + ' 段階 ' + (lv + 1) + '：' + fin.join('・'));
       }
@@ -729,19 +747,22 @@ async function testKeyboard(browser) {
 
 /* ---------- 7. 状態の持ち越し ---------- */
 
+/* 持ち越し（window.claude.hot）を模す初期化。7 と 9g で使う */
+var HOT_INIT = function () {
+  function load() {
+    var raw = window.__hotRaw || null;
+    if (!raw) { try { raw = sessionStorage.getItem('__hot'); } catch (e) { /* 無視 */ } }
+    return raw ? JSON.parse(raw) : {};
+  }
+  window.claude = { hot: { data: load(), snapshot: function (fn) { window.__hotSnap = fn; }, ready: function (cb) { setTimeout(function () { cb(load()); }, 30); } } };
+};
+
 async function testHot(browser) {
   section('7. 状態の持ち越し（window.claude.hot を模したもの）');
   /* 読み込み直しをまたいで持ち越しの中身を渡す。sessionStorage だけに頼ると、file:// で書いた直後に読み込み直したとき
    * 書き込みが間に合わず空になることがあった（4 回に 1 回ほど。画面の側ではなく試験の道具のふるまい）ので、
    * 読み込み直す前に addInitScript で window.__hotRaw にも置き、ready のときにそちらを先に読む。 */
-  var init = function () {
-    function load() {
-      var raw = window.__hotRaw || null;
-      if (!raw) { try { raw = sessionStorage.getItem('__hot'); } catch (e) { /* 無視 */ } }
-      return raw ? JSON.parse(raw) : {};
-    }
-    window.claude = { hot: { data: load(), snapshot: function (fn) { window.__hotSnap = fn; }, ready: function (cb) { setTimeout(function () { cb(load()); }, 30); } } };
-  };
+  var init = HOT_INIT;
   var P = await open(browser, { init: init });
   var page = P.page, C = await content(page);
   var p = C.presets.filter(function (x) { return x.levels >= 2; })[0];
@@ -962,7 +983,7 @@ function sameState(a, b) {
   Object.keys(mk).forEach(function (n) {
     var ma = (a.mods || {})[n], mb = (b.mods || {})[n];
     if (!ma || !mb) { diff.push('mods.' + n + ' 画面 ' + (ma ? 'あり' : 'なし') + ' / Node ' + (mb ? 'あり' : 'なし')); return; }
-    ['mul', 'add'].forEach(function (kind) {
+    ['mul', 'add', 'cap'].forEach(function (kind) {
       var ka = {}, kk;
       for (kk in (ma[kind] || {})) ka[kk] = 1;
       for (kk in (mb[kind] || {})) ka[kk] = 1;
@@ -1207,6 +1228,132 @@ async function testEqual(browser) {
     if (quit2) await quit2.click();
   }
   check(!P.errors.length, 'この確認のあいだ、コンソールのエラーが無い' + (P.errors.length ? '：' + P.errors.slice(0, 3).join(' | ') : ''));
+  await P.close();
+  await testEqualCap(browser);
+  await testSvTile(browser);
+  await testOpenEqualsReset(browser);
+}
+
+/* 9g. 上限（cap）つきの介入：アナフィラキシーの重い段にアトロピン「多」を重ねる。
+ * 画面の「いまの状態」（cap を含む）と数値が Node と一致し、持ち越し（読み込み直し）のあとも同じ。 */
+async function testEqualCap(browser) {
+  var C0 = CONTENT_N;
+  var pa = (C0.presets || []).filter(function (x) { return x.id === 'anaphylaxis'; })[0];
+  var at = (C0.interventions || []).filter(function (x) { return x.id === 'atropine'; })[0];
+  if (!pa || !at) { check(false, '9g：アナフィラキシーかアトロピンが内容に無い'); return; }
+  var lvP = pa.levels.length - 1, lvA = at.levels.length - 1;
+  var P = await open(browser, { init: HOT_INIT });
+  var page = P.page;
+  await page.evaluate(function () { window.__hemo.play(false); });
+  await tab(page, 'presets');
+  await openPreset(page, pa.id);
+  await page.click('[data-preset="' + pa.id + '"] .card-pick');
+  if (pa.levels.length > 1) await page.click('[data-preset="' + pa.id + '"] .level-row .segmented .btn:nth-child(' + (lvP + 1) + ')');
+  await idle(page);
+  await page.evaluate(function (s) {
+    var c = document.querySelector(s);
+    for (var d = c && c.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+  }, '[data-inter="' + at.id + '"]');
+  await page.click('[data-inter="' + at.id + '"] .segmented .btn:nth-child(' + (lvA + 1) + ')');
+  var on = await page.evaluate(function (id) { return document.querySelector('[data-inter="' + id + '"] .card-pick').getAttribute('aria-pressed'); }, at.id);
+  if (on !== 'true') await page.click('[data-inter="' + at.id + '"] .card-pick');
+  var got = await pageMetrics(page);
+  var ref = HemoApply.applyPreset(CONTENT_N, HemoApply.newState(), { id: pa.id, level: lvP });
+  HemoApply.setIntervention(CONTENT_N, ref, at.id, lvA, true);
+  var label = pa.name + '・' + pa.levels[lvP].label + '＋' + at.name + '・' + at.levels[lvA].label;
+  var capOk = got.state.mods && got.state.mods[at.name] && got.state.mods[at.name].cap;
+  var simCap = await page.evaluate(function (n) { var m = window.__hemo.engine.mods()[n]; return m && m.cap ? JSON.stringify(m.cap) : null; }, at.name);
+  var ds = sameState(got.state, ref);
+  check(!ds.length && !!capOk && !!simCap, label + 'で、画面の「いまの状態」と計算の上乗せに上限（cap）が入り、Node と同じ（計算の cap ' + simCap + '）'
+    + (ds.length ? '：' + ds.slice(0, 4).join('、') : ''));
+  var nm = nodeMetrics(ref);
+  var bad = sameNumbers(label, got.m, nm, relaxOf(ref));
+  check(!bad.length, label + 'の数値が Node と一致する（心拍数 画面 ' + got.m.hr.toFixed(1) + ' / Node ' + nm.hr.toFixed(1)
+    + '・平均動脈圧 ' + got.m.map.toFixed(1) + ' / ' + nm.map.toFixed(1) + '）' + (bad.length ? '：' + bad.slice(0, 4).join('／') : ''));
+  // 持ち越し：読み込み直したあとも cap が残り、数値が同じ
+  var snap = await page.evaluate(function () { return JSON.stringify(window.__hotSnap()); });
+  await page.evaluate(function (s) { sessionStorage.setItem('__hot', s); }, snap);
+  await P.ctx.addInitScript(function (s) { window.__hotRaw = s; }, snap);
+  await page.reload();
+  await page.waitForFunction('window.__hemo && window.__hemo.store && window.__hemo.store.beat');
+  await page.evaluate(function () { window.__hemo.play(false); });
+  var got2 = await pageMetrics(page);
+  var ds2 = sameState(got2.state, ref);
+  var bad2 = sameNumbers(label + '（持ち越しのあと）', got2.m, nm, relaxOf(ref));
+  check(!ds2.length && !bad2.length, label + 'を持ち越して読み込み直したあとも、状態（cap を含む）と数値が Node と同じ（心拍数 ' + got2.m.hr.toFixed(1) + '）'
+    + (ds2.length || bad2.length ? '：' + ds2.concat(bad2).slice(0, 4).join('／') : ''));
+  check(!P.errors.length, '9g のあいだ、コンソールのエラーが無い' + (P.errors.length ? '：' + P.errors.slice(0, 3).join(' | ') : ''));
+  await P.close();
+}
+
+/* 9h. 数値の帯の「1 回拍出量」（前へ出る量）× 心拍数 ÷ 1000 が、隣の心拍出量と 3% 以内で合う。
+ * 逆流があるときだけ「全部で …」を添える。補助循環は合うかどうかと添え書きを記録する（無理に合わせない）。 */
+async function testSvTile(browser) {
+  var P = await open(browser), page = P.page;
+  await page.evaluate(function () { window.__hemo.play(false); });
+  async function read() {
+    await idle(page);
+    return page.evaluate(function () {
+      var ui = window.__hemo._ui, d = window.__hemo.store.disp, T = ui.data.TILES, out = {};
+      T.forEach(function (t) { out[t.id] = { get: t.get(d, window.__hemo.store), sub: t.sub ? t.sub(d, window.__hemo.store) : '' }; });
+      return { tiles: out, hr: d.hr, co: d.co, svFwd: d.svFwd, svTotal: d.svTotal };
+    });
+  }
+  function fits(r) { return Math.abs(r.hr * r.svFwd / 1000 - r.co) <= 0.03 * r.co; }
+  var rows = [], bad = [];
+  var base = await read();
+  rows.push('基準 ' + base.tiles.sv.get + '「' + base.tiles.sv.sub + '」');
+  if (!fits(base) || base.tiles.sv.sub) bad.push('基準：' + JSON.stringify(base));
+  var ids = ['mitral-regurg', 'aortic-regurg', 'tricuspid-regurg'];
+  await tab(page, 'presets');
+  for (var i = 0; i < ids.length; i++) {
+    var has = await page.$('[data-preset="' + ids[i] + '"]');
+    if (!has) { bad.push(ids[i] + ' が無い'); continue; }
+    await openPreset(page, ids[i]);
+    await page.click('[data-preset="' + ids[i] + '"] .card-pick');
+    var r = await read();
+    var hrSv = r.hr * r.svFwd / 1000;
+    rows.push(ids[i] + ' 帯 ' + r.tiles.sv.get + '「' + r.tiles.sv.sub + '」 心拍数×前へ ' + hrSv.toFixed(2) + ' / 心拍出量 ' + r.co.toFixed(2));
+    if (!fits(r)) bad.push(ids[i] + '：心拍数×1 回拍出量 ' + hrSv.toFixed(2) + ' / 心拍出量 ' + r.co.toFixed(2));
+    var diff = Math.abs(r.svTotal - r.svFwd) > 2;
+    if (diff !== !!r.tiles.sv.sub) bad.push(ids[i] + '：添え書き「' + r.tiles.sv.sub + '」（差 ' + (r.svTotal - r.svFwd).toFixed(1) + '）');
+  }
+  console.log('    ' + rows.join('\n    '));
+  check(!bad.length, '数値の帯の 1 回拍出量（前へ出る量）× 心拍数が心拍出量と 3% 以内で合い、差があるときだけ「全部で」を添える'
+    + (bad.length ? '：' + bad.slice(0, 4).join('／') : ''));
+  // 補助循環：合うかどうかを記録する（判定には入れない）
+  var assist = await page.evaluate(function () {
+    var e = window.__hemo._ui.engine, out = [];
+    ['lvad', 'ecmo'].forEach(function (k) {
+      if (!e.has(k)) return;
+      e.resetAll(); e.set(k, k === 'lvad' ? 3 : 3); e.settleNow();
+      window.__hemo._ui.shell.afterBeat();
+      var d = window.__hemo.store.disp, t = window.__hemo._ui.data.TILES.filter(function (x) { return x.id === 'sv'; })[0];
+      out.push(k + '：帯 ' + t.get(d, window.__hemo.store) + '「' + t.sub(d, window.__hemo.store) + '」 心拍数×前へ ' + (d.hr * d.svFwd / 1000).toFixed(2)
+        + ' / 心拍出量 ' + d.co.toFixed(2) + ' / 全身への流量 ' + d.flow.toFixed(2));
+    });
+    return out;
+  });
+  console.log('    補助循環（記録のみ）：' + assist.join('／'));
+  check(!P.errors.length, '9h のあいだ、コンソールのエラーが無い' + (P.errors.length ? '：' + P.errors.slice(0, 3).join(' | ') : ''));
+  await P.close();
+}
+
+/* 9i. 開いた直後と「基準に戻す」の直後で、数値の帯の文字が全部同じ */
+async function testOpenEqualsReset(browser) {
+  var P = await open(browser), page = P.page;
+  async function band() {
+    return page.evaluate(function () {
+      var r = document.getElementById('readout');
+      return r ? r.innerText.replace(/\s+/g, ' ').trim() : '';
+    });
+  }
+  await page.evaluate(function () { window.__hemo.play(false); });
+  var a = await band();
+  await page.click('#btnReset');
+  await idle(page);
+  var b = await band();
+  check(a.length > 10 && a === b, '開いた直後と「基準に戻す」の直後で、数値の帯の文字が同じ' + (a === b ? '（' + a.slice(0, 60) + '…）' : '：開いた直後「' + a + '」／基準に戻した直後「' + b + '」'));
   await P.close();
 }
 

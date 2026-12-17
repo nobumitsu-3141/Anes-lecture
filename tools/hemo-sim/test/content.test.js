@@ -503,8 +503,14 @@ function valveBand(p, i) {
   const r = runState(st, { cycles: 4 });
   const v = r.beat.valves || {};
   const m = metrics(r);
+  // 逆流率は「逆流量 ÷ その弁を通る 1 回拍出量」。呼吸で拍ごとに揺れるので、
+  // 呼吸 1 周期ぶんの和どうしの比で測る（出典 zoghbi2017 の定義）。
+  const regAv = m.svTotal - m.svFwd;
   return { gradAv: v.av ? v.av.meanGrad : null, gradMv: v.mv ? v.mv.meanGrad : null,
-    rfAv: v.av ? v.av.regFrac : null, regAv: m.svTotal - m.svFwd, regMv: m.regMv, regTv: m.regTv };
+    rfAv: m.svTotal > 0 ? 100 * regAv / m.svTotal : null,
+    rfMv: m.svTotal > 0 ? 100 * m.regMv / m.svTotal : null,
+    rfTv: (m.regTv + m.svFwd) > 0 ? 100 * m.regTv / (m.regTv + m.svFwd) : null,
+    regAv: regAv, regMv: m.regMv, regTv: m.regTv };
 }
 function testValveSeverity() {
   const as = C.presets.find(function (p) { return p.id === 'aortic-stenosis'; });
@@ -517,12 +523,17 @@ function testValveSeverity() {
   });
   // 逆流：段の名前が「高度」なら指針の高度の基準（逆流量）を満たすこと、
   //       「軽度・中等度」なら高度の基準を満たさないこと
-  const regBands = { 'aortic-regurg': { key: 'regAv', severe: 60, mod: 30 },
-    'mitral-regurg': { key: 'regMv', severe: 60, mod: 30 },
-    'tricuspid-regurg': { key: 'regTv', severe: 45, mod: 30 } };
+  //       逆流率の区分（軽度 30% 未満・中等度 30〜49%・高度 50% 以上）は、指針が逆流率の閾値を
+  //       示している大動脈弁逆流・僧帽弁逆流だけで確かめる（三尖弁逆流は逆流量の閾値のみ確認ずみ）。
+  const regBands = { 'aortic-regurg': { key: 'regAv', rf: 'rfAv', severe: 60, mod: 30 },
+    'mitral-regurg': { key: 'regMv', rf: 'rfMv', severe: 60, mod: 30 },
+    'tricuspid-regurg': { key: 'regTv', rf: null, severe: 45, mod: 30 } };
   Object.keys(regBands).forEach(function (id) {
     const p = C.presets.find(function (q) { return q.id === id; });
     const cfg = regBands[id];
+    // 第 5 回：3 つとも「高度」の段を持つこと（逆流のつまみの範囲を 0〜2.5 に広げて作った）
+    ok(p.levels.some(function (lv) { return /高度/.test(lv.label); }),
+      p.name + '：指針の「高度」に当たる段がある');
     p.levels.forEach(function (lv, i) {
       const b = valveBand(p, i);
       const vol = b[cfg.key];
@@ -530,6 +541,12 @@ function testValveSeverity() {
       if (/高度/.test(lv.label)) ok(vol >= cfg.severe, where);
       else if (/中等度/.test(lv.label)) ok(vol >= cfg.mod && vol < cfg.severe, where);
       else ok(vol < cfg.mod, where);   // 軽度
+      if (!cfg.rf) return;
+      const rf = b[cfg.rf];
+      const w2 = p.name + ' ' + lv.label + '：名前と逆流率が指針の区分に合う（' + rf.toFixed(1) + '%）';
+      if (/高度/.test(lv.label)) ok(rf >= 50, w2);
+      else if (/中等度/.test(lv.label)) ok(rf >= 30 && rf < 50, w2);
+      else ok(rf < 30, w2);
     });
   });
   // 僧帽弁狭窄：弁口面積を出さないので、高度の段の平均圧較差が「ふつう 5〜10 mmHg を超える」ことだけ確かめる
@@ -661,6 +678,32 @@ function testPressorCaps() {
   });
 }
 
+// (g) 第 5 回：心拍数を上げる薬を、すでに頻脈の病態に重ねても暴走しないこと。
+//     アトロピンには上限（cap: { hr: 110 }）を入れてある。
+function testChronotropeOnTachycardia() {
+  const atr = C.interventions.find(function (q) { return q.id === 'atropine'; });
+  atr.levels.forEach(function (lv) {
+    ok(lv.cap && lv.cap.hr === 110, 'アトロピン ' + lv.label + '：心拍数の上限 110/分 が入っている',
+      JSON.stringify(lv.cap || null));
+  });
+  const spots = [{ id: 'anaphylaxis', level: 1 }, { id: 'sepsis', level: 0 }, { id: 'induction', level: 2 }];
+  ['atropine', 'ephedrine', 'epinephrine', 'dobutamine'].forEach(function (id) {
+    spots.forEach(function (sp) {
+      const st = newState();
+      applyPreset(C, st, { id: sp.id, level: sp.level });
+      setIntervention(C, st, id, 2, true);          // いちばん強い段
+      const r = runState(st, { cycles: 2 });
+      const m = metrics(r);
+      const where = '介入 ' + id + '/多 を ' + sp.id + '/' + sp.level + ' に重ねる';
+      ok(r.settleInfo.converged, where + '：落ち着く', 'beats ' + r.settleInfo.beats);
+      ok((r.sim.warnings || []).length === 0, where + '：警告が出ない');
+      ok(!r.sim.fault, where + '：fault が出ない');
+      ok(m.hr < 180, where + '：心拍数が 180/分 の上限に張りつかない', m.hr.toFixed(1) + '/分');
+      ok(m.map > 40, where + '：平均動脈圧が 40 mmHg を下回らない', m.map.toFixed(1) + ' mmHg');
+    });
+  });
+}
+
 function main() {
   const t0 = Date.now();
   testShape();
@@ -674,6 +717,7 @@ function main() {
   testPlasmaDilution();
   testTamponadeSigns();
   testPressorCaps();
+  testChronotropeOnTachycardia();
   const sec = ((Date.now() - t0) / 1000).toFixed(1);
   if (fails.length) {
     console.log('失敗 ' + fails.length + ' 件：');

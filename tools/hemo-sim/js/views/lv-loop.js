@@ -276,6 +276,16 @@
       for (var i = 0; i < X.n; i++) pts[i] = [X.V[i], disp(X, i)];
       return pts;
     }
+    /* ループを閉じてよいか。拍の頭と終わりの点を結ぶ線が、ループの中を横切るほど離れているときは閉じない。
+     * 速い心房細動では、拍の区切りが心室の収縮の途中に来る拍があり（前の拍の収縮が次の拍へはみ出す）、
+     * 閉じると収縮末期の角から拡張期の端へ斜めの直線が引かれるため。圧の差が 10 mmHg 以上かつ
+     * ループの圧の幅の 12% を超えたら開いたまま描く（基準・頻脈・ゆっくりの心房細動ではほぼ 0〜6 mmHg）。 */
+    function closable(X) {
+      var n = X.n;
+      if (n < 3) return true;
+      var dp = Math.abs(disp(X, n - 1) - disp(X, 0));
+      return !(dp >= 10 && dp > 0.12 * Math.max(1, X.pmax - X.pmin));
+    }
     function esDisp(X) { return tm ? X.esTm : X.es.p; }
     function edDisp(X) { return tm ? X.ed.p - X.extEd : X.ed.p; }
     function espvrAt(X, V) { return X.slope * (V - X.v0) + (tm ? 0 : X.extEs); }
@@ -415,7 +425,7 @@
     // 置ける隅が無ければ、図の上の行に 1 行で出す（入る項目だけ）
     var rows = tiny ? [] : makeRows(), boxCorner = null;
     if (!tiny) {
-      var closed = function (X) { var q = loopPts(X); q.push(q[0]); return q; };
+      var closed = function (X) { var q = loopPts(X); if (closable(X)) q.push(q[0]); return q; };
       var obst = [closed(A), espLine, dia, eaLine].concat(snaps.map(function (o) { return closed(o.A); }));
       var boxOpt = { size: env.fs * (small ? 0.78 : 0.84), maxW: (p.x1 - p.x0) * (small ? 0.62 : 0.5) };
       ['tr', 'tl', 'br', 'bl'].some(function (c) {
@@ -454,7 +464,7 @@
     // ---- エネルギー（ループの面積と、収縮末期の位置エネルギー）
     var peArea = NaN, peCentroid = null;
     if (energy && fin(A.slope) && A.rel) {
-      p.area(loopPts(A), { color: col, alpha: 0.2 });
+      if (closable(A)) p.area(loopPts(A), { color: col, alpha: 0.2 });
       // 収縮末期圧容積関係（無負荷容量 → 収縮末期の点）、収縮末期の容量で縦に下りて拡張末期圧容積関係、それに沿って無負荷容量へ戻る
       var vEs = A.es.v, pe = A.peTm.map(function (q) { return [q[0], q[1] + (tm ? 0 : (q[2] === 'es' ? A.extEs : A.extEd))]; });
       p.area(pe, { color: th.aux, alpha: 0.32 });
@@ -470,12 +480,12 @@
 
     // ---- 記録のループ
     snaps.forEach(function (o) {
-      p.line(loopPts(o.A), { color: th.snaps[o.k], dash: plot.SNAP_DASH[o.k], lw: env.lw * 1.15, close: true });
+      p.line(loopPts(o.A), { color: th.snaps[o.k], dash: plot.SNAP_DASH[o.k], lw: env.lw * 1.15, close: closable(o.A) });
     });
 
     // ---- いまのループ
     var cur = loopPts(A);
-    p.line(cur, { color: col, lw: env.lw * 1.8, close: true });
+    p.line(cur, { color: col, lw: env.lw * 1.8, close: closable(A) });
 
     // ---- 弁の開閉の印
     var showValveText = !small;
@@ -572,10 +582,24 @@
       }
       return bi >= 0 ? [A.V[bi], bv] : null;
     }
+    // 駆出の名前：圧が最高の時点が駆出の端に寄っているとき（速い心房細動などで、最高が収縮末期の角に来る）は、
+    // 角の注記や縦の線に掛からないよう、駆出の容量の中ほどに置く（容量で見て開放・閉鎖から 20% 以内なら）
+    function ejectAt(a, c) {
+      var at = extreme(a, c, true);
+      if (!at || a == null || c == null) return at;
+      var va = A.V[a], vc = A.V[c], span = Math.abs(va - vc);
+      if (!(span > 3)) return at;
+      var f = Math.abs(at[0] - va) / span;           // 容量で見た位置（0 ＝ 開放、1 ＝ 閉鎖）
+      if (f > 0.2 && f < 0.8) return at;
+      // 駆出の中で、容量が開放と閉鎖の中ほどにいちばん近い点
+      var len = (c - a + A.n) % A.n, vm = (va + vc) / 2, q, ii, bi = -1, bd = Infinity;
+      for (q = 0; q <= len; q++) { ii = (a + q) % A.n; if (Math.abs(A.V[ii] - vm) < bd) { bd = Math.abs(A.V[ii] - vm); bi = ii; } }
+      return bi >= 0 ? [A.V[bi], disp(A, bi)] : at;
+    }
     var phases = [
       { at: extreme(mk[k4], mk[k1], false), text: '充満', anchor: ['below', 'above', 'right', 'left'] },
       { at: between(mk[k1], mk[k2]), text: '等容収縮', anchor: ['right', 'left', 'above', 'below'] },
-      { at: extreme(mk[k2], mk[k3], true), text: '駆出', anchor: ['above', 'below', 'right', 'left'] },
+      { at: ejectAt(mk[k2], mk[k3]), text: '駆出', anchor: ['above', 'below', 'right', 'left'] },
       { at: between(mk[k3], mk[k4]), text: '等容弛緩', anchor: ['left', 'right', 'below', 'above'] }
     ];
     phases.forEach(function (ph) {

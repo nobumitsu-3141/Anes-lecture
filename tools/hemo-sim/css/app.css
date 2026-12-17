@@ -316,7 +316,9 @@ svg { display: block; }
   border: 1px solid var(--line-soft);
   border-radius: 999px;
   padding: 1px var(--sp-2);
-  max-width: 44ch;
+  /* 長い段の名前（例「急性肺塞栓：重い（収縮期血圧が 90 mmHg を下回る）＋反射 1」）でも上の帯が 2 段にならない幅で止める。
+     入りきらない分は末尾を「…」にする（全文は title と読み上げで伝わる）。 */
+  max-width: 30ch;
   min-width: 8em;             /* 状態の名前を先に残す（題名のほうを先に縮める） */
   overflow: hidden;
   text-overflow: ellipsis;

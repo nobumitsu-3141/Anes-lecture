@@ -91,6 +91,35 @@ module.exports = function (t, u) {
   t.ok(noTrace.lastBeat.valves.mv.tFwd > 0 && noTrace.lastBeat.valves.mv.tFwd < noTrace.T,
     '平均圧較差は順流のあいだ（' + noTrace.lastBeat.valves.mv.tFwd.toFixed(3) + ' 秒）だけで平均している');
 
+  t.section('逆流率の定義（第 5 回の修正 F1）');
+  /* 逆流率 ＝ 逆流量 ÷ 逆流のある弁を通る 1 回拍出量（心エコーの指針 Zoghbi 2017）。
+   * 模型では「その弁を順方向に通った量」が分母で、これは
+   * 「正味の前向きの 1 回拍出量 ＋ 逆流量」に等しい。 */
+  [['大動脈弁逆流', { ar: 1 }, 'av'], ['僧帽弁逆流', { mr: 1 }, 'mv'], ['三尖弁逆流', { tr: 1 }, 'tv']].forEach(function (c) {
+    var x = u.run(c[1]);
+    var v = x.valves[c[2]];
+    var want = v.reg / (v.net + v.reg);     // net ＝ 正味の前向きの 1 回拍出量
+    t.log(c[0] + '：逆流 ' + v.reg.toFixed(1) + ' mL、前向き ' + v.net.toFixed(1) +
+      ' mL、逆流率 ' + (v.regFrac * 100).toFixed(1) + '%（定義どおりなら ' + (want * 100).toFixed(1) + '%）');
+    t.ok(v.reg > 20 && Math.abs(v.regFrac - want) <= 0.01 * want,
+      c[0] + '：逆流率が「逆流量 ÷（正味の前向きの 1 回拍出量 ＋ 逆流量）」と 1% 以内で一致する');
+    t.ok(v.regFrac > 0.25, c[0] + '：つまみ 1 で逆流率が 25% を超える（' + (v.regFrac * 100).toFixed(0) + '%）');
+    // 逆流を入れていない弁は 0
+    var others = ['av', 'mv', 'tv', 'pv'].filter(function (k) { return k !== c[2]; });
+    t.ok(others.every(function (k) { return x.valves[k].regFrac < 0.02; }),
+      c[0] + '：逆流を入れていない弁の逆流率はほぼ 0（' +
+      others.map(function (k) { return k + ' ' + (x.valves[k].regFrac * 100).toFixed(1) + '%'; }).join('、') + '）');
+  });
+  // 逆流のつまみは計算の側では頭打ちにしていない（内容の担当が 0〜2.5 まで使う）
+  [['ar', 'av'], ['mr', 'mv'], ['tr', 'tv']].forEach(function (c) {
+    var p1 = {}, p2 = {};
+    p1[c[0]] = 1; p2[c[0]] = 2.5;
+    var a = u.run(p1), b = u.run(p2);
+    t.ok(b.valves[c[1]].reg > a.valves[c[1]].reg && isFinite(b.map) && b._s.warnings.length === 0,
+      c[0] + ' を 2.5 にしても頭打ちにならず、警告も出ない（逆流量 ' +
+      a.valves[c[1]].reg.toFixed(0) + ' → ' + b.valves[c[1]].reg.toFixed(0) + ' mL）');
+  });
+
   t.section('心房細動');
   var af = new Sim({ rhythm: 'af', hr: 100 });
   af.settle(120);

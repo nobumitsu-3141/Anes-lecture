@@ -58,6 +58,14 @@
     return o;
   }
   function fin(v) { return typeof v === 'number' && isFinite(v); }
+  /* 上乗せ（介入）の写し。項目を決め打ちにせず中身をそのまま深く写す（mul・add のほか cap なども落とさない）。
+   * mul・add が無ければ空の表を置く（計算の setMod が前提にしている形）。 */
+  function copyMod(m) {
+    var o = copyDeep(m);
+    if (!o.mul) o.mul = {};
+    if (!o.add) o.add = {};
+    return o;
+  }
 
   var engine = {
     Sim: null,
@@ -93,19 +101,21 @@
        * 「基準に戻す」・病態・症例の始まり・「数値から始める」は、この控えから計算を作り直してから当てる
        * （前の病態の血液の分布や反射の成分が残らない。docs/UI.md「落ち着かせ方」）。 */
       this.settleNow();
-      this.baseSnap = store.sim.snapshot();
       this.advance(6);     // 波形の記録を満たしてから開く（空の殻で開かない）
+      this.baseSnap = store.sim.snapshot();
+      /* 開いた直後の画面も「基準に戻す」と同じ道筋（控えから作り直して、基準の状態を当てて、落ち着かせる）で
+       * 作る。こうすると開いた直後と基準に戻した直後で、数値の帯の文字が同じになる（四捨五入の境目をまたがない）。
+       * 波形の記録（store.waves）は計算を作り直しても残る。 */
+      this.applyState(this.Apply.newState(), null, { fresh: true });
+      this.settleNow();
     },
 
     /* 控えておいた基準の状態から計算を作り直す。時刻と拍・周期の番号は前の計算から引き継ぐ
      * （経過の図と波形の時間軸を続けるため）。Sim.fromSnapshot は時刻 0 から始めるので、
-     * 拍と周期の始まりの時刻（beat.t0・_cyc.t0）も同じだけずらす。 */
+     * 計算の公式の入口 sim.rebaseClock で時刻と番号を付け替える（内部の拍・周期の始まりの時刻も一緒に動く）。 */
     freshSim: function () {
-      var old = store.sim, s = this.Sim.fromSnapshot(this.baseSnap, old.trace), off = old.t || 0;
-      s.t += off;
-      if (s.beat && fin(s.beat.t0)) s.beat.t0 += off;
-      if (s._cyc && fin(s._cyc.t0)) s._cyc.t0 += off;
-      s.beatCount = old.beatCount; s.cycleCount = old.cycleCount;
+      var old = store.sim, s = this.Sim.fromSnapshot(this.baseSnap, old.trace);
+      s.rebaseClock({ t: (old.t || 0) + s.t, beatCount: old.beatCount, cycleCount: old.cycleCount });
       store.sim = s;
       this.stepCarry = 0;
       this.beatSeen = s.beatCount; this.cycleSeen = s.cycleCount; this.ringSeen = s.beatCount;
@@ -129,7 +139,7 @@
         for (k in src.params) if (this.has(k)) st.params[k] = src.params[k];
         A.applyO2(st, src.o2);
         if (src.mods && typeof src.mods === 'object') {
-          for (k in src.mods) if (src.mods[k]) st.mods[k] = { mul: src.mods[k].mul || {}, add: src.mods[k].add || {} };
+          for (k in src.mods) if (src.mods[k]) st.mods[k] = copyMod(src.mods[k]);
         }
         if (src.preset && src.preset.id) st.preset = { id: String(src.preset.id), level: src.preset.level | 0 };
         if (src.on && typeof src.on === 'object') for (k in src.on) if (fin(src.on[k])) st.on[k] = src.on[k];
@@ -145,7 +155,7 @@
         }
         A.applyO2(st, d.o2);
         if (d.mods && typeof d.mods === 'object') {
-          for (k in d.mods) if (d.mods[k]) st.mods[k] = { mul: d.mods[k].mul || {}, add: d.mods[k].add || {} };
+          for (k in d.mods) if (d.mods[k]) st.mods[k] = copyMod(d.mods[k]);
         }
       } else return false;
       this.applyState(st, typeof d.base === 'string' ? d.base : null, { quiet: true, fresh: true });
@@ -212,7 +222,7 @@
       for (k in this.defaults) store.sim.set(k, this.defaults[k]);
       for (k in st.params) store.sim.set(k, st.params[k]);
       store.sim.mods = {};
-      for (k in st.mods) store.sim.setMod(k, { mul: st.mods[k].mul || {}, add: st.mods[k].add || {} });
+      for (k in st.mods) store.sim.setMod(k, copyMod(st.mods[k]));
       this.syncOxygen();
       var b = store.beat, r = store.o2;
       if (b && r) { b.cao2 = r.cao2; b.do2 = r.do2; b.vo2 = r.vo2; b.er = r.er; b.svo2 = r.svo2; }
@@ -577,12 +587,6 @@
      *   o.onTick()          1 コマ進めるたび
      *   o.onDone(info)      終わったとき（info ＝ sim.settleInfo ＋ ms：押してから終わるまでの実時間）
      *   o.onCancel()        やめたとき */
-    settleMaxBeats: function () {
-      var sim = store.sim, p = sim.p;
-      // 計算の既定と同じ規則（反射か心房細動があれば 200 拍、それ以外 80 拍）。sim.set のあとは
-      // sim.e が次のステップまで古いので、調律は p から読む。
-      return (sim.reflexGain() > 0 || p.rhythm === 'af' || sim.e.rhythm === 'af') ? 200 : 80;
-    },
     // ステップごとの記録（波形・拍）を、settleJob が直接呼ぶ sim.step にも付ける（終わったら外す）
     hookSteps: function (sim) {
       var self = this, base = Object.getPrototypeOf(sim).step;
@@ -594,10 +598,17 @@
       if (sim.fault) this.onFault(sim.fault);
       if (sim.beatCount !== this.beatSeen) this.sync(sim.cycleCount !== this.cycleSeen);
     },
-    // その場で最後まで（起動・基準に戻す。控えから作り直した直後は数拍で終わる）
+    /* その場で最後まで（起動・基準に戻す。控えから作り直した直後は数拍で終わる）。
+     * 落ち着くのが呼吸 1 周期より早いと、計算の換気のまとめ（sim.vent）がまだ作られていないことがある
+     * （呼吸周期が閉じたときに作られる）ので、そのときは呼吸 1 周期ぶんだけ足して進める。 */
     settleNow: function () {
       var sim = store.sim, unhook = this.hookSteps(sim);
-      try { sim.settleJob({ maxBeats: this.settleMaxBeats(), dt: DT }).step(); } finally { unhook(); }
+      try { sim.settleJob({ dt: DT }).step(); } finally { unhook(); }
+      if (!sim.vent) {
+        var rr = sim.e && fin(sim.e.rr) && sim.e.rr > 0 ? sim.e.rr : 12, guard = Math.ceil(60 / rr / DT) + 200;
+        unhook = this.hookSteps(sim);
+        try { while (!sim.vent && guard-- > 0) sim.step(DT); } finally { unhook(); }
+      }
       this.sync(true);
       return sim.settleInfo;
     },
@@ -605,7 +616,7 @@
       o = o || {};
       this.cancelSettle();
       var self = this, sim = store.sim, t0 = now();
-      var job = sim.settleJob({ maxBeats: this.settleMaxBeats(), dt: DT });
+      var job = sim.settleJob({ dt: DT });
       var run = this.settleRun = { job: job, o: o, sim: sim, t0: t0, frames: 0, maxChunk: 0 };
       var label = '落ち着くまで進めています';
       this.settleBusy = { label: label, ratio: 0, kind: 'settle' };

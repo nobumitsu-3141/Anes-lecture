@@ -577,7 +577,9 @@
       var opts = it.levels.map(function (L, i) { return { value: i, label: L.label || String(i + 1) }; });
       var seg = segmented(it.name + 'の強さ', opts, function (o) {
         state.modLevel[it.id] = o.value;
-        if (modOn(it)) toggleMod(it, true); else syncInterUi();
+        // 入れたまま強さを変えるときは、選んだ強さを明示して入れ直す
+        // （interLevel は「いま入っている強さ」を先に返すので、任せると変わらない）
+        if (modOn(it)) toggleMod(it, true, o.value); else syncInterUi();
       });
       card.appendChild(seg);
       interCards[it.id] = { card: card, btn: btn, seg: seg, count: count, it: it };
@@ -597,11 +599,12 @@
     return card;
   }
 
-  function toggleMod(it, on) {
-    var lv = on ? interLevel(it) : null;
+  // level：強さを明示して入れる（入れたまま強さを変えるとき）。省くと、いま入っている強さ、無ければ選んである強さ
+  function toggleMod(it, on, level) {
+    var lv = on ? (fin(level) ? clamp(level, 0, Math.max(0, (it.levels || []).length - 1)) : interLevel(it)) : null;
     engine().setInterventionById(it.id, lv, on);
     if (it.o2 && on) engine().applyOxygen(it.o2);
-    var one = (it.levels || [])[interLevel(it)];
+    var one = (it.levels || [])[on ? lv : interLevel(it)];
     // 強さの名前に括弧があっても重ねない（状態の名前と同じ「名前：強さ」の形）
     onParamChange((on ? '開始：' : '中止：') + it.name + (on && one && one.label && (it.levels || []).length > 1 ? '：' + one.label : ''));
     syncKnobs();
