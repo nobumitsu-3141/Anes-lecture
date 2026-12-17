@@ -334,7 +334,29 @@ var job = P.fitJob(inS), maxStep = 0, nStep = 0, prog = [];
 job = P.fitJob(inS, { onProgress: function (x) { prog.push(x); } });
 while (!job.done) { var t1 = Date.now(); job.step(); maxStep = Math.max(maxStep, Date.now() - t1); nStep++; }
 ok(strip(job.result) === strip(P.fit(inS)), 'fitJob を 1 回ずつ進めた結果は fit と完全に同じ');
-ok(maxStep < 200, 'step() 1 回の最大は ' + maxStep + ' ミリ秒（' + nStep + ' 回。目安 50 ミリ秒前後、200 未満）');
+ok(maxStep < 60, 'C4：step() 1 回の最大は ' + maxStep + ' ミリ秒（' + nStep + ' 回。区切りは 40 ミリ秒、判定は 60 未満）');
+// C4：区切り方を変えても結果は同じ（一括＝区切りなしと、小分け）
+(function () {
+  var slow = P.fitJob(inS, { msPerStep: 1000000 }), mxSlow = 0, nSlow = 0;
+  while (!slow.done) { var ta = Date.now(); slow.step(); mxSlow = Math.max(mxSlow, Date.now() - ta); nSlow++; }
+  ok(strip(slow.result) === strip(job.result),
+    'C4：時計で区切らずに進めた結果と、40 ミリ秒ずつ区切った結果が完全に一致（区切りなしの step() の最大 ' + mxSlow + ' ミリ秒、' + nSlow + ' 回）');
+  var fine = P.fitJob(inS, { msPerStep: 10 }), mxFine = 0;
+  while (!fine.done) { var tb = Date.now(); fine.step(); mxFine = Math.max(mxFine, Date.now() - tb); }
+  ok(strip(fine.result) === strip(job.result) && mxFine < 40,
+    'C4：10 ミリ秒ずつに細かく区切っても同じ結果（step() の最大 ' + mxFine + ' ミリ秒）');
+})();
+// C4：ほかの見本（心房細動・弁膜症・陽圧換気を含む）でも 1 歩が長くならない
+(function () {
+  var worst = 0, worstId = '';
+  P.samples.forEach(function (s) {
+    var j = P.fitJob(s.inputs), mx = 0;
+    while (!j.done) { var tc = Date.now(); j.step(); mx = Math.max(mx, Date.now() - tc); }
+    if (strip(j.result) !== strip(P.fit(s.inputs))) { ok(false, 'C4：見本「' + s.name + '」で小分けの結果が一括と違う'); }
+    if (mx > worst) { worst = mx; worstId = s.name; }
+  });
+  ok(worst < 60, 'C4：すべての見本で step() 1 回が 60 ミリ秒未満（最大 ' + worst + ' ミリ秒：' + worstId + '）');
+})();
 ok(prog.length > 2 && prog[prog.length - 1] === 1 && prog.every(function (x, i) { return i === 0 || x >= prog[i - 1]; }), '途中経過は 0〜1 で増えていき、最後は 1');
 var sig = { aborted: false }, j2 = P.fitJob(inS, { signal: sig }); j2.step(); j2.step(); sig.aborted = true; j2.step();
 ok(j2.done && j2.result && j2.result.aborted, 'signal.aborted で中止できる');
@@ -580,8 +602,42 @@ ok(espI.sources.indexOf('long2026') >= 0 && espI.sources.indexOf('chen2001') < 0
   'F6：収縮末期圧の精度の数値の出典は Long 2026（シミュレーションの値）で、ずれと一致限界も書く');
 var refBy = {}; P.references.forEach(function (r) { refBy[r.id] = r; });
 ok(refBy.narang2014.title === 'Inaccuracy of estimated resting oxygen uptake in the clinical setting' && refBy.narang2014.journal.indexOf('129') >= 0, 'F7：Narang 2014 の題名と巻');
-ok(['nibp2026', 'efick2025', 'ppvmeta2024'].every(function (k) { return refBy[k].authors.indexOf('未確認') < 0; }) && String(refBy.dehmer125.year).indexOf('未確認') >= 0 && refBy.chantler2008.level === '二次',
-  'F7：著者名を埋め、Dehmer の年は未確認、Chantler 2008 は二次とする');
+ok(['nibp2026', 'efick2025', 'chaves2024'].every(function (k) { return refBy[k].authors.indexOf('未確認') < 0; }) && refBy.chantler2008.level === '二次',
+  'F7：著者名を埋め、Chantler 2008 は二次とする');
+
+// C5：出典の id と約束（リンクは DOI・PubMed・PMC、年がある）
+ok(!refBy.ppvmeta2024 && refBy.chaves2024 && refBy.chaves2024.url.indexOf('39217370') >= 0,
+  'C5：脈波変動指標の出典は chaves2024（共通の出典一覧と同じ id）');
+ok(!refBy.openanesthesia && !refBy.dehmer125 && refBy.vo2bsa125 && refBy.vo2bsa125.year === 2026,
+  'C5：openanesthesia と dehmer125 を外し、125 mL/分/m² は年のある PMC の出典にした');
+ok(P.references.every(function (r) { return r.year && String(r.year).indexOf('未確認') < 0; }),
+  'C5：すべての出典に年がある');
+(function () {
+  var ids = {}, bad = [];
+  P.references.forEach(function (r) { ids[r.id] = 1; });
+  var seen = [];
+  function walk(o) {
+    if (!o || typeof o !== 'object' || seen.indexOf(o) >= 0) return;
+    seen.push(o);
+    if (Array.isArray(o.sources)) o.sources.forEach(function (s) { if (!ids[s]) bad.push(s); });
+    for (var k in o) walk(o[k]);
+  }
+  walk(P.derive({ height: 170, weight: 70, hr: 72, sbp: 118, dbp: 68, cvp: 6, paMean: 16, pcwp: 10, tdCo: 5, svo2: 70, hb: 12, pvi: 14, lvedv: 120, lvesv: 48, trV: 2.4, rvotVti: 18 }));
+  walk(P.fit({ height: 170, weight: 70, hr: 72, sbp: 118, dbp: 68, lvedv: 120, lvesv: 48, cvp: 6, paMean: 16, pcwp: 10, tdCo: 5.0 }));
+  ok(bad.length === 0, 'C5：注釈が引いている出典の id がすべて一覧にある' + (bad.length ? '（無い id：' + bad.join('、') + '）' : ''));
+})();
+// 体血管抵抗・肺血管抵抗の注釈は「出典なし（慣用の式）」と正直に書く
+(function () {
+  var dv = P.derive({ height: 170, weight: 70, hr: 72, sbp: 118, dbp: 68, cvp: 6, paMean: 16, pcwp: 10, tdCo: 5 });
+  var sv = item(dv, 'svr'), pv = item(dv, 'pvr');
+  ok(sv && sv.sources.length === 0 && sv.assumptions.join('／').indexOf('出典なし') >= 0,
+    'C5：体血管抵抗の注釈に出典を付けず、「出典なし（慣用の式）」と書く');
+  ok(pv && pv.sources.length === 0 && pv.assumptions.join('／').indexOf('出典なし') >= 0,
+    'C5：肺血管抵抗の注釈も同じ');
+  var vo = item(P.derive({ height: 170, weight: 70 }), 'vo2');
+  ok(vo && vo.sources.indexOf('vo2bsa125') >= 0 && vo.assumptions.join('／').indexOf('慣用の仮定') >= 0,
+    'C5：125 mL/分/m² は「慣用の仮定・原著は未確認」と書く');
+})();
 
 // F8：E/e′ の適用外
 var d8a = P.derive({ mitralE: 100, ePrimeLat: 8, mrRvol: 75 });

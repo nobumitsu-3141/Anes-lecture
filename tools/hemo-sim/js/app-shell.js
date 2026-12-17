@@ -263,9 +263,14 @@
     var items = [];
     var st = store.steady;
     if (st && st.settling) items.push({ cls: 'moving', text: '変化の途中（まだ落ち着いていません）', title: '周期平均の流量がまだ動いています。「落ち着くまで進める」で定常状態にできます。' });
+    // 反射の利得は、入っているあいだ、いつもこの場所に出す（病態が反射を動かしたことが分かるように）
+    var rtext = reflexText();
+    if (rtext) {
+      items.push({ cls: 'reflex gain', text: rtext,
+        title: '圧受容器反射の利得（0 で切、1 で健常な覚醒時。全身麻酔中の目安は 0.3〜0.5）。つまみの「反射の利得」と同じ値です。' });
+    }
     var parts = ui.engine.reflexParts ? ui.engine.reflexParts() : [];
     if (parts.length) {
-      items.push({ cls: 'reflex', text: '反射が働いています', title: '圧受容器反射が、つまみの値に上乗せしている分です。' });
       parts.forEach(function (p) {
         items.push({
           cls: 'reflex-part',
@@ -298,12 +303,21 @@
      5. 上の帯：進行・記録・その他のメニュー
      ============================================================ */
 
+  // 反射の利得（0〜1）を短く。0 や未設定なら空文字。
+  function reflexText() {
+    var r = ui.engine.params().reflex;
+    if (r === true) r = 1;
+    if (r === false || r == null) r = 0;
+    if (!(typeof r === 'number' && isFinite(r)) || r === 0) return '';
+    return '反射 ' + (Math.round(r * 100) / 100);
+  }
+
   function scenarioName() {
-    var mods = Object.keys(ui.engine.mods()), r = ui.engine.params().reflex;
+    var mods = Object.keys(ui.engine.mods()), r = reflexText();
     return store.scenario.base
       + (store.scenario.adjusted ? '（調整）' : '')
       + (mods.length ? '＋' + mods.join('＋') : '')
-      + (r ? (r < 0.8 ? '＋反射（弱い）' : '＋反射') : '');
+      + (r ? '＋' + r : '');
   }
 
   function syncTopbar() {
@@ -348,18 +362,26 @@
     if (!badge) return;
     var c = store.eq && store.eq.curve, err = store.curveInfo.error;
     if (c && c.pending) {
+      // 文字は出さず、小さな印だけにする（同じ知らせは 3 次元の図の中にある。K4）
       var b = store.busy && store.busy.kind === 'curve' ? store.busy : null;
-      badge.textContent = '曲線を計算中' + (b ? ' ' + Math.round(b.ratio * 100) + '%' : '');
+      badge.textContent = '';
       badge.hidden = false;
       badge.classList.remove('err');
-      badge.title = '統合心拍出量曲線を計算し直しています。そのあいだ、図には前の曲線が薄く出ます。';
+      badge.classList.add('dot');
+      badge.title = '統合心拍出量曲線を計算し直しています'
+        + (b ? '（' + Math.round(b.ratio * 100) + '%）' : '') + '。そのあいだ、図には前の曲線が薄く出ます。';
+      badge.setAttribute('aria-label', badge.title);
     } else if (err) {
-      badge.textContent = '曲線を求められませんでした';
-      badge.title = err;
+      badge.textContent = '曲線なし';
+      badge.title = '統合心拍出量曲線を求められませんでした：' + err;
+      badge.setAttribute('aria-label', badge.title);
       badge.classList.add('err');
+      badge.classList.remove('dot');
       badge.hidden = false;
     } else {
       badge.hidden = true;
+      badge.classList.remove('dot');
+      badge.removeAttribute('aria-label');
     }
   }
 
@@ -906,17 +928,37 @@
     if (ui.controls && ui.controls.renderOxyNumbers) ui.controls.renderOxyNumbers();
   }
 
-  // スペース・ピリオドの短縮キーを横取りしてよいか（操作できる要素にフォーカスがあるときは横取りしない）
-  function isInteractive(t) {
+  /* 近道（ショートカット）を横取りしてよいか（K13）。
+   *   ・文字を打てる欄（input の text・number・search など、textarea、select、contenteditable）では横取りしない
+   *   ・図の canvas は、図が自分のキー操作を持つので横取りしない
+   *   ・ボタンにフォーカスがあっても近道は働く。ただし Space と Enter はボタンのものを優先する
+   *   ・修飾キー（Ctrl・Alt・Meta）つきは横取りしない（呼ぶ側で見る）
+   *   ・ダイアログが開いているあいだは、ダイアログのキーだけ（呼ぶ側で見る） */
+  var TYPE_INPUT = /^(text|search|number|email|tel|url|password|date|time|datetime-local|month|week)$/;
+  function isTypingTarget(t) {
     if (!t || t === document.body || t === document.documentElement) return false;
     if (t.isContentEditable) return true;
     var tag = t.tagName;
-    if (/^(INPUT|SELECT|TEXTAREA|BUTTON|SUMMARY|A|OPTION|OUTPUT|LABEL)$/.test(tag)) return true;
-    var role = t.getAttribute && t.getAttribute('role');
-    if (role && /^(tab|button|link|menuitem|checkbox|radio|slider|switch|option)$/.test(role)) return true;
-    if (t.hasAttribute && t.hasAttribute('tabindex') && t.tabIndex >= 0) return true;
+    if (tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION') return true;
+    if (tag === 'INPUT') return TYPE_INPUT.test((t.getAttribute('type') || 'text').toLowerCase());
     return false;
   }
+  // そのキーを、いまのフォーカスで横取りしてよいか
+  function canShortcut(t, key) {
+    if (isTypingTarget(t)) return false;
+    if (t && t.tagName === 'CANVAS') return false;                 // 図のキー操作を邪魔しない
+    if (key === ' ' || key === 'Enter' || key === 'Spacebar') {
+      // Space と Enter は、押せる要素のもの（ボタン・リンク・折りたたみの見出し）を優先する
+      if (!t || t === document.body || t === document.documentElement) return true;
+      if (/^(BUTTON|SUMMARY|A|LABEL)$/.test(t.tagName)) return false;
+      var role = t.getAttribute && t.getAttribute('role');
+      if (role && /^(button|link|menuitem|tab|checkbox|radio|switch|option)$/.test(role)) return false;
+      if (t.tagName === 'INPUT') return false;                     // 連続した切り替え・チェックなど
+    }
+    return true;
+  }
+  // 旧の名前（ほかから読まれていたときのために残す）
+  function isInteractive(t) { return isTypingTarget(t); }
 
   /* ページ全体の近道。入力欄・ボタン・図（キー操作を持つ canvas）にフォーカスがあるときは横取りしない。
    * 「使い方」のダイアログに同じ表を出す。 */
@@ -938,8 +980,8 @@
         return;
       }
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      if (isInteractive(ev.target)) return;
       var k = ev.key;
+      if (!canShortcut(ev.target, k)) return;
       if (k === ' ') { ev.preventDefault(); ui.api.play(!store.running); ui.draw(true); }
       else if (k === '.') { ev.preventDefault(); ui.api.stepBeat(); }
       else if (k === 's' || k === 'S') { ev.preventDefault(); settle(function () { toast('落ち着くまで進めました。'); }); }
@@ -978,6 +1020,7 @@
     takeSnapshot: takeSnapshot, removeSnapshot: removeSnapshot, settle: settle,
     openDrawer: openDrawer, closeDrawer: closeDrawer, refreshDrawer: refreshDrawer, syncDrawerTabs: syncDrawerTabs,
     afterBeat: afterBeat, wireGlobal: wireGlobal, isNarrow: isNarrow, isInteractive: isInteractive,
+    isTypingTarget: isTypingTarget, canShortcut: canShortcut,
     dialogOpen: function () { return dialogStack.length > 0; }
   };
 })();

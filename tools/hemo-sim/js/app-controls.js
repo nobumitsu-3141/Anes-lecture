@@ -12,8 +12,14 @@
   function toast(t) { ui.shell.toast(t); }
   function fin(v) { return typeof v === 'number' && isFinite(v); }
 
-  // 画面の持ち越し（選んでいる病態と段階、介入の強さ、1 回ぶんの介入を押した回数）
-  var state = { presetId: null, level: 0, modLevel: {}, bolus: {}, scenario: null };
+  /* 画面の持ち越し。
+   * 選んでいる病態と段階・入っている介入と段階・1 回ぶんの介入を押した回数は、
+   * 「いまの状態」（engine.state()。js/content/apply.js の形）が持っている。ここには持たない。
+   * modLevel は「まだ入れていない介入のカードで選んである強さ」だけ（入れると状態の側に移る）。 */
+  var state = { modLevel: {}, scenario: null };
+  function appState() { return engine().state(); }
+  function HA() { return window.HemoApply; }
+  function appContent() { return engine().content(); }
 
   /* ============================================================
      0. 小さな部品
@@ -235,8 +241,10 @@
     range.onchange = function () { mark(c.lab + ' → ' + parseFloat(range.value).toFixed(c.d) + (c.unit ? ' ' + c.unit : '')); };
     rail.appendChild(range);
     // 基準値の目印（溝の下の小さな三角。文字は出さず、意味は title と読み上げで伝える）
-    var base = engine().defaultOf(c.key) * k;
-    if (base >= c.min && base <= c.max) {
+    // 基準が「未設定」（null。反射の目標の上書きなど）のつまみは、目印を出さない
+    var unset = engine().defaultOf(c.key) == null;
+    var base = unset ? NaN : engine().defaultOf(c.key) * k;
+    if (!unset && base >= c.min && base <= c.max) {
       var markEl = el('i', 'base-mark');
       markEl.style.setProperty('--at', String((base - c.min) / (c.max - c.min)));
       markEl.title = '基準値 ' + base.toFixed(c.d) + (c.unit ? ' ' + c.unit : '');
@@ -244,9 +252,10 @@
       range.setAttribute('aria-description', '基準値は ' + base.toFixed(c.d) + (c.unit ? ' ' + c.unit : ''));
     }
     track.appendChild(rail);
-    var reset = el('button', 'reset', '基準へ');
+    var reset = el('button', 'reset', unset ? '未設定へ' : '基準へ');
     reset.type = 'button';
-    reset.title = c.lab + 'を基準値（' + base.toFixed(c.d) + (c.unit ? ' ' + c.unit : '') + '）に戻す';
+    reset.title = unset ? c.lab + 'を未設定（既定の目標を使う）に戻す'
+      : c.lab + 'を基準値（' + base.toFixed(c.d) + (c.unit ? ' ' + c.unit : '') + '）に戻す';
     reset.setAttribute('aria-label', reset.title);
     reset.onclick = function () {
       engine().set(c.key, engine().defaultOf(c.key));
@@ -261,10 +270,20 @@
     return row2;
   }
 
-  function isBase(c, ui1) { return Math.abs(ui1 - engine().defaultOf(c.key) * (c.k || 1)) < (c.step || 1e-6) / 2; }
+  function isBase(c, ui1) {
+    var d = engine().defaultOf(c.key);
+    if (d == null) return ui1 == null;
+    return Math.abs(ui1 - d * (c.k || 1)) < (c.step || 1e-6) / 2;
+  }
 
   function showKnobValue(c, out, v) {
     clear(out);
+    if (v == null || !fin(v)) {
+      out.appendChild(document.createTextNode('未設定'));
+      out.title = '未設定（既定の目標を使います）';
+      return;
+    }
+    out.removeAttribute('title');
     out.appendChild(document.createTextNode(v.toFixed(c.d)));
     if (c.unit) out.appendChild(el('span', 'unit', c.unit));
     // 1 回換気量は mL/kg も添える
@@ -279,6 +298,11 @@
         Array.prototype.forEach.call(e.seg.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === String(v))); });
       } else if (e.cb) {
         e.cb.checked = !!v;
+      } else if (v == null) {
+        // 未設定（反射の目標の上書きなど）：溝は下端に置き、値は「未設定」と出す
+        e.range.value = c.min;
+        showKnobValue(c, e.out, null);
+        e.row.classList.add('off');
       } else {
         e.range.value = v * (c.k || 1);
         showKnobValue(c, e.out, v * (c.k || 1));
@@ -411,61 +435,70 @@
     return card;
   }
 
+  // いま下敷きにしている病態（「いまの状態」が持っている）
+  function currentPresetRef() { return appState().preset; }
+  function currentPresetId() { var r = currentPresetRef(); return r ? r.id : null; }
+
   function levelOf(p) {
-    var n = (p.levels || []).length;
+    var n = (p.levels || []).length, r = currentPresetRef();
     if (!n) return 0;
-    return clamp(state.presetId === p.id ? state.level : (fin(p.defaultLevel) ? p.defaultLevel : 0), 0, n - 1);
+    return clamp(r && r.id === p.id ? r.level : (fin(p.defaultLevel) ? p.defaultLevel : 0), 0, n - 1);
   }
 
   function pickPreset(p, keepLevel) {
     var lv = keepLevel != null ? keepLevel : levelOf(p);   // 段階は、選ぶ前の状態で決める
-    state.presetId = p.id;
-    state.level = lv;
-    state.bolus = {};
     state.modLevel = {};
-    applyCurrentPreset(p);
-    syncPresetUi();
-    syncKnobs();
-    syncActive();
+    applyPresetLevel(p, lv);
   }
 
   function presetName(p, lv) {
     var one = (p.levels || [])[lv] || {};
     var many = (p.levels || []).length > 1;
-    return p.name + (many && one.label ? '（' + one.label + '）' : '');
+    // 「出血（中くらい（約 800 mL））」のような二重の括弧にしない
+    var label = one.label ? String(one.label).replace(/（/g, '：').replace(/）/g, '') : '';
+    return p.name + (many && label ? '（' + label + '）' : '');
   }
 
-  function applyCurrentPreset(p) {
-    var lv = clamp(state.level, 0, Math.max(0, (p.levels || []).length - 1));
-    var one = (p.levels || [])[lv] || { set: {} };
-    var name = presetName(p, lv);
-    engine().applyPresetFull(one, name);
+  // その段階の換気と反射を短く（カードと上の帯のために）
+  function ventReflexText(one) {
+    var v = (one && one.vent && one.vent.vent) || (one && one.set && one.set.vent) || 'none';
+    var r = one && one.set && fin(one.set.reflex) ? one.set.reflex : 0;
+    var vt = v === 'ppv' ? '陽圧換気' : v === 'spont' ? '自発呼吸' : '換気なし';
+    return vt + '・' + (r ? '反射 ' + r : '反射なし');
+  }
+
+  // 病態の段階を当てる（当て方は HemoApply。画面には写しを持たない）
+  function applyPresetLevel(p, lv) {
+    var n = Math.max(0, (p.levels || []).length - 1);
+    var level = clamp(lv, 0, n);
+    var name = presetName(p, level);
+    engine().applyPresetRef({ id: p.id, level: level }, name);
+    syncPresetUi();
+    syncKnobs();
+    syncActive();
     ui.shell.syncTopbar();
     onParamChange(null);
     // 落ち着くまで進める（進み具合は上の帯のボタンに出る）
     ui.shell.settle(function () {
-      toast(name + ' にしました。落ち着いたところで止めています。');
+      toast(name + 'にしました。落ち着いたところで止めています。');
       syncKnobs();
     });
   }
 
   function syncPresetUi() {
-    var id;
+    var id, cur = currentPresetRef();
     for (id in presetCards) {
-      var c = presetCards[id], on = state.presetId === id;
+      var c = presetCards[id], on = !!cur && cur.id === id;
       c.btn.setAttribute('aria-pressed', String(on));
       c.card.classList.toggle('on', on);
       clear(c.body);
       if (!on) continue;
-      var p = c.preset, lv = clamp(state.level, 0, Math.max(0, (p.levels || []).length - 1));
+      var p = c.preset, lv = clamp(cur.level, 0, Math.max(0, (p.levels || []).length - 1));
       var one = (p.levels || [])[lv] || {};
       if ((p.levels || []).length > 1) {
         var opts = p.levels.map(function (L, i) { return { value: i, label: L.label || String(i + 1) }; });
         var seg = segmented(p.name + 'の段階', opts, function (o) {
-          state.level = o.value;
-          applyCurrentPreset(p);
-          syncPresetUi();
-          syncKnobs();
+          applyPresetLevel(p, o.value);
         });
         Array.prototype.forEach.call(seg.children, function (b, i) { b.setAttribute('aria-pressed', String(i === lv)); });
         var row = el('div', 'level-row');
@@ -473,6 +506,7 @@
         row.appendChild(seg);
         c.body.appendChild(row);
       }
+      c.body.appendChild(el('p', 'card-vent', ventReflexText(one)));
       if (one.note) c.body.appendChild(el('p', 'card-note', one.note));
       if (p.expect && p.expect.length) {
         var chips = el('div', 'chips');
@@ -507,12 +541,14 @@
     });
   }
 
-  function modOn(it) { return !!engine().mods()[it.name]; }
+  // 入っている介入と段階は「いまの状態」の on が持つ（病態を当て直すと消える）
+  function modOn(it) { return appState().on[it.id] != null; }
 
   function interLevel(it) {
-    var n = (it.levels || []).length;
+    var n = (it.levels || []).length, on = appState().on[it.id];
     if (!n) return 0;
-    return clamp(state.modLevel[it.id] != null ? state.modLevel[it.id] : (fin(it.defaultLevel) ? it.defaultLevel : 0), 0, n - 1);
+    var lv = fin(on) ? on : (state.modLevel[it.id] != null ? state.modLevel[it.id] : (fin(it.defaultLevel) ? it.defaultLevel : 0));
+    return clamp(lv, 0, n - 1);
   }
 
   function interCard(it) {
@@ -557,26 +593,31 @@
     return card;
   }
 
-  function levelMod(it) {
-    var one = (it.levels || [])[interLevel(it)] || {};
-    return { mul: one.mul || {}, add: one.add || {} };
-  }
-
   function toggleMod(it, on) {
-    engine().setMod(it.name, on ? levelMod(it) : null);
-    var lv = (it.levels || [])[interLevel(it)];
-    onParamChange((on ? '開始：' : '中止：') + it.name + (on && lv && lv.label && (it.levels || []).length > 1 ? '（' + lv.label + '）' : ''));
+    var lv = on ? interLevel(it) : null;
+    engine().setInterventionById(it.id, lv, on);
     if (it.o2 && on) engine().applyOxygen(it.o2);
+    var one = (it.levels || [])[interLevel(it)];
+    onParamChange((on ? '開始：' : '中止：') + it.name + (on && one && one.label && (it.levels || []).length > 1 ? '（' + one.label + '）' : ''));
     syncKnobs();
     syncInterUi();
     syncActive();
     ui.shell.syncTopbar();
   }
 
+  // 名前（sim.mods のキー）から介入を外す（「いま効いている介入」の「外す」）
+  function dropModByName(name) {
+    var list = ui.data.interventions() || [], it = null;
+    list.forEach(function (x) { if (x.name === name) it = x; });
+    if (it) engine().setInterventionById(it.id, null, false);
+    else { engine().setMod(name, null); engine().applyState(appState(), null); }
+    onParamChange('中止：' + name);
+    syncKnobs(); syncInterUi(); syncActive(); ui.shell.syncTopbar();
+  }
+
   function doBolus(it) {
-    engine().applyBolus(it.apply, it.o2);
-    state.bolus[it.id] = (state.bolus[it.id] || 0) + 1;
-    onParamChange(it.name + '（' + state.bolus[it.id] + ' 回目）');
+    engine().applyBolusById(it.id);
+    onParamChange(it.name + '（' + (appState().counts[it.id] || 1) + ' 回目）');
     syncKnobs();
     syncInterUi();
     syncActive();
@@ -587,7 +628,7 @@
     for (id in interCards) {
       var c = interCards[id], it = c.it;
       if (it.kind === 'bolus') {
-        var n = state.bolus[it.id] || 0;
+        var n = appState().counts[it.id] || 0;
         c.count.textContent = n ? '× ' + n : '';
         c.card.classList.toggle('on', n > 0);
       } else {
@@ -606,7 +647,7 @@
   /* ---- いま効いている介入の一覧（タブを切り替えても見える） ---- */
 
   function activeList() {
-    var mods = engine().mods(), list = ui.data.interventions() || [], out = [], byName = {};
+    var mods = engine().mods(), st = appState(), list = ui.data.interventions() || [], out = [], byName = {};
     list.forEach(function (it) { byName[it.name] = it; });
     Object.keys(mods).forEach(function (name) {
       var it = byName[name], lv = it ? (it.levels || [])[interLevel(it)] : null;
@@ -617,7 +658,7 @@
       });
     });
     list.forEach(function (it) {
-      var n = state.bolus[it.id] || 0;
+      var n = st.counts[it.id] || 0;
       if (it.kind === 'bolus' && n) out.push({ name: it.id, label: it.name + ' × ' + n, kind: 'bolus' });
     });
     return out;
@@ -639,11 +680,7 @@
         var x = el('button', 'btn small quiet', '外す');
         x.type = 'button';
         x.setAttribute('aria-label', a.name + ' を外す');
-        x.onclick = function () {
-          engine().setMod(a.name, null);
-          onParamChange('中止：' + a.name);
-          syncKnobs(); syncInterUi(); syncActive(); ui.shell.syncTopbar();
-        };
+        x.onclick = function () { dropModByName(a.name); };
         tag.appendChild(x);
       } else {
         tag.title = '1 回ぶんの介入は、押した回数だけ効いています（外すには病態を当て直してください）。';
@@ -653,35 +690,30 @@
     host.appendChild(wrap);
   }
 
-  // 「基準に戻す」などで、画面の持ち越しも消す
+  /* 「基準に戻す」などで、画面だけが持っているものを消す
+   * （病態・介入・回数は「いまの状態」が持っているので、engine 側で消えている）。 */
   function resetUiState() {
-    state.presetId = null;
-    state.level = 0;
-    state.bolus = {};
     state.modLevel = {};
+    state.scenario = null;
     syncPresetUi();
     syncInterUi();
     syncActive();
+    renderCases();
   }
 
   // ページの持ち越し（新しい版に置き換わったとき）に渡す画面の状態。素の JSON。
   function getState() {
     var S = state.scenario;
     return {
-      presetId: state.presetId, level: state.level,
       modLevel: JSON.parse(JSON.stringify(state.modLevel || {})),
-      bolus: JSON.parse(JSON.stringify(state.bolus || {})),
       scenario: (S && S.running && S.sc) ? { id: S.sc.id, step: S.step, touched: !!S.touched } : null
     };
   }
-  // 持ち越した状態を戻す（計算の状態は app.js が先に戻している）。内容に無い id は捨てる。
+  // 持ち越した状態を戻す（計算の状態と「いまの状態」は app.js が先に戻している）。内容に無い id は捨てる。
   function setState(o) {
     if (!o || typeof o !== 'object') return;
-    var presets = ui.data.presets() || [], scs = ui.data.scenarios() || [];
-    state.presetId = presets.some(function (p) { return p.id === o.presetId; }) ? o.presetId : null;
-    state.level = fin(o.level) ? o.level : 0;
+    var scs = ui.data.scenarios() || [];
     state.modLevel = (o.modLevel && typeof o.modLevel === 'object') ? o.modLevel : {};
-    state.bolus = (o.bolus && typeof o.bolus === 'object') ? o.bolus : {};
     state.scenario = null;
     if (o.scenario && o.scenario.id) {
       var sc = scs.filter(function (x) { return x.id === o.scenario.id; })[0];
@@ -741,82 +773,64 @@
   }
 
   function startCase(sc) {
-    state.scenario = { sc: sc, step: -1, running: true, touched: false, before: null, after: null, shown: false };
+    state.scenario = { sc: sc, step: -1, running: true, touched: false, before: null, after: null, shown: false, settling: true };
+    state.modLevel = {};
     applyCaseStart(sc);
     renderCases();
   }
 
-  function applyCaseStart(sc) {
-    var st = sc.start || {}, list = ui.data.presets() || [], base = null;
-    if (st.preset && st.preset.id) {
-      list.forEach(function (p) { if (p.id === st.preset.id) base = p; });
-    }
-    if (base) {
-      state.presetId = base.id;
-      state.level = clamp(fin(st.preset.level) ? st.preset.level : (fin(base.defaultLevel) ? base.defaultLevel : 0), 0, (base.levels || []).length - 1);
-      engine().applyPresetFull((base.levels || [])[state.level] || {}, presetName(base, state.level));
-    } else {
-      state.presetId = null;
-      engine().applyPresetFull({}, sc.title);
-    }
-    state.bolus = {};
-    state.modLevel = {};
-    if (st.set) engine().applyPresetFull({ set: st.set }, base ? presetName(base, state.level) : sc.title);
-    if (st.o2) engine().applyOxygen(st.o2);
-    store.scenario.base = base ? presetName(base, state.level) : sc.title;
-    syncKnobs(); ui.shell.syncTopbar();
-    ui.shell.settle(function () { syncKnobs(); renderCases(); });
+  // 「いまの状態」に付ける名前（下敷きの病態があればその名前、無ければ症例の題）
+  function stateLabel(st, fallback) {
+    var list = ui.data.presets() || [], p = null;
+    if (st.preset) list.forEach(function (x) { if (x.id === st.preset.id) p = x; });
+    return p ? presetName(p, st.preset.level) : fallback;
   }
 
-  // 段を当て直す（前へ戻るとき）：始まりから、その段までの apply を順に当てる
+  /* 症例の始まり：HemoApply.startState で作った状態をそのまま当てる。
+   * 落ち着くまで待ってから 1 段目を出せるように、settling の旗を立てる（K7）。 */
+  function applyCaseStart(sc) {
+    var S = state.scenario;
+    var st = HA().startState(appContent(), sc);
+    engine().applyState(st, stateLabel(st, sc.title));
+    syncPresetUi(); syncInterUi(); syncActive(); syncKnobs(); ui.shell.syncTopbar();
+    if (S) S.settling = true;
+    ui.shell.settle(function () {
+      if (S) S.settling = false;
+      syncKnobs(); renderCases();
+    });
+  }
+
+  /* 段を当て直す（前へ戻る・この段をやり直す）：
+   * HemoApply.stateAt で、始まりから n 段目までを当てた状態を作り直す。 */
   function replayTo(n, done) {
-    var S = state.scenario, sc = S.sc, i;
-    applyCaseStartQuiet(sc);
-    for (i = 0; i <= n; i++) applyStep(sc.steps[i], true);
+    var S = state.scenario, sc = S.sc;
+    var st = HA().stateAt(appContent(), sc, n, engine().defaults);
+    engine().applyState(st, stateLabel(st, sc.title), { quiet: true });
     S.touched = false;
+    syncPresetUi(); syncInterUi(); syncActive(); syncKnobs(); ui.shell.syncTopbar();
     ui.shell.settle(function () { syncKnobs(); if (done) done(); });
   }
-  function applyCaseStartQuiet(sc) {
-    var st = sc.start || {}, list = ui.data.presets() || [], base = null;
-    if (st.preset && st.preset.id) list.forEach(function (p) { if (p.id === st.preset.id) base = p; });
-    var one = base ? ((base.levels || [])[clamp(fin(st.preset.level) ? st.preset.level : 0, 0, (base.levels || []).length - 1)] || {}) : {};
-    engine().applyPresetFull(one, base ? presetName(base, clamp(fin(st.preset.level) ? st.preset.level : 0, 0, (base.levels || []).length - 1)) : sc.title);
-    state.bolus = {};
-    state.modLevel = {};
-    if (st.set) { var s2 = engine().toInternalAuto(st.set), k; for (k in s2) store.sim.set(k, s2[k]); }
-    if (st.o2) engine().applyOxygen(st.o2);
+
+  // 段を 1 つ、いまの状態に重ねる（当て方は HemoApply）
+  function applyStep(step, quiet) {
+    var st = appState();
+    HA().applyStep(appContent(), st, step, engine().defaults);
+    engine().applyState(st, stateLabel(st, (state.scenario && state.scenario.sc.title) || null), { quiet: true });
+    syncPresetUi(); syncInterUi(); syncActive();
+    if (!quiet && step && step.title) mark('症例：' + step.title);
   }
 
-  function applyStep(step, quiet) {
+  // 何も変えない段か（前・後・差の表を出さず、「この段の数値」を 1 列で出す。K7）
+  function stepChangesNothing(step) {
     var ap = (step && step.apply) || {}, k;
-    var list = ui.data.interventions() || [], byId = {};
-    list.forEach(function (it) { byId[it.id] = it; });
-    if (ap.preset) {
-      var ps = ui.data.presets() || [], base = null;
-      ps.forEach(function (p) { if (p.id === (ap.preset.id || ap.preset)) base = p; });
-      if (base) {
-        var lv = clamp(fin(ap.preset.level) ? ap.preset.level : (fin(base.defaultLevel) ? base.defaultLevel : 0), 0, (base.levels || []).length - 1);
-        state.presetId = base.id; state.level = lv;
-        engine().applyPresetFull((base.levels || [])[lv] || {}, presetName(base, lv));
-      }
+    for (k in ap) {
+      var v = ap[k];
+      if (v == null) continue;
+      if (Array.isArray(v)) { if (v.length) return false; continue; }
+      if (typeof v === 'object') { if (Object.keys(v).length) return false; continue; }
+      return false;
     }
-    if (ap.set) { var s = engine().toInternalAuto(ap.set); for (k in s) store.sim.set(k, s[k]); }
-    (ap.interventions || []).forEach(function (iv) {
-      var it = byId[iv.id];
-      if (!it) return;
-      if (fin(iv.level)) state.modLevel[it.id] = iv.level;
-      if (iv.on === false) engine().setMod(it.name, null);
-      else { engine().setMod(it.name, levelMod(it)); if (it.o2) engine().applyOxygen(it.o2); }
-    });
-    (ap.bolus || []).forEach(function (id) {
-      var it = byId[id];
-      if (!it) return;
-      engine().applyBolus(it.apply, it.o2);
-      state.bolus[it.id] = (state.bolus[it.id] || 0) + 1;
-    });
-    if (ap.o2) engine().applyOxygen(ap.o2);
-    store.scenario.adjusted = false;
-    if (!quiet && step && step.title) mark('症例：' + step.title);
+    return true;
   }
 
   function snapshotWatch(keys) {
@@ -881,9 +895,12 @@
 
     if (S.step < 0) {
       if (sc.intro) host.appendChild(el('p', 'case-say', sc.intro));
-      var go = el('button', 'btn primary', '最初の段へ');
+      if (sc.start) host.appendChild(el('p', 'note', '始まりの状態（' + store.scenario.base + '）は、もう当ててあります。'
+        + (S.settling ? '落ち着くまで進めています。' : '落ち着いたところで止めています。')));
+      var go = el('button', 'btn primary', S.settling ? '落ち着くまで進めています…' : '最初の段へ');
       go.dataset.act = 'first';
       go.type = 'button';
+      go.disabled = !!S.settling;
       go.onclick = function () { gotoStep(0); };
       host.appendChild(go);
       return;
@@ -952,15 +969,16 @@
   }
 
   function runStep() {
-    var S = state.scenario, step = S.sc.steps[S.step];
+    var S = state.scenario, step = S.sc.steps[S.step], only = stepChangesNothing(step);
     S.applying = true;
     S.before = snapshotWatch(step.watch);
     applyStep(step, false);
     syncKnobs(); ui.shell.syncTopbar();
     ui.shell.settle(function () {
       S.after = snapshotWatch(step.watch);
+      S.watchOnly = only;
       S.watchRows = (step.watch || []).map(function (k) {
-        return { key: k, label: keyLabel(k), unit: keyUnit(k), before: S.before[k], after: S.after[k], d: keyDigits(k) };
+        return { key: k, label: keyLabel(k), unit: keyUnit(k), before: S.before[k], after: S.after[k], d: keyDigits(k), only: only };
       });
       S.shown = true;
       S.touched = false;
@@ -971,6 +989,23 @@
   }
 
   function watchTable(rows) {
+    // 何も変えない段（出発点など）は、0 が並ぶ「前・後・差」の表にせず、1 列で出す（K7）
+    if (rows.length && rows[0].only) {
+      var t1 = el('table', 'grid watch');
+      var h1 = el('thead'), r1 = el('tr');
+      ['項目', 'この段の数値'].forEach(function (h, i) { r1.appendChild(el('th', i ? 'num' : null, h)); });
+      h1.appendChild(r1);
+      t1.appendChild(h1);
+      var b1 = el('tbody');
+      rows.forEach(function (r) {
+        var row = el('tr');
+        row.appendChild(el('td', null, r.label + (r.unit ? '（' + r.unit + '）' : '')));
+        row.appendChild(el('td', 'num', fin(r.after) ? f(r.after, r.d) : '—'));
+        b1.appendChild(row);
+      });
+      t1.appendChild(b1);
+      return t1;
+    }
     var t = el('table', 'grid watch');
     var thead = el('thead'), tr = el('tr');
     ['項目', '前', '後', '差'].forEach(function (h, i) { tr.appendChild(el('th', i ? 'num' : null, h)); });
@@ -1021,7 +1056,9 @@
   function buildOxygen(host) {
     host.appendChild(el('p', 'note',
       '酸素の運搬量と消費量の釣り合いを見ます。値はいまの「全身への流量（補助循環を含む）」から求めています。'));
-    var o = engine().oxygenInput();
+    // 酸素の入力は「いまの状態」が持つ（病態を当て直すと基準に戻る）ので、そのつど読み直す
+    function o2() { return engine().oxygenInput(); }
+    var o = o2();
     ui.data.oxygenKnobs().forEach(function (c) {
       var row = el('div', 'knob');
       var id = 'oxy-' + c.key;
@@ -1037,7 +1074,7 @@
       showKnobValue(c, out, o[c.key]);
       r.oninput = function () {
         engine().setOxygen(c.key, parseFloat(r.value));
-        showKnobValue(c, out, o[c.key]);
+        showKnobValue(c, out, o2()[c.key]);
         ui.shell.updateReadout();
         ui.draw(true);
         renderOxyNumbers();

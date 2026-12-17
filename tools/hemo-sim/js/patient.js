@@ -37,7 +37,7 @@
     { id: 'dubois1916', authors: 'Du Bois D, Du Bois EF', year: 1916, title: 'A formula to estimate the approximate surface area if height and weight be known', journal: 'Arch Intern Med 1916（原著は未確認。公開論文 3 本の表で係数が一致）', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12691230/', level: '二次', supports: '体表面積 ＝ 0.007184 × 体重^0.425 × 身長^0.725' },
     { id: 'nadler1962', authors: 'Nadler SB, Hidalgo JU, Bloch T', year: 1962, title: 'Prediction of blood volume in normal human adults', journal: 'Surgery 1962;51:224-232（原著は未確認。公開論文 3 本で係数が一致）', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC13818159/', level: '二次', supports: '循環血液量の目安（男女別の式）。肥満の補正がなく、現代の集団で最大 15% 過小という指摘（J Clin Apher 2025）' },
     { id: 'oberholzer2024', authors: 'Oberholzer L ほか', year: 2024, title: 'Determinants and reference values for blood volume and total hemoglobin mass in women and men', journal: 'Am J Hematol 2024;99:88-98', url: 'https://doi.org/10.1002/ajh.27162', level: '本文', supports: 'Nadler の式は、一酸化炭素の再呼吸法で測った循環血液量を 15.6% 低く見積もった' },
-    { id: 'dehmer125', authors: 'Dehmer ら（として引用される仮定）', year: '年は未確認', title: '安静時酸素消費量 125 mL/分/m²', journal: 'Pulm Circ 2026 ほか（Dehmer の原著は未確認。1982 年とする検索の要約があるが確かめていない）', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12974325/', level: '二次', supports: '酸素消費量 ＝ 125 × 体表面積' },
+    { id: 'vo2bsa125', authors: '（原著の著者は未確認。式は PMC 全文論文 2 本の本文・表で確認）', year: 2026, title: '安静時酸素消費量 ＝ 125 mL/分/m² × 体表面積（Dehmer らの仮定として引用される式）', journal: 'Pulm Circ 2026（PMC12974325）の方法の節と Herz 2023（PMC10830659）の式の表。原著は未確認', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12974325/', level: '二次', supports: '酸素消費量 ＝ 125 × 体表面積' },
     { id: 'narang2014', authors: 'Narang N ほか', year: 2014, title: 'Inaccuracy of estimated resting oxygen uptake in the clinical setting', journal: 'Circulation 2014;129(2):203-210（抄録）', url: 'https://pubmed.ncbi.nlm.nih.gov/24077170/', level: '抄録', supports: '実測 241 ± 57 mL/分（成人 535 人）。推定式は 25% を超えるずれが 17〜25% の人で起きた' },
     { id: 'yarimizu2024', authors: 'Yarimizu J ほか', year: 2024, title: 'Changes in oxygen supply-demand balance during induction of general anesthesia', journal: 'J Anesth 2024', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11415443/', level: '本文', supports: '全身麻酔の導入後、酸素消費量は覚醒時より約 18〜25% 低下（11 人の探索研究）' },
     { id: 'grillo2020', authors: 'Grillo A ほか', year: 2020, title: 'Mean arterial pressure estimated by brachial pulse wave analysis and comparison with currently used algorithms', journal: 'J Hypertens 2020;38:2161-2168', url: 'https://doi.org/10.1097/HJH.0000000000002564', level: '抄録', supports: '拡張期 ＋ 脈圧 ÷ 3 は −5.0 ± 6.7 mmHg（平均 ± 1.96 SD）。固定の係数では個人差を拾えない' },
@@ -65,14 +65,13 @@
     { id: 'dabestani1987', authors: 'Dabestani A ほか', year: 1987, title: 'Evaluation of pulmonary artery pressure and resistance by pulsed Doppler echocardiography', journal: 'Am J Cardiol 1987;59:662-668', url: 'https://pubmed.ncbi.nlm.nih.gov/3825910/', level: '抄録', supports: '加速時間 120 ミリ秒以下で 平均肺動脈圧 ＝ 90 − 0.62 × 加速時間（推定の標準誤差 8.3 mmHg）' },
     { id: 'abbas2003', authors: 'Abbas AE ほか', year: 2003, title: 'A simple method for noninvasive estimation of pulmonary vascular resistance', journal: 'J Am Coll Cardiol 2003;41:1021-1027', url: 'https://pubmed.ncbi.nlm.nih.gov/12651052/', level: '抄録', supports: '肺血管抵抗（Wood 単位）＝ 三尖弁逆流速度 ÷ 右室流出路の速度時間積分 × 10 ＋ 0.16（44 人、一致限界 0 ± 0.41）。8 Wood 単位を超えると信頼できない（ASE 2025）' },
     { id: 'tello2019', authors: 'Tello K ほか', year: 2019, title: 'Validation of the TAPSE/PASP ratio for the assessment of right ventricular-arterial coupling in severe pulmonary hypertension', journal: 'Circ Cardiovasc Imaging 2019;12:e009047', url: 'https://pubmed.ncbi.nlm.nih.gov/31500448/', level: '抄録', supports: 'TAPSE/PASP 0.31 mm/mmHg 未満で右室と肺動脈の不釣り合い（感度 87.5%、特異度 75.9%、重症の肺高血圧 52 人）。右室の Ees は非侵襲では測れない' },
-    { id: 'openanesthesia', authors: 'Chang Y（OpenAnesthesia、IARS）', year: 2026, title: 'Calculation of pulmonary and systemic vascular resistance', journal: 'OpenAnesthesia（2026 年 3 月更新）', url: 'https://www.openanesthesia.org/keywords/calculation-of-pulmonary-and-systemic-vascular-resistance/', level: '二次', supports: '体血管抵抗 ＝ (平均動脈圧 − 中心静脈圧) ÷ 心拍出量、肺血管抵抗 ＝ (平均肺動脈圧 − 楔入圧) ÷ 心拍出量。1 Wood 単位 ＝ 80 dyn·秒/cm⁵' },
     { id: 'uemura2004', authors: 'Uemura K ほか', year: 2004, title: 'A novel framework of circulatory equilibrium', journal: 'Am J Physiol Heart Circ Physiol 2004;286:H2376-2385', url: 'https://doi.org/10.1152/ajpheart.00654.2003', level: '抄録', supports: '静脈還流平面 CO ＝ V/W − Gs·右房圧 − Gp·左房圧（イヌ。ヒトの係数は未検証）' },
     { id: 'amato2015', authors: 'Amato MBP ほか', year: 2015, title: 'Driving pressure and survival in the acute respiratory distress syndrome', journal: 'N Engl J Med 2015;372:747-755', url: 'https://pubmed.ncbi.nlm.nih.gov/25693014/', level: '抄録', supports: '駆動圧 ＝ 1 回換気量 ÷ 呼吸器系のコンプライアンス（＝ プラトー圧 − PEEP）' },
     { id: 'pelosi1995', authors: 'Pelosi P ほか', year: 1995, title: 'Alterations of lung and chest wall mechanics in patients with acute lung injury: effects of positive end-expiratory pressure', journal: 'Am J Respir Crit Care Med 1995;152:531-537', url: 'https://doi.org/10.1164/ajrccm.152.2.7633703', level: '抄録', supports: '麻酔・筋弛緩下の正常成人：肺のエラスタンス 9.3、胸壁 5.6 cmH₂O/L（8 人）' },
     { id: 'joosten2017', authors: 'Joosten A ほか', year: 2017, title: 'Accuracy and precision of non-invasive cardiac output monitoring devices in perioperative medicine: a systematic review and meta-analysis', journal: 'Br J Anaesth 2017;118:298-310', url: 'https://doi.org/10.1093/bja/aew461', level: '抄録', supports: '完全非侵襲の心拍出量計の誤差率 47%（37 研究、1543 人）。許容の目安は 30% 未満' },
     { id: 'cigarroa1989', authors: 'Cigarroa RG ほか', year: 1989, title: 'Underestimation of cardiac output by thermodilution in patients with tricuspid regurgitation', journal: 'Am J Med 1989', url: 'https://pubmed.ncbi.nlm.nih.gov/2648822/', level: '抄録', supports: '三尖弁逆流があると熱希釈法の心拍出量は低く出る（4.22 対 4.99 L/分、17 人）。結果は研究で分かれる' },
     { id: 'efick2025', authors: 'Palanques-Tost E ほか', year: 2025, title: 'Cardiac output estimation in the intensive care unit', journal: 'JACC Adv 2025', url: 'https://pubmed.ncbi.nlm.nih.gov/40286350/', level: '抄録', supports: '酸素消費量を仮定する Fick 法（推定 Fick）は、平均絶対誤差率 30%' },
-    { id: 'ppvmeta2024', authors: 'Chaves RCF ほか', year: 2024, title: 'Assessment of fluid responsiveness using PPV, SVV, PVI, CVP and IVC variation in mechanically ventilated patients', journal: 'Crit Care 2024', url: 'https://pubmed.ncbi.nlm.nih.gov/39217370/', level: '抄録', supports: '脈波変動指標の閾値の平均 13.8%、曲線下面積 0.88（人工呼吸中）' },
+    { id: 'chaves2024', authors: 'Chaves RCF, Barbas CSV, Queiroz VNF, et al', year: 2024, title: 'Assessment of fluid responsiveness using pulse pressure variation, stroke volume variation, plethysmographic variability index, central venous pressure, and inferior vena cava variation', journal: 'Crit Care 2024;28:289', url: 'https://pubmed.ncbi.nlm.nih.gov/39217370/', level: '抄録', supports: '脈波変動指標の閾値の平均 13.8%、曲線下面積 0.88（人工呼吸中）' },
     { id: 'klotz2006', authors: 'Klotz S ほか', year: 2006, title: 'Single-beat estimation of end-diastolic pressure-volume relationship', journal: 'Am J Physiol Heart Circ Physiol 2006;291:H403-412', url: 'https://pubmed.ncbi.nlm.nih.gov/16428349/', level: '抄録', supports: '1 点の拡張末期の圧と容量から拡張末期圧容積関係を推定する考え方（このファイルでは式は使わない）' },
     { id: 'severinghaus1979', authors: 'Severinghaus JW', year: 1979, title: 'Simple, accurate equations for human blood O2 dissociation computations', journal: 'J Appl Physiol 1979;46:599-602', url: 'https://doi.org/10.1152/jappl.1979.46.3.599', level: '抄録', supports: '酸素飽和度と酸素分圧の換算（oxygen.js）' }
   ];
@@ -659,10 +658,11 @@
           method: '体循環の入口と出口の圧の差を流量で割りました。モデルの体血管抵抗の初期値にします（合わせ込みでは血圧が合うように直す）。',
           formula: '体血管抵抗 ＝ (平均動脈圧 − 右房圧) ÷ 心拍出量 × 80 ＝ (' + fx(map, 0) + ' − ' + fx(rapS, 0) + ') ÷ ' + fx(val.co, 2) + ' × 80',
           inputsUsed: [{ label: '平均動脈圧', value: r1(map), unit: 'mmHg' }, { label: '右房圧', value: rapS, unit: 'mmHg' }, { label: '心拍出量', value: r2(val.co), unit: 'L/分' }],
-          assumptions: ['平均の流れに対する抵抗だけを表す（拍動の成分は含まない）。'],
+          assumptions: ['平均の流れに対する抵抗だけを表す（拍動の成分は含まない）。',
+            '出典なし（慣用の式・係数。確認できていない）。換算の 80 は単位の定義から導ける（1 mmHg·分/L ＝ 80 dyn·秒/cm⁵）。'],
           reliability: mapMeas != null && rapFrom === '侵襲' && val.svFrom === 'td' ? '中' : '低',
-          reliabilityWhy: '平均動脈圧・右房圧・心拍出量の 3 つの誤差が重なる。式は定義（単位の換算 1 Wood 単位 ＝ 80 dyn·秒/cm⁵）。',
-          sources: ['openanesthesia'], alternatives: [{ label: 'Wood 単位', value: r1(svrW), unit: 'mmHg·分/L', method: '× 80 をしない値', sources: ['openanesthesia'] }], from: '推定' });
+          reliabilityWhy: '平均動脈圧・右房圧・心拍出量の 3 つの誤差が重なる。式そのものの出典は確認できていない（慣用の式）。',
+          sources: [], alternatives: [{ label: 'Wood 単位', value: r1(svrW), unit: 'mmHg·分/L', method: '× 80 をしない値', sources: [] }], from: '推定' });
       }
     }
     if (pamUse != null && lap != null && val.co != null && val.co > 0.3 && pamUse > lap) {
@@ -672,8 +672,10 @@
         method: '肺循環の入口と出口の圧の差を流量で割りました。モデルの肺血管抵抗の初期値にします。',
         formula: '肺血管抵抗 ＝ (平均肺動脈圧 − 左房圧) ÷ 心拍出量 ＝ (' + fx(pamUse, 0) + ' − ' + fx(lap, 0) + ') ÷ ' + fx(val.co, 2),
         inputsUsed: [{ label: pam != null ? '平均肺動脈圧' : '平均肺動脈圧（収縮期と拡張期から計算）', value: r1(pamUse), unit: 'mmHg' }, { label: '左房圧', value: r1(lap), unit: 'mmHg' }, { label: '心拍出量', value: r2(val.co), unit: 'L/分' }],
-        reliability: lapFrom === '侵襲' && val.svFrom === 'td' ? '中' : '低', reliabilityWhy: '差の小さい 2 つの圧と流量の誤差が重なる。',
-        sources: ['openanesthesia'], alternatives: pa, from: '推定' });
+        reliability: lapFrom === '侵襲' && val.svFrom === 'td' ? '中' : '低',
+        reliabilityWhy: '差の小さい 2 つの圧と流量の誤差が重なる。式そのものの出典は確認できていない（慣用の式）。',
+        assumptions: ['出典なし（慣用の式。確認できていない）。'],
+        sources: [], alternatives: pa, from: '推定' });
     } else if (isNum(v.trV) && isNum(v.rvotVti)) {
       add({ key: 'pvrEcho', label: '肺血管抵抗（pulmonary vascular resistance：PVR）の心エコーでの推定', value: r2(v.trV / v.rvotVti * 10 + 0.16), unit: 'Wood 単位',
         method: '三尖弁逆流の速度と右室流出路の速度時間積分の比から推定しました。参考の表示だけです（合わせ込みには使わない）。',
@@ -699,16 +701,17 @@
         assumptions: ['1.34 mL/g と 0.003 mL/dL/mmHg はモデルの仮定（oxygen.js）。酸素分圧は飽和度から Severinghaus の式で推定。'],
         reliability: val.svFrom === 'td' ? '中' : '低', reliabilityWhy: '心拍出量の誤差がそのまま入る。',
         sources: ['severinghaus1979', 'efick2025'],
-        alternatives: [{ label: '体表面積からの仮定（125 mL/分/m²）', value: r0(125 * bsaUse), unit: 'mL/分', method: '125 × 体表面積', sources: ['dehmer125'] }], from: '推定' });
+        alternatives: [{ label: '体表面積からの仮定（125 mL/分/m²）', value: r0(125 * bsaUse), unit: 'mL/分', method: '125 × 体表面積', sources: ['vo2bsa125'] }], from: '推定' });
     } else {
       vo2 = 125 * bsaUse; vo2From = 'bsa';
       add({ key: 'vo2', label: '酸素消費量（oxygen consumption：VO₂）の推定', value: r0(vo2), unit: 'mL/分',
         method: '体表面積あたり 125 mL/分 と仮定しました。' + (bsa ? '' : '身長・体重が無いので、基準の体表面積 ' + fx(REF_BSA, 2) + ' m² を使いました。') + '混合静脈血酸素飽和度と心拍出量があれば、Fick の式の逆算を優先します。',
         formula: '酸素消費量 ＝ 125 mL/分/m² × 体表面積',
         inputsUsed: bsa ? [{ label: '体表面積', value: r2(bsa), unit: 'm²' }] : [],
-        assumptions: ['覚醒・安静時の値。全身麻酔中は覚醒時より 2 割前後低いという報告がある（11 人）。自動では下げない。'],
+        assumptions: ['覚醒・安静時の値。全身麻酔中は覚醒時より 2 割前後低いという報告がある（11 人）。自動では下げない。',
+          '係数 125 mL/分/m² は慣用の仮定で、原著（Dehmer ら として引用される）は確認できていない。式を本文に書いている公開論文 2 本で確かめた値。'],
         reliability: '低', reliabilityWhy: '実測 241 ± 57 mL/分（成人 535 人）に対し、推定式は 25% を超えるずれが 17〜25% の人で起きる。',
-        sources: ['dehmer125', 'narang2014', 'yarimizu2024'], from: '推定' });
+        sources: ['vo2bsa125', 'narang2014', 'yarimizu2024'], from: '推定' });
       if (ppv || ga) warn('注意', '陽圧換気・麻酔中なら、酸素消費量は覚醒時の推定（' + r0(vo2) + ' mL/分）より 2 割ほど低い可能性があります（11 人の報告）。自動では下げていません。');
     }
     val.hb = hb; val.sao2 = sao2; val.svo2 = svo2; val.vo2 = vo2; val.vo2From = vo2From;
@@ -779,7 +782,7 @@
     }
     if (isNum(v.pvi)) add({ key: 'pvi', label: '脈波変動指標（pleth variability index：PVI）（参考）', value: v.pvi, unit: '%',
       method: '参考の表示だけです。合わせ込みには使いません。人工呼吸中の輸液反応性の閾値は平均 13.8% と報告されています。モデルでは脈圧変動として再現値を見られます。',
-      formula: '—', inputsUsed: [used('pvi', v.pvi)], reliability: '低', reliabilityWhy: '曲線下面積 0.88（人工呼吸中）。末梢の灌流や血管作動薬の影響を受け、自発呼吸・不整脈では使えない。', sources: ['ppvmeta2024'], from: '非侵襲' });
+      formula: '—', inputsUsed: [used('pvi', v.pvi)], reliability: '低', reliabilityWhy: '曲線下面積 0.88（人工呼吸中）。末梢の灌流や血管作動薬の影響を受け、自発呼吸・不整脈では使えない。', sources: ['chaves2024'], from: '非侵襲' });
 
     return { items: items, warnings: W, notice: NOTICE, values: val, inputs: v };
   }
@@ -879,11 +882,15 @@
     CYC_KEYS.forEach(function (k) { a[k] += (c[k] || 0) * c.dur; });
     a.dur += c.dur; a.beats += c.beats;
   };
-  // 計算の上の時間で budget 秒ぶんだけ進める（拍数ではなく時間で区切るのは、徐脈でも 1 回の step が長くならないように）。
-  // いまの仕事が終わったら true。区切り方を変えても結果は変わらない（状態は続きから進むだけ）。
-  Runner.prototype.tick = function (budget) {
+  /* 計算の上の時間で budget 秒ぶんだけ進める（拍数ではなく時間で区切るのは、徐脈でも 1 回の step が長くならないように）。
+   * いまの仕事が終わったら true。区切り方を変えても結果は変わらない（状態は続きから進むだけ）。
+   * `deadline`（時計の上の時刻、ミリ秒）を渡すと、計算の上の budget に届いていなくても
+   * その時刻で区切って false を返す（画面のスレッドを 1 コマ以上止めないため。第 3 回の修正 C4）。
+   * 区切りの判定は 100 内部ステップに 1 回だけ（時刻を読む回数を抑える）。 */
+  Runner.prototype.tick = function (budget, deadline) {
     var s = (this.mode === 'measure' && this.msim) ? this.msim : this.sim, nMax = Math.max(1, Math.round(budget / DT)), n = 0;
     while (n++ < nMax) {
+      if (deadline && n > 1 && n % 50 === 1 && now() > deadline) return false;
       s.step(DT);
       if (s.beatCount !== this.nb) {
         this.nb = s.beatCount;
@@ -1029,14 +1036,17 @@
   };
   function now() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
 
-  /* 小分けに進める合わせ込み。step() を 1 回呼ぶと計算の上の 6 秒ぶん（50 ミリ秒前後）だけ進む。
+  /* 小分けに進める合わせ込み。step() を 1 回呼ぶと、計算の上の 6 秒ぶんか、時計の上の 40 ミリ秒ぶんの
+   * どちらか早いほうまで進む（40 ミリ秒で区切っても、最後まで回せば一括と同じ結果になる）。
    * opts：{ onProgress(割合, 文言), signal（aborted で中止）, maxIter（既定 12。残った差は最小二乗の仕上げで詰める）,
-   *         secondsPerStep（step() 1 回で進める計算の上の時間。既定 6 秒） } */
+   *         secondsPerStep（step() 1 回で進める計算の上の時間。既定 6 秒）,
+   *         msPerStep（step() 1 回に使う時計の上の時間の上限。既定 40 ミリ秒） } */
   function fitJob(inputs, opts) {
     opts = opts || {};
     var job = { progress: 0, done: false, result: null, error: null, step: null };
     var st = { phase: 'init', it: 0, ms: 0 };
     var BPS = opts.secondsPerStep || 6;      // step() 1 回で進める計算の上の時間（秒）
+    var MSPS = opts.msPerStep || 40;         // step() 1 回に使う時計の上の時間の上限（ミリ秒）
     var MAXIT = opts.maxIter || 12;
 
     function report(r, text) {
@@ -1385,7 +1395,7 @@
     // 評価を少し進める。終わったら測定の結果を返す
     function tickEval() {
       var ev = st.pol.ev;
-      if (!ev.runner.tick(BPS)) return null;
+      if (!ev.runner.tick(BPS, st.deadline)) return null;
       if (!ev.measuring) { ev.measuring = true; ev.runner.startMeasure(st.needWave, ev.short ? 1 : nCyc(), st.V.rhythm === 'af'); return null; }
       return ev.runner.result();
     }
@@ -1462,7 +1472,7 @@
     function polishStep() {
       var pol = st.pol;
       if (st.phase === 'polBase') {
-        if (!st.runner.tick(BPS)) return;
+        if (!st.runner.tick(BPS, st.deadline)) return;
         if (!pol.measuring) { pol.measuring = true; st.runner.startMeasure(st.needWave, nCyc(), st.V.rhythm === 'af'); return; }
         var M0 = st.runner.result();
         pol.base = st.sim;
@@ -1532,6 +1542,11 @@
     function step() {
       if (job.done) return job;
       var t0 = now();
+      /* 1 回の step() が長くなりすぎないように、時計の上の区切りを決める（第 3 回の修正 C4）。
+       * 定常まで進める部分は、この時刻で切って続きを次の step() に回す（結果は一括と同じ）。
+       * 既定は 40 ミリ秒（file:// では画面のスレッドで走るため。opts.msPerStep で変えられる）。 */
+      // 区切りの判定から実際に戻るまでに少し進むので、4 ミリ秒手前で切る
+      st.deadline = t0 + Math.max(5, MSPS - 4);
       try {
         if (opts.signal && opts.signal.aborted) {
           job.done = true; job.error = '中止しました'; job.result = { error: job.error, aborted: true, notice: NOTICE };
@@ -1539,7 +1554,7 @@
         }
         if (st.phase === 'init') { init(); report(0.05, '入力から直接求める量を計算しました'); }
         else if (st.phase === 'settle') {
-          if (st.runner.tick(BPS)) {
+          if (st.runner.tick(BPS, st.deadline)) {
             if (st.it === 0 && st.needWave && !st.needAva) {
               // 計算部分が弁の平均圧較差を拍ごとに集計していれば、時系列の記録は要らない（速くなる）
               var lb = st.sim.lastBeat, va = lb && lb.valves;
@@ -1549,7 +1564,7 @@
             st.runner.startMeasure(st.needWave, nCyc(), st.V.rhythm === 'af'); st.phase = 'measure';
           }
         } else if (st.phase === 'measure') {
-          if (st.runner.tick(BPS)) {
+          if (st.runner.tick(BPS, st.deadline)) {
             var M = st.runner.result();
             finishIter(M);
             report(Math.min(0.7, 0.05 + 0.65 * st.it / MAXIT), '合わせ込み ' + st.it + ' 回目（最大のずれ：許容幅の ' + fx(st.history[st.history.length - 1].worst, 1) + ' 倍）');
@@ -1562,9 +1577,9 @@
             report(Math.max(job.progress, Math.min(0.88, 0.7 + 0.18 * st.pol.evals / tot)), '残った差を最小二乗で詰めています（' + st.pol.evals + ' 回目の計算）');
           }
         } else if (st.phase === 'verify') {
-          if (st.runner.tick(BPS)) { st.runner.startMeasure(st.needWave, nCyc(), st.V.rhythm === 'af'); st.phase = 'verifyMeasure'; report(0.9, '合わせた状態をもう一度定常まで進めて確かめています'); }
+          if (st.runner.tick(BPS, st.deadline)) { st.runner.startMeasure(st.needWave, nCyc(), st.V.rhythm === 'af'); st.phase = 'verifyMeasure'; report(0.9, '合わせた状態をもう一度定常まで進めて確かめています'); }
         } else if (st.phase === 'verifyMeasure') {
-          if (st.runner.tick(BPS)) {
+          if (st.runner.tick(BPS, st.deadline)) {
             var Mv = st.runner.result();
             st.ms += now() - t0; t0 = now();
             job.result = assemble(Mv);
@@ -1624,7 +1639,7 @@
       }
       if (F.ras) pnote('ras', ['sbp', 'dbp', 'map', 'sv', 'co', 'svLvot'], MI + '平均動脈圧（収縮期と拡張期の目標と、モデルの波形の形から）と流量が目標になるように、細動脈の抵抗を直しました',
         '新しい抵抗 ＝ いまの抵抗 ×（目標の圧の落差 ÷ モデルの圧の落差）×（モデルの流量 ÷ 目標の流量）を繰り返す', ['モデルの体血管抵抗は細動脈・大動脈起始部・静脈の 3 つの直列で、ここで直すのは細動脈の分。'], null,
-        '血圧と流量の目標の確かさで決まる。', ['openanesthesia'], [{ label: 'モデルの体血管抵抗（全体）', value: r0((M.map - M.rap) / Math.max(M.flow, 0.1) * 80), unit: 'dyn·秒/cm⁵', method: '(平均動脈圧 − 右房圧) ÷ 流量 × 80', sources: ['openanesthesia'] }]);
+        '血圧と流量の目標の確かさで決まる。', [], [{ label: 'モデルの体血管抵抗（全体）', value: r0((M.map - M.rap) / Math.max(M.flow, 0.1) * 80), unit: 'dyn·秒/cm⁵', method: '(平均動脈圧 − 右房圧) ÷ 流量 × 80（この式の出典は確認できていない：慣用の式）', sources: [] }]);
       else A('ras', '体血管抵抗', '血圧の入力が無いので、基準値（体格で拡大縮小）のままです（仮定：基準値）。');
       if (F.cas) pnote('cas', ['sbp', 'dbp'], MI + '脈圧（収縮期 − 拡張期）が目標になるように、動脈コンプライアンスを直しました', '新しいコンプライアンス ＝ いまの値 ×（モデルの脈圧 ÷ 目標の脈圧）を繰り返す。初期値は 1 回拍出量 ÷ 脈圧',
         ['上腕・橈骨動脈の脈圧を大動脈の脈圧とみなす（増幅を無視）。'], null, '上腕・橈骨動脈の脈圧は、増幅のため中心（大動脈）の脈圧と違う。', ['chemla1998']);
@@ -1644,7 +1659,7 @@
         '右房圧の確かさ（中心静脈圧なら高、下大静脈からなら低）に強く依存する。', ['tello2019'], null, esMeas(M.eesRvMeas, M.eesRvSrc, '右室'));
       else A('eesRv', '右室の収縮性', '右房圧と左側の充満（左房圧・左室拡張末期圧・拡張末期容量）の両方がそろっていないので、基準値のままです（仮定：基準値）。');
       if (F.rap) pnote('rap', ['paMean', 'paSys', 'trGrad', 'paDia', 'lap'], MI + '肺動脈圧が目標になるように、肺細動脈の抵抗を直しました', '新しい抵抗 ＝ いまの抵抗 ×（目標の肺動脈圧 − 左房圧）÷（モデルの差）×（モデルの流量 ÷ 目標の流量）を繰り返す',
-        ['肺気量による抵抗の増加はモデルの仮定。'], null, '肺動脈圧の確かさ（侵襲なら高、三尖弁逆流からなら中）に依存する。', ['openanesthesia']);
+        ['肺気量による抵抗の増加はモデルの仮定。', '肺血管抵抗の式（(平均肺動脈圧 − 左房圧) ÷ 心拍出量）の出典は確認できていない（慣用の式）。'], null, '肺動脈圧の確かさ（侵襲なら高、三尖弁逆流からなら中）に依存する。', []);
       else A('rap', '肺血管抵抗', '肺動脈圧（または三尖弁逆流の流速）が無いので、基準値のままです（仮定：基準値）。');
       if (F.cap) pnote('cap', ['paSys', 'paDia'], MI + '肺動脈の脈圧が目標になるように、肺動脈のコンプライアンスを直しました', '新しい値 ＝ いまの値 ×（モデルの肺動脈の脈圧 ÷ 目標の脈圧）を繰り返す', [], null, '肺動脈カテーテルの収縮期・拡張期の値から。');
       else A('cap', '肺動脈のコンプライアンス', '肺動脈の収縮期と拡張期の両方の実測が無いので、基準値のままです（仮定：基準値）。');

@@ -25,7 +25,8 @@
   var EXT = {
     sim: function () { return window.HemoSim || null; },
     eq: function () { return (window.HemoEq && window.HemoEq.sweep) ? window.HemoEq : null; },
-    o2: function () { return (window.HemoO2 && window.HemoO2.compute) ? window.HemoO2 : null; }
+    o2: function () { return (window.HemoO2 && window.HemoO2.compute) ? window.HemoO2 : null; },
+    apply: function () { return (window.HemoApply && window.HemoApply.applyPreset) ? window.HemoApply : null; }
   };
 
   function now() { return (window.performance || Date).now(); }
@@ -48,6 +49,7 @@
   var engine = {
     Sim: null,
     Eq: null,
+    Apply: null,
     defaults: null,
     stepCarry: 0,        // 1 ミリ秒に満たない残りの時間（次のコマに持ち越す）
     stepCount: 0,
@@ -69,37 +71,49 @@
         guyton: null, trail: [], measured: null
       };
       store.cycle = null; store.vent = null; store.o2 = null;
+      this.Apply = EXT.apply();
+      if (!this.Apply) throw new Error('当て方の部品（js/content/apply.js）が読み込まれていません');
+      store.applied = this.Apply.newState();
       store.sim.settle(40, DT);
       this.sync(true);
       this.advance(6);     // 波形の記録を満たしてから開く（空の殻で開かない）
     },
 
-    /* ページの持ち越し（docs/UI.md「状態の持ち越し」）。計算の状態を素の JSON で渡す・戻す。
-     * 「数値から始める」の入力と入力の点（store.eq.measured）は入れない。 */
+    /* ページの持ち越し（docs/UI.md「状態の持ち越し」）。「いまの状態」を素の JSON で渡す・戻す。
+     * 「数値から始める」の入力と入力の点（store.eq.measured）は入れない。
+     * 古い形（{ p, mods, o2 }：つまみの値をそのまま並べたもの）が来ても落ちない。 */
     capturePlain: function () {
-      var sp = store.sim.p, p = {}, k;
-      for (k in sp) {
-        var v = sp[k];
-        if ((typeof v === 'number' && isFinite(v)) || typeof v === 'string' || typeof v === 'boolean') p[k] = v;
-      }
-      var mods = {};
-      try { mods = JSON.parse(JSON.stringify(store.sim.mods || {})); } catch (err) { mods = {}; }
-      var o = this.oxygenInput();
-      return { p: p, mods: mods, o2: { hb: o.hb, sao2: o.sao2, vo2: o.vo2 },
-        base: store.scenario.base, adjusted: !!store.scenario.adjusted };
+      var st = this.state(), out = { v: 2, state: null, base: store.scenario.base, adjusted: !!store.scenario.adjusted };
+      try { out.state = JSON.parse(JSON.stringify(st)); } catch (err) { out.state = null; }
+      return out;
     },
     restorePlain: function (d) {
-      if (!d || typeof d !== 'object' || !d.p || typeof d.p !== 'object') return false;
-      var p = store.sim.p, k;
-      for (k in d.p) {
-        if (!Object.prototype.hasOwnProperty.call(p, k)) continue;
-        var v = d.p[k];
-        if (typeof v === typeof p[k] && (typeof v !== 'number' || isFinite(v))) p[k] = v;
-      }
-      store.sim.mods = {};
-      if (d.mods && typeof d.mods === 'object') for (k in d.mods) if (d.mods[k]) store.sim.setMod(k, d.mods[k]);
-      if (d.o2) this.applyOxygen(d.o2);
-      if (typeof d.base === 'string') store.scenario.base = d.base;
+      if (!d || typeof d !== 'object') return false;
+      var A = this.Apply, st = A.newState(), k, src = d.state;
+      if (src && typeof src === 'object' && src.params && typeof src.params === 'object') {
+        for (k in src.params) if (this.has(k)) st.params[k] = src.params[k];
+        A.applyO2(st, src.o2);
+        if (src.mods && typeof src.mods === 'object') {
+          for (k in src.mods) if (src.mods[k]) st.mods[k] = { mul: src.mods[k].mul || {}, add: src.mods[k].add || {} };
+        }
+        if (src.preset && src.preset.id) st.preset = { id: String(src.preset.id), level: src.preset.level | 0 };
+        if (src.on && typeof src.on === 'object') for (k in src.on) if (fin(src.on[k])) st.on[k] = src.on[k];
+        if (src.counts && typeof src.counts === 'object') for (k in src.counts) if (fin(src.counts[k])) st.counts[k] = src.counts[k];
+      } else if (d.p && typeof d.p === 'object') {
+        // 古い形：基準と違うつまみだけを「いまの状態」に移す
+        for (k in d.p) {
+          if (!this.has(k)) continue;
+          var v = d.p[k];
+          if (typeof v !== typeof this.defaults[k]) continue;
+          if (typeof v === 'number' && !isFinite(v)) continue;
+          if (v !== this.defaults[k]) st.params[k] = v;
+        }
+        A.applyO2(st, d.o2);
+        if (d.mods && typeof d.mods === 'object') {
+          for (k in d.mods) if (d.mods[k]) st.mods[k] = { mul: d.mods[k].mul || {}, add: d.mods[k].add || {} };
+        }
+      } else return false;
+      this.applyState(st, typeof d.base === 'string' ? d.base : null, { quiet: true });
       store.scenario.adjusted = !!d.adjusted;
       store.sim.settle(40, DT);
       this.sync(true);
@@ -113,8 +127,13 @@
     has: function (key) { return Object.prototype.hasOwnProperty.call(store.sim.p, key); },
     defaultOf: function (key) { return this.defaults[key]; },
 
+    /* つまみを手で動かしたとき：計算へ直に入れ、「いまの状態」の params にも書く
+     * （次に介入を重ねたときに消えないように）。 */
     set: function (key, value) {
       store.sim.set(key, value);
+      var st = this.state();
+      if (value === this.defaults[key]) delete st.params[key];   // 基準と同じなら「差」から外す
+      else st.params[key] = value;
       store.scenario.adjusted = true;
     },
     setMod: function (name, mod) { store.sim.setMod(name, mod); },
@@ -130,82 +149,85 @@
       return out;
     },
 
-    // 病態：すべて基準に戻してから、その病態の値を当てる（値は画面の単位）。反射の設定は残す。
+    /* ---- 「いまの状態」（HemoApply の状態の形）----
+     * 病態・介入・症例・基準に戻すは、すべて HemoApply でこの状態を作り直し、applyState で計算へ流す。
+     * 画面の中に当て方の写しは持たない（js/content/apply.js が唯一の当て方）。 */
+    state: function () { return store.applied || (store.applied = this.Apply.newState()); },
+
+    // HemoApply に渡す内容（病態・介入・つまみの範囲）
+    content: function () {
+      return {
+        presets: (ui.data && ui.data.presets()) || [],
+        interventions: (ui.data && ui.data.interventions()) || [],
+        knobs: (ui.data && ui.data.knobs()) || []
+      };
+    },
+
+    /* 「いまの状態」を計算へ流し込む。
+     *   1. つまみをすべて基準（engine.defaults）に戻す（reflex も例外にしない）
+     *   2. st.params を当てる（新しいキーは sim.set。docs/ARCHITECTURE.md 1.2）
+     *   3. 介入（sim.mods）を st.mods と同じにする（足し込みではなく置き換え）
+     *   4. 酸素の入力を st.o2 と同じにする
+     * name を渡すと状態の名前にして、経過の図へ印を残す。 */
+    applyState: function (st, name, opts) {
+      var k, o = opts || {};
+      store.applied = st;
+      for (k in this.defaults) store.sim.set(k, this.defaults[k]);
+      for (k in st.params) store.sim.set(k, st.params[k]);
+      store.sim.mods = {};
+      for (k in st.mods) store.sim.setMod(k, { mul: st.mods[k].mul || {}, add: st.mods[k].add || {} });
+      this.syncOxygen();
+      var b = store.beat, r = store.o2;
+      if (b && r) { b.cao2 = r.cao2; b.do2 = r.do2; b.vo2 = r.vo2; b.er = r.er; b.svo2 = r.svo2; }
+      if (name != null) {
+        store.scenario.base = name || '正常';
+        store.scenario.adjusted = false;
+        if (!o.quiet) store.marks.push({ beat: store.sim.beatCount, text: name || '基準' });
+      }
+      store.eq.measured = null;          // 「数値から始める」の入力の点は、別の状態にしたら消す
+      store.emit('preset');
+      return st;
+    },
+
+    // 病態を当てる（{ id, level }）。すべて基準に戻してから、その段階の値になる。
+    applyPresetRef: function (ref, name) {
+      var st = this.Apply.applyPreset(this.content(), this.Apply.newState(), ref);
+      return this.applyState(st, name);
+    },
+
+    // 病態：画面の単位で書いた set を当てる（HemoApp.applyPreset の約束。外から使う入口）
     applyPreset: function (set, name) {
-      var p = store.sim.p, k, keepReflex = p.reflex, s = this.toInternal(set || {});
-      for (k in this.defaults) p[k] = this.defaults[k];
-      for (k in s) p[k] = s[k];
-      p.reflex = keepReflex;
-      store.sim.mods = {};
-      store.scenario.base = name || '正常';
-      store.scenario.adjusted = false;
-      store.marks.push({ beat: store.sim.beatCount, text: name || '基準' });
-      store.eq.measured = null;          // 「数値から始める」の入力の点は、別の状態にしたら消す
-      store.emit('preset');
+      var st = this.Apply.newState(), s = this.toInternal(set || {}), k;
+      for (k in s) st.params[k] = s[k];
+      return this.applyState(st, name || '正常');
     },
 
-    /* 内容（js/content/presets.js・scenarios.js）の値は、約束では計算の内部の単位（sim.p のキー）。
-     * ただし画面の単位（体血管抵抗を dyn·秒/cm⁵ で、弁を 0〜100 で書いたもの）が来ても取り違えないよう、
-     * 換算の係数を持つキーだけは、値の大きさを見てどちらかを決める（境目は内部の既定値の k 倍の 1/5）。 */
-    toInternalAuto: function (set) {
-      var out = {}, k, conv = ui.data ? ui.data.knobK : function () { return 1; };
-      for (k in set) {
-        if (!this.has(k)) continue;
-        var v = set[k], c = conv(k);
-        if (typeof v !== 'number' || c === 1) { out[k] = v; continue; }
-        var base = this.defaults[k] * c, edge = base > 0 ? base / 5 : 1.5;   // 弁（既定 0）は 1.5 を境目にする
-        out[k] = Math.abs(v) >= edge ? v / c : v;
-      }
-      return out;
+    // 切り替えの介入を入れる・切る（内容の id と段階で指定する）
+    setInterventionById: function (id, level, on) {
+      var st = this.state();
+      this.Apply.setIntervention(this.content(), st, id, level, on !== false);
+      return this.applyState(st, null);
     },
 
-    /* 病態を当てる：基準に戻してから set・vent・o2・mods を当てる（反射の設定は残す）。
-     *   one = { set, vent, o2, mods }（CONTRACT_CONTENT 3 章）、name は状態の名前 */
-    applyPresetFull: function (one, name) {
-      var p = store.sim.p, k, keepReflex = p.reflex;
-      for (k in this.defaults) p[k] = this.defaults[k];
-      store.sim.mods = {};
-      var vals = this.toInternalAuto(one.set || {}), v2 = this.toInternalAuto(one.vent || {});
-      for (k in vals) p[k] = vals[k];
-      for (k in v2) p[k] = v2[k];
-      p.reflex = keepReflex;
-      if (one.o2) this.applyOxygen(one.o2);
-      if (one.mods) for (k in one.mods) store.sim.setMod(k, one.mods[k]);
-      store.scenario.base = name || '正常';
-      store.scenario.adjusted = false;
-      store.marks.push({ beat: store.sim.beatCount, text: name || '基準' });
-      store.eq.measured = null;          // 「数値から始める」の入力の点は、別の状態にしたら消す
-      store.emit('preset');
+    // 1 回ぶんの介入（つまみの範囲で止まる。HemoApply が止める）
+    applyBolusById: function (id) {
+      var st = this.state();
+      this.Apply.applyBolus(this.content(), st, id, this.defaults);
+      this.applyState(st, null);
+      store.scenario.adjusted = true;
+      return st;
     },
 
-    // 酸素の入力：{ hb: 12 }（そのまま）か { add: { hb: 1 } }（足す）
+    // 酸素の入力：{ hb: 12 }（そのまま）・{ set: {…} }・{ add: { hb: 1 } }（足す）
     applyOxygen: function (o) {
-      var cur = this.oxygenInput(), k;
       if (!o) return;
-      for (k in o) {
-        if (k === 'add' || k === 'set') continue;
-        if (fin(o[k])) cur[k] = o[k];
-      }
-      if (o.set) for (k in o.set) if (fin(o.set[k])) cur[k] = o.set[k];
-      if (o.add) for (k in o.add) if (fin(o.add[k])) cur[k] = cur[k] + o.add[k];
-      cur.hb = u.clamp(cur.hb, 1, 25);
-      cur.sao2 = u.clamp(cur.sao2, 50, 100);
-      cur.vo2 = u.clamp(cur.vo2, 20, 1500);
+      this.Apply.applyO2(this.state(), o);
       this.syncOxygen();
       var b = store.beat, r = store.o2;
       if (b) { b.cao2 = r.cao2; b.do2 = r.do2; b.vo2 = r.vo2; b.er = r.er; b.svo2 = r.svo2; }
     },
 
-    /* 1 回ぶんの介入（bolus）：{ add: {キー: 量}, set: {キー: 値}, o2: {…} }。値は内部の単位。 */
-    applyBolus: function (apply, o2) {
-      var p = store.sim.p, k, add = this.toInternalAuto(apply && apply.add || {}), set = this.toInternalAuto(apply && apply.set || {});
-      for (k in add) store.sim.set(k, p[k] + add[k]);
-      for (k in set) store.sim.set(k, set[k]);
-      if (o2) this.applyOxygen(o2);
-      store.scenario.adjusted = true;
-    },
-
-    resetAll: function () { this.applyPreset({}, '正常'); store.sim.p.reflex = 0; },
+    resetAll: function () { return this.applyState(this.Apply.newState(), '正常'); },
 
     /* 反射が、どの成分をどれだけ動かしているか（いま効いている値 ÷ つまみの値）。
      * 反射が切のときや、差が無いときは空の配列。 */
@@ -247,15 +269,12 @@
     },
 
     // 「数値から始める」の結果をそのまま当てる（値は計算の内部の単位）
-    // 合わせ込みは介入なし・基準からの状態で行うので、基準に戻し、介入を外してから当てる。
+    // 合わせ込みは介入なし・基準からの状態で行うので、「いまの状態」を作り直して当てる
+    // （そのあとで病態を当てれば、合わせた値は残らない）。
     applyParams: function (params, name) {
-      var p = store.sim.p, k;
-      for (k in this.defaults) p[k] = this.defaults[k];
-      store.sim.mods = {};
-      for (k in params) if (Object.prototype.hasOwnProperty.call(p, k)) p[k] = params[k];
-      store.scenario.base = name || '入力した数値に合わせた状態';
-      store.scenario.adjusted = false;
-      store.marks.push({ beat: store.sim.beatCount, text: store.scenario.base });
+      var st = this.Apply.newState(), k;
+      for (k in params) if (this.has(k)) st.params[k] = params[k];
+      return this.applyState(st, name || '入力した数値に合わせた状態');
     },
 
     /* 時間を進める。1 ミリ秒刻みで sim.advance を呼ぶ（端数は次に持ち越す）。
@@ -373,9 +392,7 @@
     },
 
     // 酸素の需給：HemoO2.compute(全身への流量, 入力) に入力を足したもの（store.o2）
-    oxygenInput: function () {
-      return store.oxyInput || (store.oxyInput = { hb: 14, sao2: 98, vo2: 250 });
-    },
+    oxygenInput: function () { return this.state().o2; },
     syncOxygen: function () {
       var o = this.oxygenInput(), O2 = EXT.o2();
       var flow = store.cycle && fin(store.cycle.flow) ? store.cycle.flow : (store.sim.lastBeat ? store.sim.lastBeat.flow : 0);
@@ -400,9 +417,11 @@
       r.input = { hb: o.hb, sao2: o.sao2, vo2: o.vo2 };
       store.o2 = r;
     },
-    // 酸素の入力を変えたとき（拍を待たずに数値を合わせる）
+    // 酸素の入力を変えたとき（拍を待たずに数値を合わせる）。「いまの状態」にも書く。
     setOxygen: function (key, value) {
-      this.oxygenInput()[key] = value;
+      var o = {};
+      o[key] = value;
+      this.Apply.applyO2(this.state(), o);
       this.syncOxygen();
       var b = store.beat, o = store.o2;
       if (b) { b.cao2 = o.cao2; b.do2 = o.do2; b.vo2 = o.vo2; b.er = o.er; b.svo2 = o.svo2; }
@@ -480,7 +499,7 @@
       var deltas = (Eq.DEFAULT_DELTAS || [-1400, -1100, -800, -550, -350, -180, 0, 200, 450, 750, 1150, 1800]).filter(function (d) {
         return d === 0 || e.tbv + d - e.vu >= SBV_FLOOR;
       });
-      var run = this.curveRun = { job: job, n: deltas.length, done: 0, results: new Array(deltas.length), compute: 0, maxBlock: 0, via: {}, s: sim.s };
+      var run = this.curveRun = { job: job, n: deltas.length, done: 0, results: new Array(deltas.length), compute: 0, maxBlock: 0, via: {}, reflex: this.reflexSnapshot() };
       info.pending = true;
       this.syncBusy();
 
@@ -582,7 +601,7 @@
         eq.curve = { points: points, pending: false, ms: info.ms, stamp: info.stamp, via: info.via };
         store.curve = points.map(normPoint).sort(function (a, b) { return a.rap - b.rap; });
         this.curveAt = now();
-        this.curveS = run.s;
+        this.curveReflex = run.reflex;
         // 計算し直しの最中に記録したものには、届いた時点で入れる
         store.snapshots.forEach(function (s) {
           if (s.curveJob === job) {
@@ -597,11 +616,25 @@
       ui.draw(true);
     },
 
+    /* 反射の出力（成分ごと）。計算の担当が成分ごとに応答の速さを分けたので、sim.s 1 つでは見張れない。
+     * docs/ARCHITECTURE.md 1.9 の 4 つの倍率・加算を見る。 */
+    reflexSnapshot: function () {
+      var sim = store.sim;
+      if (typeof sim.reflexOutputs !== 'function') return null;
+      var r;
+      try { r = sim.reflexOutputs(); } catch (err) { return null; }
+      if (!r) return null;
+      return { hrMul: r.hrMul, rasMul: r.rasMul, eesMul: r.eesMul, vuAdd: r.vuAdd };
+    },
+
     // 反射が入っていると「いま効いている値」が動き続けるので、反射の出力が動いたら曲線を求め直す
     watchReflex: function () {
-      var sim = store.sim;
-      if (!sim.p.reflex || store.eq.curve.pending || this.curveS == null) return;
-      if (Math.abs(sim.s - this.curveS) > 0.03 && now() - (this.curveAt || 0) > 3000) this.requestCurve(0);
+      var sim = store.sim, a = this.curveReflex, b = this.reflexSnapshot();
+      if (!sim.p.reflex || store.eq.curve.pending || !a || !b) return;
+      // 倍率は 0.03（3%）、無負荷血液量への加算は 20 mL を「目立って動いた」とみなす
+      var moved = Math.abs(b.hrMul - a.hrMul) > 0.03 || Math.abs(b.rasMul - a.rasMul) > 0.03
+        || Math.abs(b.eesMul - a.eesMul) > 0.03 || Math.abs(b.vuAdd - a.vuAdd) > 20;
+      if (moved && now() - (this.curveAt || 0) > 3000) this.requestCurve(0);
     },
 
     useWorker: function () {

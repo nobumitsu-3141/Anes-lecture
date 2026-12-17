@@ -176,7 +176,8 @@ CSS のトークンから読み取った値が入る。テーマを切り替え�
 ```js
 HemoApp.set('hr', 90);                       // つまみ 1 つを変える（計算の内部の単位）
 HemoApp.setMod('ノルアドレナリン', { mul: { ras: 1.5 }, add: { vu: -400 } });  // 介入を重ねる（外すときは null）
-HemoApp.applyPreset({ eesLv: 0.8, ras: 930 }, '左心不全');   // 基準に戻してから病態を当てる（画面の単位。ras は dyn·秒/cm⁵）
+HemoApp.applyPreset({ eesLv: 0.8, ras: 930 }, '左心不全');   // 基準に戻してから値を当てる（画面の単位。ras は dyn·秒/cm⁵）
+                                             // 内容の病態を当てるのは engine.applyPresetRef（10 章）
 HemoApp.applyParams(params, '入力した数値に合わせた状態');  // 「数値から始める」の結果を当てる（計算の内部の単位）
 HemoApp.play(true);                          // 再生・一時停止
 HemoApp.stepBeat();                          // 1 拍進める
@@ -237,7 +238,7 @@ pointer: {
 
 ### ページ全体のキー
 
-近道は、**操作できる要素にフォーカスが無いときだけ**効く（`app-shell.js` の `SHORTCUTS`。「使い方」のダイアログに同じ表が出る）。
+近道は、**文字を打てる欄にフォーカスが無いときだけ**効く（`app-shell.js` の `canShortcut`・`SHORTCUTS`。「使い方」のダイアログに同じ表が出る）。
 
 | キー | 動作 |
 |---|---|
@@ -248,7 +249,15 @@ pointer: {
 | 1・2・4 | 図の枚数 |
 | ? | 使い方 |
 
-ボタン・タブ・折りたたみの見出し・入力欄・フォーカスできる図にフォーカスがあるときは、その部品の動作が優先される。Esc はダイアログ・メニュー・大きく表示を閉じる。
+横取りしないのは次のときだけ（`app-shell.js` の `canShortcut`）。
+- 文字を打てる欄（`input` の text・number・search など、`textarea`、`select`、`contenteditable`）にフォーカスがある。
+- 図の `canvas` にフォーカスがある（図が自分のキー操作を持つため）。
+- Ctrl・Alt・Meta と一緒に押された。
+- ダイアログが開いている（そのあいだはダイアログのキーだけ）。
+
+**ボタンにフォーカスがあっても近道は働く**（マウスで押した直後にフォーカスが残っても効く）。
+ただし Space と Enter だけは、押せる部品（ボタン・リンク・折りたたみの見出し・連続した切り替え）のものを優先する。
+Esc はダイアログ・メニュー・大きく表示を閉じる。
 ダイアログ（`openDialog`）はフォーカスを中に閉じ込め、Esc で閉じ、開く前にフォーカスがあった所に戻す。知らせ（toast）は `role="status" aria-live="polite"`。
 `prefers-reduced-motion` では CSS の動きを止め、図は粒子・回転のアニメーションを止める（各図が判定する）。
 
@@ -488,19 +497,50 @@ p.done();                                                   // 必ず最後に�
   `expect` の札（`key` は `store.beat` の名前、`dir` は up・down・same）、`look` の「その図を見る」ボタン、
   `sources` のリンク、`assumptions` が出る。当てるときは**基準に戻してから** `set` → `vent` → `o2` → `mods` の順に当て、
   そのあと「落ち着くまで進める」で定常状態まで進める（進み具合は上の帯に出る）。
-  上の帯の状態の名前は `出血（中くらい）` の形になる。
+  上の帯の状態の名前は `出血（中くらい：約 800 mL）` の形になる（段階の名前に括弧があっても二重にしない）。
+  カードには、その段階の換気と反射（`陽圧換気・反射 0.35`）も短く出る。
 - **介入**：`kind: 'toggle'` は入切と `levels`（少・中・多）。`kind: 'bolus'` は押すたびに 1 回ぶん効き、押した回数が出る。
   `acts` は作用の札、`caution` は注意。いま効いている介入は、操作の欄の上の帯に出る（タブを切り替えても見える。外すボタンつき）。
-- **症例**：一覧（`title`・`minutes`・`intro`）→ 段（`title`・`say`・`ask`）。「変化を見る」で `apply` を当てて落ち着くまで進め、
-  `look` と `watch`（前 → 後、差）と `wrap` を出す。前へ戻るときは**始まりの状態から当て直す**。
+- **症例**：一覧（`title`・`minutes`・`intro`）→ 段（`title`・`say`・`ask`）。始まりの状態（`start`）は**症例を始めた時点で当たっていて**、
+  落ち着くまで「最初の段へ」は押せない（語りと画面の時点をそろえるため）。「変化を見る」で `apply` を当てて落ち着くまで進め、
+  `look` と `watch`（前 → 後、差。何も変えない段は「この段の数値」の 1 列）と `wrap` を出す。
+  前へ戻るときは**始まりの状態から当て直す**（`HemoApply.stateAt`）。
   `layout` は「この並びにする」で当てられる。最後に `takeaways` と `sources`。
   途中でつまみを触ると「症例の設定から変わっています」と出て、「この段をやり直す」で戻せる。
 
-**値の単位**：約束どおり `set`・`add` の値は**計算の内部の単位**（`sim.p` のキー）。
-ただし換算の係数 `k` を持つキー（`ras`・`rap`・`rvs`・弁・`iabp`）だけは、値の大きさを見て
-画面の単位（dyn·秒/cm⁵、弁の 0〜100）で書かれていても取り違えないようにしてある
-（`js/app-engine.js` の `toInternalAuto`。境目は内部の既定値の `k` 倍の 1/5、弁は 1.5）。
-紛らわしいので、内容の側は**内部の単位**で書くこと。
+**値の単位**：`set`・`add` の値は**計算の内部の単位**（`sim.p` のキー）。`HemoApply` は換算しない。
+値の大きさを見て単位を当て推量する処理は、内容には使わない（つまみの表示の換算 `k` は別の話）。
+
+### 当て方は 1 か所（`js/content/apply.js`）
+
+病態・介入・症例・「基準に戻す」の当て方は `HemoApply`（`js/content/apply.js`。UMD）だけが持つ。
+画面にも内容のテストにも写しを置かない（当て方が 2 か所にあると、合わせた数値と画面の数値が食い違うため）。
+
+- 画面は「いまの状態」を `HemoApply` の形（`{ params, o2, mods, preset, on, counts }`）で 1 つだけ持つ
+  （`engine.state()`。`store.applied`）。病態を選ぶ・段階を変える・介入を入切する・強さを変える・1 回ぶんを押す・
+  症例を始める・段を進める・前へ戻る・基準に戻す、のどれも `HemoApply` でこの状態を作り直し、
+  `engine.applyState(st, name)` 1 つを通して計算へ流す。
+- `applyState` は、つまみを**すべて基準（`engine.defaults`）に戻してから** `st.params` を当て（`reflex` も例外にしない。
+  無ければ基準の 0）、介入（`sim.mods`）を `st.mods` と同じにし、酸素の入力を `st.o2` と同じにする（足し込みではなく置き換え）。
+  新しいキーは `sim.set(key, value)` で入れる（`docs/ARCHITECTURE.md` 1.2）。
+- 利用者がつまみ・酸素の入力を手で動かしたときは、計算へ直に入れると同時に「いまの状態」の `params`・`o2` にも書く
+  （次に介入を重ねたときに消えないように）。`store.scenario.adjusted`（「手で動かしました」）はこのときだけ立つ。
+- 病態のカード・段階の切り替え・介入のカード（入切・強さ・回数）・「いま効いている介入」・症例の進み具合は、
+  すべて「いまの状態」の `preset`・`on`・`counts` から描く。病態を当て直すと、前の病態で入れた介入の表示も消える。
+- 画面と Node が同じ数値になることは `node test/e2e.js`（`E2E_ONLY=equal`）が、
+  全部の病態の全部の段階・全部の症例の全部の段について確かめる。
+
+engine の入口（`js/app-engine.js`）：
+
+| 関数 | 使うとき |
+|---|---|
+| `engine.state()` | 「いまの状態」（書き換えてよいのは `HemoApply` 経由のときだけ） |
+| `engine.applyState(st, name[, { quiet }])` | 作り直した状態を計算へ流す。`name` が `null` なら状態の名前は変えない |
+| `engine.applyPresetRef({ id, level }, name)` | 病態の段階を当てる |
+| `engine.setInterventionById(id, level, on)` | 切り替えの介入を入れる・切る |
+| `engine.applyBolusById(id)` | 1 回ぶんの介入（つまみの範囲で止まる） |
+| `engine.applyOxygen(o)` / `engine.setOxygen(key, v)` | 酸素の入力 |
+| `engine.resetAll()` | すべて基準に戻す（反射・酸素の入力・押した回数も） |
 
 ### 数値の帯と「すべての数値」の行
 
@@ -522,9 +562,18 @@ p.done();                                                   // 必ず最後に�
 まとまりは 体循環／肺循環／左室／右室／弁／循環平衡／換気／酸素／心筋の需給。
 **計算の第 2 パスで増える項目は「値があれば出す」**（`when` が偽なら行ごと出さない。`optRow` が候補のキーを順に探す）。
 
-数値の帯の下の細い帯（`#statusBar`）には、反射が働いているときの成分（`lastBeat.reflexOut` の `hrMul`・`eesMul`・
-`rasMul`・`vuAdd` から「心拍数 ＋10%」の形で）、落ち着いていないときの「変化の途中」、
+数値の帯の下の細い帯（`#statusBar`）には、**反射の利得が 0 でないかぎりいつも**「反射 0.35」の札が出る
+（病態が反射を動かしたことが分かるように。つまみの「反射の利得」と同じ値）。
+そのうしろに、反射が働いているときの成分（`sim.reflexOutputs()` の `hrMul`・`eesMul`・`rasMul`・`vuAdd` から
+「心拍数 ＋10%」の形で）、落ち着いていないときの「変化の途中」、
 `store.warnings`（＝`sim.warnings`）・`store.fault` の知らせが出る。
+曲線を計算し直しているあいだの知らせは、上の帯では**文字のない小さな印**だけにする（同じ知らせは 3 次元の図の中にある）。
+上の帯で幅が足りないときに縮める順は、曲線の印 → 題名 → 状態の名前（状態の名前はいちばん後まで残し、
+入りきらないときだけ末尾を「…」にして、全文を `title` で読めるようにする）。
+
+反射の出力は成分ごとに応答の速さが違う（心拍数は速く、静脈は遅い）ので、曲線を求め直すかどうかは
+`sim.s` ではなく `sim.reflexOutputs()` の 4 つの値で見る（`engine.reflexSnapshot`・`watchReflex`。
+倍率が 0.03、無負荷血液量への加算が 20 mL 動いたら求め直す）。
 
 第 2 パスで増えた名前のうち、画面が読んでいるもの：`lastBeat.valves.{av,mv,tv,pv}`（逆流量・逆流率・平均圧較差・順流量）、
 `eesMeasured`・`eaFwd`・`eaTotal`・`couplingFwd`、`dptiSpti`・`dpti`・`spti`・`rvSupplyDemand`・`cppRv`・`rpp`、
@@ -575,9 +624,11 @@ window.claude?.hot?.snapshot(() => state);       // 読み込み直す前に呼�
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 ```
 
-- `state` は `{ v: 1, engine: { p, mods, o2, base, adjusted }, prefs: { layout, panels, lecture }, controls: { presetId, level, modLevel, bolus, scenario: { id, step, touched } }, tab, running, mobilePanel }`。
+- `state` は `{ v: 1, engine: { v: 2, state, base, adjusted }, prefs: { layout, panels, lecture }, controls: { modLevel, scenario: { id, step, touched } }, tab, running, mobilePanel }`。
   `engine.capturePlain()`・`engine.restorePlain()`、`controls.getState()`・`controls.setState()` が作り・戻す。
-  `p` は計算のつまみ（数・文字列・真偽だけ）。`base` は上の帯の状態の名前。
+  `engine.state` は「いまの状態」（`{ params, o2, mods, preset, on, counts }`）そのもの。`base` は上の帯の状態の名前。
+  選んでいる病態と段階・入っている介入・押した回数はこの中にあるので、`controls` 側には持たない。
+  古い形（`engine.{ p, mods, o2 }`）が来ても、基準と違うつまみだけを拾って戻す（落ちない）。
 - 戻すとき、計算に無いキー・型の違う値・内容に無い病態や症例の id は捨てる。戻したあと 40 拍落ち着かせてから画面を組み立てる。
 - `ready` の返事が 3 秒来なければ、基準の状態で始める（あとから届いた返事は無視）。`window.claude` が無い環境（`file://`）では何もしない。
 - 「数値から始める」の入力と入力の点（`store.eq.measured`）は入れない。見た目の好み（配色・速度・図の並び）は、これまでどおり localStorage（try/catch）。

@@ -296,23 +296,34 @@ svg { display: block; }
   position: relative;
   z-index: 20;
 }
-.brand { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; flex: 0 1 auto; overflow: hidden; }
-.brand h1 { font-size: var(--fs-5); letter-spacing: .02em; white-space: nowrap; }
-.brand .state {
+/* 幅が足りないときに縮める順（K4）：曲線の印 → 題名 → 状態の名前。
+   状態の名前はいちばん後まで残し、入りきらないときだけ末尾を「…」にする（全文は title と読み上げで伝わる）。 */
+.brand { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.brand h1 {
+  font-size: var(--fs-5);
+  letter-spacing: .02em;
+  white-space: nowrap;
   flex: 0 1 auto;
+  min-width: 4.5em;           /* 1 文字だけに縮まないようにする */
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brand .state {
+  flex: 1 1 auto;
   font-size: var(--fs-2);
   color: var(--ink-2);
   background: var(--surface-2);
   border: 1px solid var(--line-soft);
   border-radius: 999px;
   padding: 1px var(--sp-2);
-  max-width: 28ch;
-  min-width: 7.5em;           /* 状態の名前を先に残す（曲線の知らせのほうを先に縮める） */
+  max-width: 44ch;
+  min-width: 8em;             /* 状態の名前を先に残す（題名のほうを先に縮める） */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 曲線を計算し直している間の小さな表示（終わると消える）。狭いときは状態の名前より先に縮む */
+/* 曲線を計算し直している間の印。文字は出さず（同じ知らせは 3 次元の図の中にある）、
+   意味は title と読み上げで伝える。求められなかったときだけ短い文字を出す。 */
 .curve-badge {
   font-size: var(--fs-1);
   color: var(--ink-3);
@@ -320,11 +331,21 @@ svg { display: block; }
   border-radius: 999px;
   padding: 1px var(--sp-2);
   white-space: nowrap;
-  flex: 0 50 auto;
-  min-width: 3em;
+  flex: 0 0 auto;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
+.curve-badge.dot {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border-style: solid;
+  border-color: var(--ink-3);
+  border-radius: 50%;
+  align-self: center;
+  animation: curve-dot 1.4s ease-in-out infinite;
+}
+@keyframes curve-dot { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .curve-badge.dot { animation: none; opacity: .7; } }
 .curve-badge.err { color: var(--caution); border-style: solid; border-color: var(--caution); }
 
 .topbar .group { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: nowrap; }
@@ -752,8 +773,25 @@ svg { display: block; }
 .card-caution { color: var(--caution); }
 .card-assume { color: var(--ink-3); }
 .card-body { display: flex; flex-direction: column; gap: var(--sp-2); }
-.level-row { display: flex; align-items: center; gap: var(--sp-2); }
-.level-lab { font-size: var(--fs-2); color: var(--ink-2); }
+.level-row { display: flex; align-items: flex-start; gap: var(--sp-2); flex-wrap: wrap; }
+.level-lab { font-size: var(--fs-2); color: var(--ink-2); line-height: var(--h-ctl); }
+/* 病態の段階・介入の強さは名前が長いことがあるので、箱の中で折り返す（右で切れない。K5） */
+.card .segmented {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.card .segmented .btn {
+  flex: 1 1 auto;
+  min-width: 5.5em;
+  white-space: normal;
+  line-height: 1.25;
+  padding: 2px var(--sp-2);
+  text-align: center;
+}
+.card .segmented .btn + .btn { border-left: 1px solid var(--line); }
+.card-vent { font-size: var(--fs-2); color: var(--accent); font-weight: 600; }
 
 /* 向きの札 */
 .chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
@@ -1041,16 +1079,12 @@ body.lecture .tile-lab, body.lecture .tile-foot { font-size: var(--fs-2); }
 @media (min-width: 1700px) {
   .slot { width: 10em; }
   .slot .txt { display: inline; }
-  .brand .state { max-width: 34ch; }
+  .brand .state { max-width: 56ch; }
 }
 @media (max-width: 1500px) {
   .controls { flex-basis: 352px; width: 352px; }
-  /* 題名・状態の名前・曲線の知らせを合わせた幅を抑える（上の帯を 1 段に保つ。全文は title と読み上げで伝わる） */
-  .brand { max-width: 320px; }
-  .brand .state { max-width: 20ch; }
-}
-@media (max-width: 1360px) {
-  .brand { max-width: 270px; }
+  /* 状態の名前は残し、題名のほうを先に縮める（全文は title と読み上げで伝わる） */
+  .brand h1 { font-size: var(--fs-4); }
 }
 @media (max-width: 1360px) {
   :root { --fs-num: 23px; }
@@ -1059,10 +1093,14 @@ body.lecture .tile-lab, body.lecture .tile-foot { font-size: var(--fs-2); }
   .control-tabs .tab { padding: 0 6px; font-size: var(--fs-2); }
   .tile { padding: 3px var(--sp-2) 4px; }
   .brand h1 { font-size: var(--fs-4); }
-  .brand .state { max-width: 20ch; }
   body.lecture { --fs-num: 28px; }
 }
 @media (max-width: 1180px) {
+  /* 1 文字だけの題名を出すより、状態の名前に幅を譲る（題名は読み上げには残る） */
+  .brand h1 {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
   .tile-lab .full { display: none; }
   .tile-lab .short { display: inline; }
 }
