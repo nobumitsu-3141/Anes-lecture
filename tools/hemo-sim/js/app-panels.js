@@ -26,7 +26,8 @@
     var def = ui.viewById[panel.viewId];
     var th = exporting ? window.PlotKit.paperTheme() : ui.shell.colors();
     var lec = store.prefs.lecture && !exporting;
-    var fs = exporting ? ui.shell.EXPORT.fs : Math.max(10.5, Math.min(14.5, w / 32)) * (lec ? 1.3 : 1);
+    // 図の中の文字は 11px 以上（docs/UI.md）
+    var fs = exporting ? ui.shell.EXPORT.fs : Math.max(11, Math.min(14.5, w / 32)) * (lec ? 1.3 : 1);
     var lw = exporting ? ui.shell.EXPORT.lw : Math.max(1.5, fs / 7.2) * (lec ? 1.25 : 1);
     return {
       w: w, h: h, fs: fs, lw: lw,
@@ -35,6 +36,8 @@
       lecture: !!lec,
       store: store,
       beat: store.beat,
+      // 呼吸 1 周期ぶんの平均（store.avg。図は (env.avg || store.cycle) と読む）
+      avg: store.avg,
       waves: store.waves,
       snapshots: store.snapshots,
       history: store.history,
@@ -397,7 +400,19 @@
    * そこに無い図だけ、図のモジュールの reading を使う。 */
   function readingOf(def) {
     var c = ui.data && ui.data.readings ? ui.data.readings() : {};
+    // 圧容積ループを右心系で見ているときは、右室の項（rv-loop）があればそちらを出す（図の別名。docs/UI.md）
+    var o = store.viewOpts[def.id] || {};
+    if (def.id === 'lv-loop' && o.side === 'rv' && c['rv-loop']) return c['rv-loop'];
     return c[def.id] || def.reading || {};
+  }
+
+  /* 図の切り替え（store.viewOpts）を外から変える（図の別名 rv-loop → 圧容積ループの右心系など）。
+   * その図を出しているパネルの見出しのボタンも合わせる。 */
+  function setViewOpts(viewId, opts) {
+    var o = store.viewOpts[viewId] || (store.viewOpts[viewId] = {}), k;
+    for (k in opts) o[k] = opts[k];
+    panels.forEach(function (p) { if (p.viewId === viewId) { mountPanelView(p); fitHead(p); } });
+    ui.draw(true);
   }
 
   function openReading(def) {
@@ -496,6 +511,6 @@
     list: function () { return panels; },
     makeEnv: makeEnv, buildPanels: buildPanels, setLayout: setLayout, setPanelView: setPanelView,
     soloPanel: soloPanel, leaveSolo: leaveSolo, syncVisibility: syncVisibility, stepMobile: stepMobile,
-    onViewsChanged: onViewsChanged, drawAll: drawAll, fitHeads: fitHeads
+    onViewsChanged: onViewsChanged, drawAll: drawAll, fitHeads: fitHeads, setViewOpts: setViewOpts
   };
 })();

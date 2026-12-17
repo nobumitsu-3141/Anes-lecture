@@ -60,53 +60,55 @@
     return c;
   }
 
-  var KEY_LABEL = {
-    map: '血圧（平均）', sbp: '収縮期血圧', dbp: '拡張期血圧', pp: '脈圧', hr: '心拍数',
-    co: '心拍出量', flow: '全身への流量', sv: '1 回拍出量', svFwd: '前方への拍出量',
-    cvp: '中心静脈圧', lap: '左房圧', papMean: '肺動脈圧（平均）', papSys: '肺動脈収縮期圧',
-    edv: '左室拡張末期容量', esv: '左室収縮末期容量', ef: '駆出率', edp: '左室拡張末期圧',
-    ppv: '脈圧変動', svv: '1 回拍出量変動', svr: '体血管抵抗', pvr: '肺血管抵抗',
-    ees: '収縮末期エラスタンス', ea: '実効動脈エラスタンス', coupling: '後負荷 ÷ 収縮性',
-    pmsfSys: '平均体血管充満圧', do2: '酸素運搬量', svo2: '混合静脈血酸素飽和度', er: '酸素摂取率',
-    cpp: '冠灌流圧の目安', pit: '胸腔内圧', rvEdv: '右室拡張末期容量', rvEf: '右室駆出率'
-  };
-  var KEY_UNIT = {
-    map: 'mmHg', sbp: 'mmHg', dbp: 'mmHg', pp: 'mmHg', hr: '/分', co: 'L/分', flow: 'L/分',
-    sv: 'mL', svFwd: 'mL', cvp: 'mmHg', lap: 'mmHg', papMean: 'mmHg', papSys: 'mmHg',
-    edv: 'mL', esv: 'mL', ef: '%', edp: 'mmHg', ppv: '%', svv: '%',
-    svr: 'dyn·秒/cm⁵', pvr: 'dyn·秒/cm⁵', ees: 'mmHg/mL', ea: 'mmHg/mL', coupling: '',
-    pmsfSys: 'mmHg', do2: 'mL/分', svo2: '%', er: '%', cpp: 'mmHg', pit: 'mmHg',
-    rvEdv: 'mL', rvEf: '%'
-  };
-  function keyLabel(k) { return KEY_LABEL[k] || k; }
-  function keyUnit(k) { return KEY_UNIT[k] || ''; }
+  /* 量のキーの名前・単位・桁・値は、ui.data.KEYS（js/app-data.js）の 1 か所から読む。
+   * 表に無いキーは、英字のまま出さずに「（名前の無い量）」と出す（自動テストで表に無いキーが無いことを確かめる）。 */
+  function keyLabel(k) { var x = ui.data.keyInfo(k); return x ? x.lab : '（名前の無い量）'; }
+  function keyUnit(k) { var x = ui.data.keyInfo(k); return x ? x.unit : ''; }
   function keyValue(k) {
-    var b = store.beat, s = store;
-    if (!b) return NaN;
-    if (k === 'ef' || k === 'rvEf') return b[k] * 100;
-    if (k === 'er') return s.o2 ? s.o2.er * 100 : NaN;
-    if (k === 'svo2' || k === 'do2') return s.o2 ? s.o2[k] : NaN;
-    if (k === 'ppv') return ui.data.ppvValue(b, s).value;
-    return b[k];
+    var x = ui.data.keyInfo(k), b = ui.shell.dispBeat();
+    if (!x || !b) return NaN;
+    var v = x.get(b, store);
+    return fin(v) ? v : NaN;
   }
-  function keyDigits(k) { return (k === 'co' || k === 'flow' || k === 'cvp' || k === 'lap' || k === 'coupling' || k === 'ees' || k === 'ea') ? 2 : 0; }
+  function keyDigits(k) { var x = ui.data.keyInfo(k); return x ? x.d : 0; }
+
+  // 「その図を見る」：いちばん左のパネルにその図を出す（すでに出ていれば、そのパネルを知らせる）
+  /* 図の別名：内容が指す図の名前のうち、画面の図の一覧に無いもの → { 図, その図の切り替え }。
+   * rv-loop は「圧容積ループを右心系で開く」（docs/UI.md「図の別名」）。 */
+  var VIEW_ALIAS = {
+    'rv-loop': { view: 'lv-loop', opts: { side: 'rv' }, name: '右室の圧容積ループ' }
+  };
+  function resolveView(id) {
+    var a = VIEW_ALIAS[id];
+    if (a && ui.viewById[a.view]) return { view: a.view, opts: a.opts, name: a.name };
+    var def = ui.viewById[id];
+    return def ? { view: id, opts: null, name: def.name } : null;
+  }
+  function viewName(id) { var r = resolveView(id); return r ? r.name : null; }
 
   // 「その図を見る」：いちばん左のパネルにその図を出す（すでに出ていれば、そのパネルを知らせる）
   function showView(viewId) {
-    var list = ui.panels.list(), i;
-    if (!ui.viewById[viewId]) { toast('その図はまだありません。'); return; }
+    var r = resolveView(viewId), list = ui.panels.list(), i;
+    if (!r) { toast('その図はまだありません。'); return; }
+    // 別名の切り替え（右心系など）は、すでに出ているパネルにも当てる
+    if (r.opts) ui.panels.setViewOpts(r.view, r.opts);
     for (i = 0; i < list.length; i++) {
-      if (list[i].viewId === viewId && list[i].box.getClientRects().length) { ui.draw(true); return; }
+      if (list[i].viewId === r.view && list[i].box.getClientRects().length) {
+        if (ui.shell.isNarrow()) { store.mobilePanel = i; ui.panels.syncVisibility(); }
+        ui.draw(true);
+        return;
+      }
     }
-    ui.panels.setPanelView(0, viewId);
+    ui.panels.setPanelView(0, r.view);
     if (ui.shell.isNarrow()) { store.mobilePanel = 0; ui.panels.syncVisibility(); }
   }
   function lookButtons(looks) {
     var wrap = el('div', 'looks');
     (looks || []).forEach(function (lk) {
-      var def = ui.viewById[lk.view];
+      var nm = viewName(lk.view);
       var row = el('div', 'look');
-      var b = el('button', 'btn small', (def ? def.name : lk.view) + 'を見る');
+      var b = el('button', 'btn small', (nm || 'その図') + 'を見る');
+      b.dataset.look = lk.view;
       b.type = 'button';
       b.onclick = function () { showView(lk.view); };
       row.appendChild(b);
@@ -242,7 +244,9 @@
     rail.appendChild(range);
     // 基準値の目印（溝の下の小さな三角。文字は出さず、意味は title と読み上げで伝える）
     // 基準が「未設定」（null。反射の目標の上書きなど）のつまみは、目印を出さない
-    var unset = engine().defaultOf(c.key) == null;
+    // 「未設定」にできるつまみ（内容の nullable。文言は nullLabel）。既定が null のつまみも同じ扱い。
+    var unset = !!c.nullable || engine().defaultOf(c.key) == null;
+    var nullLabel = c.nullLabel || '既定の目標を使う';
     var base = unset ? NaN : engine().defaultOf(c.key) * k;
     if (!unset && base >= c.min && base <= c.max) {
       var markEl = el('i', 'base-mark');
@@ -252,15 +256,15 @@
       range.setAttribute('aria-description', '基準値は ' + base.toFixed(c.d) + (c.unit ? ' ' + c.unit : ''));
     }
     track.appendChild(rail);
-    var reset = el('button', 'reset', unset ? '未設定へ' : '基準へ');
+    var reset = el('button', 'reset', unset ? (c.nullLabel || '未設定へ') : '基準へ');
     reset.type = 'button';
-    reset.title = unset ? c.lab + 'を未設定（既定の目標を使う）に戻す'
+    reset.title = unset ? c.lab + 'を未設定（' + nullLabel + '）に戻す'
       : c.lab + 'を基準値（' + base.toFixed(c.d) + (c.unit ? ' ' + c.unit : '') + '）に戻す';
     reset.setAttribute('aria-label', reset.title);
     reset.onclick = function () {
-      engine().set(c.key, engine().defaultOf(c.key));
+      engine().set(c.key, unset ? null : engine().defaultOf(c.key));
       syncKnobs();
-      onParamChange(c.lab + 'を基準へ');
+      onParamChange(c.lab + (unset ? 'を未設定へ' : 'を基準へ'));
       range.focus();
     };
     track.appendChild(reset);
@@ -280,7 +284,7 @@
     clear(out);
     if (v == null || !fin(v)) {
       out.appendChild(document.createTextNode('未設定'));
-      out.title = '未設定（既定の目標を使います）';
+      out.title = '未設定（' + (c.nullLabel || '既定の目標を使う') + '）';
       return;
     }
     out.removeAttribute('title');
@@ -451,12 +455,12 @@
     applyPresetLevel(p, lv);
   }
 
+  /* 状態の名前は「病態の名前：段階の名前」（全角のコロン）。上の帯・知らせ・記録・経過の図の印・
+   * 症例の始まりの名前は、すべてここで作る（括弧を重ねない）。 */
   function presetName(p, lv) {
     var one = (p.levels || [])[lv] || {};
     var many = (p.levels || []).length > 1;
-    // 「出血（中くらい（約 800 mL））」のような二重の括弧にしない
-    var label = one.label ? String(one.label).replace(/（/g, '：').replace(/）/g, '') : '';
-    return p.name + (many && label ? '（' + label + '）' : '');
+    return p.name + (many && one.label ? '：' + one.label : '');
   }
 
   // その段階の換気と反射を短く（カードと上の帯のために）
@@ -479,8 +483,8 @@
     ui.shell.syncTopbar();
     onParamChange(null);
     // 落ち着くまで進める（進み具合は上の帯のボタンに出る）
-    ui.shell.settle(function () {
-      toast(name + 'にしました。落ち着いたところで止めています。');
+    ui.shell.settle(function (info) {
+      toast(ui.shell.settleText(name + 'にしました。', info));
       syncKnobs();
     });
   }
@@ -598,7 +602,8 @@
     engine().setInterventionById(it.id, lv, on);
     if (it.o2 && on) engine().applyOxygen(it.o2);
     var one = (it.levels || [])[interLevel(it)];
-    onParamChange((on ? '開始：' : '中止：') + it.name + (on && one && one.label && (it.levels || []).length > 1 ? '（' + one.label + '）' : ''));
+    // 強さの名前に括弧があっても重ねない（状態の名前と同じ「名前：強さ」の形）
+    onParamChange((on ? '開始：' : '中止：') + it.name + (on && one && one.label && (it.levels || []).length > 1 ? '：' + one.label : ''));
     syncKnobs();
     syncInterUi();
     syncActive();
@@ -653,7 +658,7 @@
       var it = byName[name], lv = it ? (it.levels || [])[interLevel(it)] : null;
       out.push({
         name: name,
-        label: name + (lv && lv.label && it && (it.levels || []).length > 1 ? '（' + lv.label + '）' : ''),
+        label: name + (lv && lv.label && it && (it.levels || []).length > 1 ? '：' + lv.label : ''),
         kind: 'toggle'
       });
     });
@@ -791,13 +796,11 @@
   function applyCaseStart(sc) {
     var S = state.scenario;
     var st = HA().startState(appContent(), sc);
-    engine().applyState(st, stateLabel(st, sc.title));
+    engine().applyState(st, stateLabel(st, sc.title), { fresh: true });
     syncPresetUi(); syncInterUi(); syncActive(); syncKnobs(); ui.shell.syncTopbar();
     if (S) S.settling = true;
-    ui.shell.settle(function () {
-      if (S) S.settling = false;
-      syncKnobs(); renderCases();
-    });
+    function done() { if (S) S.settling = false; syncKnobs(); renderCases(); }
+    ui.shell.settle(done, done);
   }
 
   /* 段を当て直す（前へ戻る・この段をやり直す）：
@@ -805,10 +808,12 @@
   function replayTo(n, done) {
     var S = state.scenario, sc = S.sc;
     var st = HA().stateAt(appContent(), sc, n, engine().defaults);
-    engine().applyState(st, stateLabel(st, sc.title), { quiet: true });
+    engine().applyState(st, stateLabel(st, sc.title), { quiet: true, fresh: true });
     S.touched = false;
     syncPresetUi(); syncInterUi(); syncActive(); syncKnobs(); ui.shell.syncTopbar();
-    ui.shell.settle(function () { syncKnobs(); if (done) done(); });
+    S.settling = true;
+    function fin2() { S.settling = false; syncKnobs(); if (done) done(); }
+    ui.shell.settle(fin2, fin2);
   }
 
   // 段を 1 つ、いまの状態に重ねる（当て方は HemoApply）
@@ -877,7 +882,7 @@
     if (sc.layout && sc.layout.length) {
       var lay = el('button', 'btn small', 'この並びにする');
       lay.type = 'button';
-      lay.title = '勧める図の並び：' + sc.layout.map(function (id) { return ui.viewById[id] ? ui.viewById[id].name : id; }).join('、');
+      lay.title = '勧める図の並び：' + sc.layout.map(function (id) { return viewName(id) || 'まだ無い図'; }).join('、');
       lay.onclick = function () { applyLayout(sc.layout); };
       host.appendChild(lay);
     }
@@ -897,8 +902,9 @@
       if (sc.intro) host.appendChild(el('p', 'case-say', sc.intro));
       if (sc.start) host.appendChild(el('p', 'note', '始まりの状態（' + store.scenario.base + '）は、もう当ててあります。'
         + (S.settling ? '落ち着くまで進めています。' : '落ち着いたところで止めています。')));
-      var go = el('button', 'btn primary', S.settling ? '落ち着くまで進めています…' : '最初の段へ');
+      var go = el('button', 'btn primary progress' + (S.settling ? ' working' : ''), S.settling ? settleLabel() : '最初の段へ');
       go.dataset.act = 'first';
+      if (S.settling) go.dataset.settleProgress = '';
       go.type = 'button';
       go.disabled = !!S.settling;
       go.onclick = function () { gotoStep(0); };
@@ -917,9 +923,10 @@
       card.appendChild(ask);
     }
     if (!S.shown) {
-      var b = el('button', 'btn primary', '変化を見る');
+      var b = el('button', 'btn primary progress' + (S.settling ? ' working' : ''), S.settling ? settleLabel() : '変化を見る');
       b.dataset.act = 'show';
       b.type = 'button';
+      if (S.settling) { b.disabled = true; b.dataset.settleProgress = ''; }
       b.onclick = function () { runStep(); };
       card.appendChild(b);
     } else {
@@ -936,22 +943,49 @@
     prev.disabled = S.step <= 0;
     prev.onclick = function () { gotoStep(S.step - 1); };
     nav.appendChild(prev);
-    var next = el('button', 'btn' + (S.shown ? ' primary' : ''), S.step >= n - 1 ? 'まとめへ' : '次へ');
+    var next = el('button', 'btn progress' + (S.shown ? ' primary' : '') + (S.settling ? ' working' : ''),
+      S.settling ? settleLabel() : (S.step >= n - 1 ? 'まとめへ' : '次へ'));
     next.dataset.act = 'next';
     next.type = 'button';
+    // 落ち着くまで進めている最中は押せない（進み具合をボタンの中に出す）
+    if (S.settling) { next.disabled = true; next.dataset.settleProgress = ''; prev.disabled = true; }
     next.onclick = function () { if (S.step >= n - 1) finishCase(); else gotoStep(S.step + 1); };
     nav.appendChild(next);
     host.appendChild(nav);
   }
 
+  /* 症例の勧める図の並び。別名（rv-loop）は本体の図と切り替えに直す。
+   * 画面が狭いときは、その画面の既定の枚数までにする（残りは図の切り替えで見られる。docs/UI.md「図の枚数」）。 */
   function applyLayout(layout) {
-    var ids = layout.filter(function (id) { return ui.viewById[id]; });
+    var ids = [], seen = {};
+    layout.forEach(function (id) {
+      var r = resolveView(id);
+      if (!r) return;
+      if (r.opts) ui.panels.setViewOpts(r.view, r.opts);
+      if (!seen[r.view]) { seen[r.view] = 1; ids.push(r.view); }
+    });
     if (!ids.length) { toast('その並びの図がまだありません。'); return; }
     var n = ids.length >= 4 ? 4 : (ids.length >= 2 ? 2 : 1);
-    store.prefs.panels = ids.slice();
+    n = Math.min(n, ui.shell.defaultLayout());
+    // 枚数に入らなかった図は、そのあとに並べる（パネルの図の切り替えで選べる）
+    store.prefs.panels = ids.concat(store.prefs.panels.filter(function (v) { return ids.indexOf(v) < 0; })).slice(0, 4);
     ui.panels.setLayout(n);
-    toast('勧める並びにしました。');
+    toast(n < ids.length ? '勧める並びの最初の ' + n + ' 枚を出しました（画面の幅に合わせています）。' : '勧める並びにしました。');
   }
+
+  // 落ち着くまで進めている最中のボタンの文言（進み具合つき）
+  function settleLabel() {
+    var b = store.busy;
+    return '落ち着くまで進めています ' + (b && b.kind === 'settle' ? Math.round(b.ratio * 100) : 0) + '%';
+  }
+  function syncSettleButtons() {
+    var b = store.busy;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-settle-progress]'), function (x) {
+      x.textContent = settleLabel();
+      x.style.setProperty('--progress', (b && b.kind === 'settle' ? Math.round(b.ratio * 100) : 0) + '%');
+    });
+  }
+  store.on(function (what) { if (what === 'busy') syncSettleButtons(); });
 
   function gotoStep(i) {
     var S = state.scenario;
@@ -974,7 +1008,10 @@
     S.before = snapshotWatch(step.watch);
     applyStep(step, false);
     syncKnobs(); ui.shell.syncTopbar();
+    S.settling = true;
+    renderCases();
     ui.shell.settle(function () {
+      S.settling = false;
       S.after = snapshotWatch(step.watch);
       S.watchOnly = only;
       S.watchRows = (step.watch || []).map(function (k) {
@@ -984,6 +1021,10 @@
       S.touched = false;
       S.applying = false;
       syncKnobs();
+      renderCases();
+    }, function () {
+      // 別の操作で途中でやめたとき：表は出さず、押せる状態に戻す
+      S.settling = false; S.applying = false;
       renderCases();
     });
   }
@@ -1176,10 +1217,14 @@
     syncActive();
   }
 
-  var currentTabId = 'knobs';
+  var currentTabId = 'knobs', tabScroll = {};
   function currentTab() { return currentTabId; }
+  /* タブを切り替えるとき、縦のスクロール位置をタブごとに覚えて戻す（初めて開くタブは先頭。FC-g）。
+   * 操作の欄が自分でスクロールする広い画面だけ（狭い画面はページ全体がスクロールする）。 */
   function selectControlTab(id) {
     if (!controlTabs.some(function (t) { return t.id === id; })) return;
+    var body = $('controlBody');
+    if (body && id !== currentTabId) tabScroll[currentTabId] = body.scrollTop;
     currentTabId = id;
     controlTabs.forEach(function (t) {
       var b = $('tab-' + t.id);
@@ -1187,6 +1232,7 @@
       b.tabIndex = t.id === id ? 0 : -1;
       $('tabpanel-' + t.id).hidden = t.id !== id;
     });
+    if (body) body.scrollTop = tabScroll[id] || 0;
     if (id === 'oxygen') renderOxyNumbers();
   }
 
@@ -1194,7 +1240,8 @@
     buildControls: buildControls, selectControlTab: selectControlTab,
     syncKnobs: syncKnobs, onParamChange: onParamChange, renderOxyNumbers: renderOxyNumbers,
     syncActive: syncActive, resetUiState: resetUiState, mark: mark,
-    keyLabel: keyLabel, keyUnit: keyUnit, showView: showView, sourceLinks: sourceLinks, applyLayout: applyLayout,
+    keyLabel: keyLabel, keyUnit: keyUnit, keyValue: keyValue, showView: showView, resolveView: resolveView,
+    presetName: presetName, sourceLinks: sourceLinks, applyLayout: applyLayout,
     getState: getState, setState: setState, currentTab: currentTab
   };
 })();

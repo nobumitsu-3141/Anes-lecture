@@ -9,7 +9,7 @@
  *   下段：横軸＝酸素運搬量、縦軸＝酸素消費量。需要を一定にして運搬量だけを変えたときの消費量
  *         （HemoO2.compute で求める）。平らな部分と、臨界点より左の斜めの部分。いまの点と記録。
  *
- * 読むのは store.o2（HemoO2.compute の結果＋入力 hb・sao2・vo2。心内膜下の需給の比は store.o2.subendo）、
+ * 読むのは store.o2（HemoO2.compute の結果＋入力 hb・sao2・vo2。心内膜下の需給の比は周期の値 env.avg → store.avg → store.cycle の dptiSpti。無い間は store.o2.subendo）、
  * store.cycle（補助循環の流量）、env.beat.cpp（冠灌流圧の目安）。
  * 上段の帯の左右の端は、下段の図の横軸の左右の端と同じ（同じ縮尺で、同じ値が同じ横位置に来る）。
  * 境目（erMax・do2Critical）は計算の値をそのまま使い、図に数値を書かない。
@@ -23,7 +23,7 @@
 
   function fin(v) { return typeof v === 'number' && isFinite(v); }
   function O2() { return (window.HemoO2 && typeof window.HemoO2.compute === 'function') ? window.HemoO2 : null; }
-  function f0(v) { return fin(v) ? Math.round(v).toLocaleString('ja-JP') : '—'; }
+  function f0(v) { return fin(v) ? String(Math.round(v)) : '—'; }   // 桁区切りは付けない
   function f1(v) { return fin(v) ? v.toFixed(1) : '—'; }
   function signed(v, d) {
     if (!fin(v)) return '—';
@@ -397,23 +397,30 @@
     ctx.beginPath(); ctx.moveTo(xa, Math.round(y) + 0.5); ctx.lineTo(xb, Math.round(y) + 0.5); ctx.stroke();
   }
 
-  /* 心筋への供給の目安。冠灌流圧（拍ごとの集計）と、心内膜下の需給の比（store.o2.subendo。無ければ拍の集計）。
-   * 目安の値と文言は、文献確認で確かめられたもの（肥大のない心臓で 0.45）だけを出す。 */
-  var SUBENDO_NOTE = ['目安：', '肥大のない心臓で ', '0.45 未満は', '虚血の', '可能性が高い'];
+  /* 心筋への供給の目安。冠灌流圧（拍ごとの集計）と、心内膜下の需給の比。
+   * 比は数値の帯と同じ「周期の値」（env.avg → store.avg → store.cycle の dptiSpti。周期の中の和の比）を使う。
+   * 拍ごとの値は収縮期が短すぎる拍で null になりうるので使わない。周期の値が null なら「—」。
+   * 周期の集計がまだ比を持っていない（キーが無い）間だけ、store.o2.subendo（拍の値）で代える。
+   * このモデルの基準の比は 1.6 前後で、ヒトの測定（0.9 前後）より高い。文献の虚血の目安（肥大のない心臓で 0.45）と
+   * 絶対値で比べられないので、目安との比較（目安以上／目安を下回る）は出さず、増減で読むよう 1 行で断る。 */
+  var SUBENDO_NOTE = ['このモデルの基準は ', '1.6 前後。', '同じ状態からの', '増減で読む', '（文献の虚血の目安 ', '0.45 とは', '直接比べられない）'];
+  function cycleOf(env) {
+    var s = env.store || {}, L = [env.avg, s.avg, s.cycle];
+    for (var i = 0; i < L.length; i++) if (L[i] && typeof L[i] === 'object' && 'dptiSpti' in L[i]) return L[i];
+    return null;
+  }
   function myocardial(env) {
     var b = env.beat, s = env.store && env.store.o2 && env.store.o2.subendo;
     var out = { cpp: null, ratio: null, corrected: null };
     if (b && fin(b.cpp)) out.cpp = b.cpp;
-    var r = null, crit = null, low = null, hyper = false;
-    if (s && fin(s.ratio)) { r = s.ratio; crit = fin(s.crit) ? s.crit : null; low = !!s.low; hyper = !!s.hypertrophy; }
-    else if (b) {
-      MYO_EXTRA[0].keys.some(function (k) { if (fin(b[k])) { r = b[k]; return true; } return false; });
-      var c = O2() && O2().CONST && O2().CONST.subendo;
-      if (fin(r) && c && fin(c.ratioCrit)) { crit = c.ratioCrit; low = r < crit; }
-    }
-    // 肥大・拡大が強いときの目安は、確かめた文言が無いので、状態も目安も出さない
-    if (fin(r)) out.ratio = { val: r, crit: hyper ? null : crit, low: hyper ? null : low };
-    if (s && fin(s.corrected)) out.corrected = s.corrected;
+    var cy = cycleOf(env), r = null, has = false;
+    if (cy) { has = true; r = fin(cy.dptiSpti) ? cy.dptiSpti : null; }
+    else if (s && fin(s.ratio)) { has = true; r = s.ratio; }
+    else if (b) MYO_EXTRA[0].keys.some(function (k) { if (fin(b[k])) { r = b[k]; has = true; return true; } return false; });
+    if (has) out.ratio = { val: r };
+    // 動脈血酸素含量で補正した値（比 × 含量）。比と同じ値から作る
+    var cao2 = s && fin(s.cao2) ? s.cao2 : (env.store && env.store.o2 && fin(env.store.o2.cao2) ? env.store.o2.cao2 : null);
+    if (fin(r) && fin(cao2)) out.corrected = r * cao2;
     return out;
   }
   // 心筋の行を、幅と段階（full・short・none）に合わせて組む。戻り値：[{ kind, ... }]
@@ -424,9 +431,8 @@
     if (myo.cpp != null) lines.push({ kind: 'val', lab: '心筋への供給の目安：冠灌流圧（拡張期血圧 − 左室拡張末期圧）', short: '冠灌流圧の目安', val: myo.cpp.toFixed(0), unit: 'mmHg', full: full });
     if (myo.ratio) {
       var R = myo.ratio;
-      lines.push({ kind: 'val', lab: '心内膜下の需給の比（拡張期圧時間係数 ÷ 収縮期圧時間係数）', short: '心内膜下の需給の比', val: R.val.toFixed(2), unit: '', full: full,
-        status: R.low == null ? null : R.low ? '目安を下回る' : '目安以上', low: !!R.low });
-      if (R.crit != null && Math.abs(R.crit - 0.45) < 1e-9) {
+      lines.push({ kind: 'val', lab: '心内膜下の需給の比（拡張期圧時間係数 ÷ 収縮期圧時間係数）', short: '心内膜下の需給の比', val: fin(R.val) ? R.val.toFixed(2) : '—', unit: '', full: full });
+      if (fin(R.val)) {
         font(ctx, fs * 0.74, null, false, PK);
         wrapParts(ctx, SUBENDO_NOTE, w - fs * 0.8).forEach(function (t) { lines.push({ kind: 'note', t: t }); });
       }

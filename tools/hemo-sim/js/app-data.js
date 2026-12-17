@@ -222,14 +222,15 @@
       sub: function () { return '補助循環を含む'; },
       diff: function (b) { return b.flow; }, dd: 1 },
     { id: 'sv', lab: '1 回拍出量', unit: 'mL', term: '1 回拍出量', get: function (b) { return f(b.sv); }, diff: function (b) { return b.sv; }, dd: 0 },
-    { id: 'cvp', lab: '右房圧（中心静脈圧）', short: '中心静脈圧', unit: 'mmHg', term: '中心静脈圧',
+    { id: 'cvp', lab: '中心静脈圧', unit: 'mmHg', term: '中心静脈圧',
       get: function (b) { return f(b.cvp, 1); }, diff: function (b) { return b.cvp; }, dd: 1 },
     { id: 'lap', lab: '左房圧', unit: 'mmHg', term: '肺動脈楔入圧', get: function (b) { return f(b.lap, 1); }, diff: function (b) { return b.lap; }, dd: 1 },
     { id: 'pap', lab: '肺動脈圧', unit: 'mmHg', alt: true, term: '肺高血圧',
       get: function (b) { return f(b.papSys) + '/' + f(b.papDia); },
       sub: function (b) { return '平均 ' + f(b.papMean); },
       diff: function (b) { return b.papMean; }, dd: 0, diffLab: '平均' },
-    { id: 'svo2', lab: '混合静脈血酸素飽和度', short: '混合静脈血飽和度', unit: '%', term: '混合静脈血酸素飽和度',
+    // 名前は幅で変えない。狭い枠では「混合静脈血／酸素飽和度」の区切りで 2 行に折る（parts）
+    { id: 'svo2', lab: '混合静脈血酸素飽和度', parts: ['混合静脈血', '酸素飽和度'], unit: '%', term: '混合静脈血酸素飽和度',
       get: function (b, s) { return s.o2 ? f(s.o2.svo2) : '—'; },
       sub: function (b, s) { return s.o2 && s.o2.limited ? '供給依存' : ''; },
       diff: function (b, s) { return s.o2 ? s.o2.svo2 : NaN; }, dd: 0 },
@@ -323,10 +324,10 @@
     { g: '体循環', rows: [
       row('収縮期血圧', function (b) { return f(b.sbp); }, 'mmHg', null),
       row('拡張期血圧', function (b) { return f(b.dbp); }, 'mmHg', null),
-      row('平均血圧', function (b) { return f(b.map); }, 'mmHg', '平均動脈圧'),
+      row('平均動脈圧', function (b) { return f(b.map); }, 'mmHg', '平均動脈圧'),
       row('脈圧', function (b) { return f(b.pp); }, 'mmHg', '脈圧'),
-      row('右房圧（中心静脈圧）', function (b) { return f(b.cvp, 1); }, 'mmHg', '中心静脈圧'),
-      row('心拍数', function (b) { return f(b.hr); }, '/分', null),
+      row('中心静脈圧', function (b) { return f(b.cvp, 1); }, 'mmHg', '中心静脈圧'),
+      row('心拍数', function (b) { return f(b.hr); }, '/分', '心拍数'),
       row('心拍出量（心臓を通る流量）', function (b) { return f(b.co, 2); }, 'L/分', '心拍出量'),
       row('全身への流量（補助循環を含む）', function (b) { return f(b.flow, 2); }, 'L/分', '心拍出量'),
       row('体血管抵抗', function (b) { return f(b.svr); }, 'dyn·秒/cm⁵', '体血管抵抗'),
@@ -397,7 +398,7 @@
       row('平面の式の残差', function (b, s) { return s.eq && s.eq.surface ? f(s.eq.surface.residual, 1) : '—'; }, 'mL', null),
       row('統合心拍出量曲線の点の数', function (b, s) { return s.eq && s.eq.curve && s.eq.curve.points ? f(s.eq.curve.points.length) : '—'; }, '点', '統合心拍出量曲線'),
       row('胸腔内圧（平均）', function (b) { return f(b.pit, 1); }, 'mmHg', '胸腔内圧'),
-      row('心膜の圧（平均）', function (b) { return f(b.pperi, 1); }, 'mmHg', '心膜')
+      row('心嚢内圧（平均）', function (b) { return f(b.pperi, 1); }, 'mmHg', '心嚢内圧')
     ] },
     { g: '換気（周期ごと）', rows: [
       row('換気の様式', function (b) { return b.vent === 'ppv' ? '陽圧換気' : b.vent === 'spont' ? '自発呼吸' : '無呼吸'; }, '', null),
@@ -426,7 +427,7 @@
     ] },
     { g: '心筋の需給', rows: [
       row('冠灌流圧の目安', function (b) { return f(b.cpp); }, 'mmHg', '冠灌流圧'),
-      optRow('心内膜下の需給の比（拡張期 ÷ 収縮期の圧時間積）', ['dptiSpti', 'endoRatio', 'evr', 'subendoRatio'], '', 2, '心内膜下の需給の比'),
+      optRow('心内膜下の需給の比（拡張期 ÷ 収縮期の圧時間積）', ['dptiSpti'], '', 2, '心内膜下の需給の比'),
       row('酸素含量で補正した心内膜下の指標', function (b, s) {
         var x = s.o2 && s.o2.subendo;
         return x && fin(x.corrected) ? f(x.corrected, 1) : '—';
@@ -442,7 +443,81 @@
     ] }
   ];
 
+  /* ============================================================
+     6. 量のキーの表（1 か所）
+     ============================================================
+     内容（presets・interventions・scenarios の expect・monotone・watch・moves）が使うキー → 名前・単位・桁・値の読み方。
+     病態のカードの札・症例の表（前・後・差）は、この表だけを使う。名前は用語集（js/content/glossary.js）の書き方に
+     合わせ、同じ量を指すキー（lap と pla など）は同じ名前にする。
+     値は「表示の拍」（store.disp：呼吸 1 周期ぶんの平均）と store（o2・cycle）から読む。読めなければ NaN（画面は「—」）。 */
+  function num(v) { return fin(v) ? v : NaN; }
+  function bv(k) { return function (b) { return b ? num(b[k]) : NaN; }; }
+  function o2k(k, sc) { return function (b, s) { return s && s.o2 ? num(s.o2[k]) * (sc || 1) : NaN; }; }
+  var KEYS = {
+    map: { lab: '平均動脈圧', unit: 'mmHg', d: 0, get: bv('map') },
+    sbp: { lab: '収縮期血圧', unit: 'mmHg', d: 0, get: bv('sbp') },
+    dbp: { lab: '拡張期血圧', unit: 'mmHg', d: 0, get: bv('dbp') },
+    pp: { lab: '脈圧', unit: 'mmHg', d: 0, get: bv('pp') },
+    hr: { lab: '心拍数', unit: '/分', d: 0, get: bv('hr') },
+    co: { lab: '心拍出量', unit: 'L/分', d: 2, get: bv('co') },
+    flow: { lab: '全身への流量', unit: 'L/分', d: 2, get: bv('flow') },
+    sv: { lab: '1 回拍出量', unit: 'mL', d: 0, get: bv('sv') },
+    svTotal: { lab: '1 回拍出量（逆流を含む）', unit: 'mL', d: 0, get: bv('svTotal') },
+    svFwd: { lab: '前方への拍出量', unit: 'mL', d: 0, get: bv('svFwd') },
+    cvp: { lab: '中心静脈圧', unit: 'mmHg', d: 1, get: bv('cvp') },
+    rap: { lab: '中心静脈圧', unit: 'mmHg', d: 1, get: bv('cvp') },
+    lap: { lab: '左房圧', unit: 'mmHg', d: 1, get: bv('lap') },
+    pla: { lab: '左房圧', unit: 'mmHg', d: 1, get: bv('lap') },
+    papMean: { lab: '平均肺動脈圧', unit: 'mmHg', d: 0, get: bv('papMean') },
+    pam: { lab: '平均肺動脈圧', unit: 'mmHg', d: 0, get: bv('papMean') },
+    papSys: { lab: '肺動脈収縮期圧', unit: 'mmHg', d: 0, get: bv('papSys') },
+    edv: { lab: '左室拡張末期容量', unit: 'mL', d: 0, get: bv('edv') },
+    esv: { lab: '左室収縮末期容量', unit: 'mL', d: 0, get: bv('esv') },
+    ef: { lab: '駆出率', unit: '%', d: 0, get: function (b) { return b ? num(b.ef) * 100 : NaN; } },
+    edp: { lab: '左室拡張末期圧', unit: 'mmHg', d: 1, get: bv('edp') },
+    ppv: { lab: '脈圧変動', unit: '%', d: 0, get: function (b, s) { return ppvValue(b, s).value; } },
+    svv: { lab: '1 回拍出量変動', unit: '%', d: 0, get: bv('svv') },
+    svr: { lab: '体血管抵抗', unit: 'dyn·秒/cm⁵', d: 0, get: bv('svr') },
+    pvr: { lab: '肺血管抵抗', unit: 'dyn·秒/cm⁵', d: 0, get: bv('pvr') },
+    ees: { lab: '収縮末期エラスタンス', unit: 'mmHg/mL', d: 2, get: bv('ees') },
+    ea: { lab: '実効動脈エラスタンス', unit: 'mmHg/mL', d: 2, get: bv('ea') },
+    coupling: { lab: '後負荷 ÷ 収縮性', unit: '', d: 2, get: bv('coupling') },
+    pmsfSys: { lab: '平均体血管充満圧', unit: 'mmHg', d: 1, get: bv('pmsfSys') },
+    do2: { lab: '酸素運搬量', unit: 'mL/分', d: 0, get: o2k('do2') },
+    svo2: { lab: '混合静脈血酸素飽和度', unit: '%', d: 0, get: o2k('svo2') },
+    er: { lab: '酸素摂取率', unit: '%', d: 0, get: o2k('er', 100) },
+    cpp: { lab: '冠灌流圧', unit: 'mmHg', d: 0, get: bv('cpp') },
+    pit: { lab: '胸腔内圧', unit: 'mmHg', d: 1, get: bv('pit') },
+    pperi: { lab: '心嚢内圧', unit: 'mmHg', d: 1, get: bv('pperi') },
+    dptiSpti: { lab: '心内膜下の需給の比', unit: '', d: 2, get: bv('dptiSpti') },
+    regMv: { lab: '僧帽弁の逆流量', unit: 'mL', d: 0, get: bv('regMv') },
+    regTv: { lab: '三尖弁の逆流量', unit: 'mL', d: 0, get: bv('regTv') },
+    regAo: { lab: '大動脈弁の逆流量', unit: 'mL', d: 0, get: bv('regAo') },
+    rvEdv: { lab: '右室拡張末期容量', unit: 'mL', d: 0, get: bv('rvEdv') },
+    rvEf: { lab: '右室駆出率', unit: '%', d: 0, get: function (b) { return b ? num(b.rvEf) * 100 : NaN; } }
+  };
+  function keyInfo(k) { return KEYS[k] || null; }
+  // 内容が使うキーをすべて拾う（自動テストと点検用）
+  function contentKeys() {
+    var c = content(), out = {};
+    function add(x) { if (typeof x === 'string') out[x] = 1; else if (x && typeof x.key === 'string') out[x.key] = 1; }
+    function scan(o) {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) { o.forEach(scan); return; }
+      Object.keys(o).forEach(function (k) {
+        if (k === 'expect' || k === 'monotone' || k === 'watch' || k === 'moves') {
+          var v = o[k];
+          (Array.isArray(v) ? v : [v]).forEach(add);
+        }
+        scan(o[k]);
+      });
+    }
+    if (c) { scan(c.presets); scan(c.interventions); scan(c.scenarios); }
+    return Object.keys(out);
+  }
+
   ui.data = {
+    KEYS: KEYS, keyInfo: keyInfo, contentKeys: contentKeys,
     knobs: knobs, oxygenKnobs: oxygenKnobs, knobsFromContent: knobsFromContent, knobK: knobK,
     presets: presets, interventions: interventions, scenarios: scenarios,
     TILES: TILES, ALL_ROWS: ALL_ROWS, ppvValue: ppvValue,

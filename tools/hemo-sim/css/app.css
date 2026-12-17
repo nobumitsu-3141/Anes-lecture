@@ -424,19 +424,19 @@ svg { display: block; }
   font-size: var(--fs-1);
   color: var(--ink-3);
   letter-spacing: .02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
 }
-.tile-lab .short { display: none; }
+/* 項目名は幅で変えない。区切り（.seg）の間でだけ折り返す（語の途中で折らない・切らない。FC-h） */
+.tile-lab .seg { display: inline-block; white-space: nowrap; }
 .tile-val {
   font-family: var(--font-ui);
   font-weight: 500;
   font-size: var(--fs-num);
   line-height: 1.15;
   display: flex;
+  flex-wrap: wrap;             /* 枠が狭いときは単位を数値の下へ回す（単位が切れない。FC-h） */
   align-items: baseline;
-  gap: 3px;
+  gap: 0 3px;
   white-space: nowrap;
   margin-top: auto;
 }
@@ -1019,13 +1019,15 @@ table.grid.compare th .btn { margin-top: 2px; }
 .dialog-body img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r-ctl); }
 .dialog .stage-img { background: var(--surface-2); padding: var(--sp-2); border-radius: var(--r-ctl); }
 
+.toast.in-side { right: auto; }
 .toast {
+  /* 1 列の画面：下端に、左右 16px の余白を残して幅いっぱい。2 列の画面：操作の列の下端に、その幅の中
+     （位置と幅は js/app-shell.js の placeToast が .in-side と一緒に付ける）。図の上には出さない（FC-i） */
   position: fixed;
-  left: 50%;
-  bottom: var(--sp-5);
-  transform: translateX(-50%);
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
   z-index: 50;
-  max-width: min(44ch, calc(100% - 32px));
   background: var(--ink);
   color: var(--surface);
   border-radius: var(--r-ctl);
@@ -1101,8 +1103,16 @@ body.lecture .tile-lab, body.lecture .tile-foot { font-size: var(--fs-2); }
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
-  .tile-lab .full { display: none; }
-  .tile-lab .short { display: inline; }
+}
+/* 1200〜1360 の幅（講義の 1280×720 など）：上の帯を 1 段に収める。縮める順は K4 のとおり
+   （曲線の印 → 題名 → 状態の名前）。題名は読み上げには残す。 */
+@media (min-width: 1200px) and (max-width: 1360px) {
+  .topbar { flex-wrap: nowrap; }
+  .brand h1 {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .brand .state { min-width: 6em; }
 }
 @media (max-width: 1023px) {
   :root { --fs-num: 21px; }
@@ -1121,6 +1131,12 @@ body.lecture .tile-lab, body.lecture .tile-foot { font-size: var(--fs-2); }
   }
   .control-body { overflow: visible; }
   .drawer { max-height: none; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* 1 列の画面の広いほう：数値の枠を 5 列 × 2 段に（9〜10 枠が 1 段だと単位が入らない。FC-h） */
+  .readout { grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--surface); }
+  /* 2 段目の空いた枠が灰色の塊に見えないよう、区切りの線は枠の影で引く */
+  .readout .tile { box-shadow: 1px 0 0 var(--line-soft), 0 1px 0 var(--line-soft); }
 }
 @media (max-width: 767px) {
   .readout { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -1141,10 +1157,10 @@ body.lecture .tile-lab, body.lecture .tile-foot { font-size: var(--fs-2); }
   .topbar .btn { padding: 0 var(--sp-2); }
   .tile { padding: 3px 5px 4px; }
   .tile-val { gap: 2px; flex-wrap: wrap; }
-  .tile-lab { white-space: normal; line-height: 1.25; font-size: 10px; }
-  .tile-foot { min-height: 0; flex-wrap: wrap; font-size: 10px; }
+  .tile-lab { line-height: 1.25; font-size: 11px; }
+  .tile-foot { min-height: 0; flex-wrap: wrap; font-size: 11px; }
   .tile-val.alt { font-size: calc(var(--fs-num) * .72); }
-  .tile-val .unit { font-size: 10px; }
+  .tile-val .unit { font-size: 11px; }
   /* 図は上に固定し、操作は下にスクロール */
   .stage {
     position: sticky;

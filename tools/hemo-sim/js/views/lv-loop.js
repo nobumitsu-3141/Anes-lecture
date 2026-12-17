@@ -325,7 +325,9 @@
     var efLab = withReg ? '駆出率（逆流を含む）' : '駆出率', svLab = withReg ? '1 回拍出量（逆流を含む）' : '1 回拍出量';
     var efTxt = fin(A.ef) ? (A.ef * 100).toFixed(0) : '—';
     // 1 行で出すときの駆出率と 1 回拍出量（逆流があるときは、どちらも逆流を含むと断る）
-    var efSvLine = '駆出率 ' + efTxt + '%・1 回拍出量 ' + num(A.sv, 0) + ' mL' + (withReg ? '（ともに逆流を含む）' : '');
+    // 換気があるとき（拍ごとの値が数値の帯の周期の平均と違って見えるとき）は、1 拍の値だと分かるよう「この拍：」を頭に付ける
+    var perBeat = !!(b && b.vent && b.vent !== 'none');
+    var efSvLine = (perBeat ? 'この拍：' : '') + '駆出率 ' + efTxt + '%・1 回拍出量 ' + num(A.sv, 0) + ' mL' + (withReg ? '（ともに逆流を含む）' : '');
     // 小さな図の題：1 行目に駆出率と 1 回拍出量、2 行目に（あれば）前へ出る 1 回拍出量と圧容積面積
     var tinyL2 = [];
     if (withReg && fin(svFwd)) tinyL2.push('前へ出る 1 回拍出量 ' + svFwd.toFixed(0) + ' mL');
@@ -384,6 +386,7 @@
     function makeRows() {
       var r = [];
       if (tm) r.push({ head: '経壁圧 ＝ ' + S.name + 'の圧 − 胸腔内圧 − 心膜の圧', color: th.ink2 });
+      if (perBeat) r.push({ head: 'この拍の値', color: th.ink2 });
       r.push({ label: efLab, value: fin(A.ef) ? (A.ef * 100).toFixed(0) : null, unit: '%' });
       r.push({ label: svLab, value: fin(A.sv) ? A.sv.toFixed(0) : null, unit: 'mL' });
       if (withReg) r.push({ label: '前へ出る 1 回拍出量', value: fin(svFwd) ? svFwd.toFixed(0) : null, unit: 'mL' });
@@ -496,7 +499,11 @@
         if (tm) np -= (fin(now.pit) ? now.pit : 0) + (fin(now.pperi) ? now.pperi : A.pperi);
         // 尾は直前の拍の時系列から、いまの拍の中の時刻の手前 0.12 秒ぶんを取る（コマの間隔に左右されず、ループの形に沿う）
         var wt = b.wave && b.wave.t, tc = now.tc, tail = [];
-        if (wt && wt.length === A.n && fin(tc)) {
+        // 状態が跳んだとき（基準に戻す・病態を当てる・まとめて進めた直後）は、描いている拍といまの点が
+        // 別の状態のものになりうる。そのときは尾を描かない（前の位置から直線でつながるのを防ぐ）。
+        // いまの時刻が描いている拍の終わりより前（時間が戻った）か、次の拍を越えて先へ進んでいる。
+        var jumped = fin(now.t) && fin(b.t) && fin(b.T) && (now.t < b.t - 1e-6 || now.t - b.t > b.T * 1.05 + 0.05);
+        if (!jumped && wt && wt.length === A.n && fin(tc)) {
           var Tw = wt[A.n - 1], span = 0.12;
           for (i = 0; i < A.n; i++) {
             var age = tc - wt[i];
@@ -504,6 +511,11 @@
             if (age >= 0 && age <= span) tail.push([age, A.V[i], disp(A, i)]);
           }
           tail.sort(function (a1, a2) { return a2[0] - a1[0]; });
+          // 尾のいちばん新しい点といまの点、尾の隣どうしの点が離れすぎている（図の幅・高さの 12% を超える）ときも、つなぎ直す
+          var gapPx = 0.12 * Math.min(p.x1 - p.x0, p.y0 - p.y1);
+          var far = function (q1, q2) { return Math.hypot(p.X(q1[1]) - p.X(q2[1]), p.Y(q1[2]) - p.Y(q2[2])) > gapPx; };
+          for (i = 1; i < tail.length && tail.length; i++) if (far(tail[i - 1], tail[i])) { tail = []; break; }
+          if (tail.length && far(tail[tail.length - 1], [0, nv, np])) tail = [];
         }
         tail.push([0, nv, np]);
         var segs = 6;

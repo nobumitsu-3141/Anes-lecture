@@ -110,7 +110,9 @@ module.exports = function (t, u) {
 
   t.section('右心不全では右房圧が上がり左房圧は上がらない');
   var rhf = u.settled({ eesRv: D.eesRv * 0.3 }, null, 200, 0.0005);
-  t.ok(rhf.cycle.rap - base.cycle.rap > 1.5, '右房圧が上がる（' + (rhf.cycle.rap - base.cycle.rap).toFixed(2) + '）');
+  /* 第 4 回の修正 E2 で肺動脈起始部の抵抗 rcp を 0.02 → 0.010 に下げたので、同じ倍率 0.3 での
+   * 右房圧の上がり方は 1.54 → 1.46 mmHg に少し小さくなった（下限を 1.5 → 1.2 に）。 */
+  t.ok(rhf.cycle.rap - base.cycle.rap > 1.2, '右房圧が上がる（' + (rhf.cycle.rap - base.cycle.rap).toFixed(2) + '）');
   t.ok(rhf.cycle.lap < base.cycle.lap, '左房圧は下がる（' + rhf.cycle.lap.toFixed(2) + '）');
 
   t.section('Worker と同じ入口（snapshot からの掃引）');

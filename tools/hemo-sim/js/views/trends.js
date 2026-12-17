@@ -127,10 +127,15 @@
   }
   // 印の短い名前：括弧の中を、入れ子ごと落とす（「出血（中くらい（約 800 mL））」「出血（中くらい：約 800 mL）」→「出血」）。
   // 閉じていない括弧は、その先を落とす。対応の無い閉じ括弧は捨てる。何も残らなければ元の文字列。
+  // 状態の名前は「病態の名前：段階の名前」（全角のコロン）の形にもなる（「出血：中くらい（約 800 mL）」
+  // 「麻酔導入（静脈麻酔薬）：中くらい」→「出血」「麻酔導入」）。括弧の外のコロンから先は落とす。
+  // ただし「症例：…」の印は、コロンの後ろが中身なので落とさない。
   function shortMark(text) {
     var src = String(text || ''), out = '', depth = 0, ch, i;
+    var keepColon = /^\s*症例[：:]/.test(src);
     for (i = 0; i < src.length; i++) {
       ch = src.charAt(i);
+      if (depth === 0 && !keepColon && (ch === '：' || ch === ':') && out.trim()) break;
       if (ch === '（' || ch === '(') depth++;
       else if (ch === '）' || ch === ')') { if (depth > 0) depth--; }
       else if (depth === 0) out += ch;

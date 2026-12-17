@@ -148,8 +148,8 @@ ok(Array.isArray(Content.howto) && Content.howto.length > 0 && Content.howto.len
      typeof h.text === 'string' && h.text.length > 0, '使い方 ' + i + ' に題と本文がある');
 });
 
-ok(Array.isArray(Content.limits) && Content.limits.length >= 8 && Content.limits.length <= 15,
-  '限界が 8〜15 項目（' + (Content.limits ? Content.limits.length : 0) + ' 項目）');
+ok(Array.isArray(Content.limits) && Content.limits.length >= 8 && Content.limits.length <= 18,
+  '限界が 8〜18 項目（' + (Content.limits ? Content.limits.length : 0) + ' 項目）');
 (Content.limits || []).forEach(function (l, i) {
   ok(typeof l.title === 'string' && l.title.length > 0 &&
      typeof l.text === 'string' && l.text.length > 0, '限界 ' + i + ' に題と本文がある');

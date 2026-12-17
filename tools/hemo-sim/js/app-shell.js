@@ -62,11 +62,27 @@
     return shut;
   }
 
+  /* 知らせ（toast）。図の上には出さない（FC-i）：
+   *   2 列の画面（図＋操作）：操作の列の下端に、操作の列の幅の中で出す
+   *   1 列の画面：画面の下端に、左右の余白を残して幅いっぱいに出す（CSS）
+   * 読み上げは role="status"・aria-live で保つ。 */
   var toastTimer = null;
+  function placeToast(t) {
+    var side = document.querySelector('.controls');
+    var twoCol = window.innerWidth >= 1024 && side && side.getClientRects().length && !document.body.classList.contains('solo');
+    if (!twoCol) { t.style.left = ''; t.style.width = ''; t.style.bottom = ''; t.classList.remove('in-side'); return; }
+    var r = side.getBoundingClientRect(), pad = 12;
+    var bottom = Math.max(pad, window.innerHeight - Math.min(r.bottom, window.innerHeight) + pad);
+    t.classList.add('in-side');
+    t.style.left = Math.round(r.left + pad) + 'px';
+    t.style.width = Math.round(Math.max(160, r.width - 2 * pad)) + 'px';
+    t.style.bottom = Math.round(bottom) + 'px';
+  }
   function toast(text) {
     var t = $('toast');
     t.hidden = false;
     t.textContent = text;
+    placeToast(t);
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.hidden = true; }, 3600);
   }
@@ -171,8 +187,14 @@
       store.prefs.lecture = !!p.lecture;
       store.prefsSaved = p;
     }
-    // 枚数を選んだことがなく、高さが低い画面（講義のプロジェクターの 1280×720 など）では 2 枚から始める
-    if (!(p && p.layout) && window.innerHeight <= 760 && window.innerWidth >= 600) store.prefs.layout = 2;
+    // 枚数を選んだことがなければ、画面の大きさで決める（docs/UI.md「図の枚数」）
+    if (!(p && p.layout)) store.prefs.layout = defaultLayout();
+  }
+  /* 既定の図の枚数：幅 1360 以上かつ高さ 800 以上 → 4 枚、幅 1024 以上 → 2 枚、それ未満 → 1 枚。
+   * 利用者が選んだ枚数（prefs.layout の保存）があれば、そちらが優先される。 */
+  function defaultLayout() {
+    var w = window.innerWidth, h = window.innerHeight;
+    return (w >= 1360 && h >= 800) ? 4 : (w >= 1024 ? 2 : 1);
   }
 
   /* ============================================================
@@ -211,8 +233,10 @@
       } else {
         lab = el('div', 'tile-lab');
       }
-      lab.appendChild(el('span', 'full', t.lab));
-      lab.appendChild(el('span', 'short', t.short || t.lab));
+      // 名前は幅で変えない。区切り（parts）があれば、狭い枠ではそこで折り返す（語の途中では折らない）
+      var full = el('span', 'full');
+      (t.parts || [t.lab]).forEach(function (part) { full.appendChild(el('span', 'seg', part)); });
+      lab.appendChild(full);
       box.appendChild(lab);
       var val = el('div', 'tile-val' + (t.alt ? ' alt' : ''));
       var num = el('span', 'n', '–');
@@ -228,8 +252,12 @@
     });
   }
 
+  // 数値の帯・表が読む「表示の拍」（呼吸 1 周期ぶんの平均。docs/UI.md「数値の帯の平均」）
+  function dispBeat() { return store.disp || store.beat; }
+  function snapDisp(s) { return (s && (s.disp || s.beat)) || null; }
+
   function updateReadout() {
-    var b = store.beat;
+    var b = dispBeat();
     if (!b) return;
     var snap = store.snapshots[0], shown = ui.data.TILES.length;
     ui.data.TILES.forEach(function (t) {
@@ -240,7 +268,7 @@
       e.num.textContent = t.get(b, store);
       e.sub.textContent = t.sub ? t.sub(b, store) : '';
       clear(e.diff);
-      var dn = t.diff(b, store), ds = snap ? t.diff(snap.beat, snap) : NaN;
+      var dn = t.diff(b, store), ds = snap ? t.diff(snapDisp(snap), snap) : NaN;
       if (snap && isFinite(dn) && isFinite(ds)) {
         var d = dn - ds, r = Math.abs(d) < Math.pow(10, -t.dd) / 2 ? 0 : d;
         e.diff.appendChild(snapMark(0));
@@ -262,7 +290,15 @@
     if (!host) return;
     var items = [];
     var st = store.steady;
-    if (st && st.settling) items.push({ cls: 'moving', text: '変化の途中（まだ落ち着いていません）', title: '周期平均の流量がまだ動いています。「落ち着くまで進める」で定常状態にできます。' });
+    if (st && st.settling && !ui.engine.settling()) {
+      // 計算の判定（cycle.steady）の内訳で、何が動いているかを出し分ける
+      var why = [];
+      if (st.reflex) why.push('反射による調節がまだ動いています（静脈の調節は 1 分ほどかかります）。');
+      if (st.flow) why.push('流量がまだ動いています。');
+      if (!why.length) why.push('まだ落ち着いていません。');
+      items.push({ cls: 'moving', text: '変化の途中（まだ落ち着いていません）',
+        title: why.join('') + '「落ち着くまで進める」で落ち着いた状態まで進められます。' });
+    }
     // 反射の利得は、入っているあいだ、いつもこの場所に出す（病態が反射を動かしたことが分かるように）
     var rtext = reflexText();
     if (rtext) {
@@ -312,10 +348,12 @@
     return '反射 ' + (Math.round(r * 100) / 100);
   }
 
+  /* 状態の名前（上の帯・知らせ・記録の名前・症例の始まりで同じ作り方。病態と段階の名前は
+   * ui.controls.presetName が「病態の名前：段階の名前」で作る）。括弧を重ねないよう、足すものは「＋」でつなぐ。 */
   function scenarioName() {
     var mods = Object.keys(ui.engine.mods()), r = reflexText();
     return store.scenario.base
-      + (store.scenario.adjusted ? '（調整）' : '')
+      + (store.scenario.adjusted ? '＋調整' : '')
       + (mods.length ? '＋' + mods.join('＋') : '')
       + (r ? '＋' + r : '');
   }
@@ -416,6 +454,8 @@
       name: 'ABC'.charAt(store.snapshots.length),
       label: scenarioName(),
       beat: cap.beat,
+      disp: cap.disp ? mergeDisp(cap.beat, cap.disp) : cap.beat,
+      avg: cap.avg,
       params: cap.params,
       curve: store.curve && !info.pending ? store.curve.slice() : null,
       eq: cap.eq, cycle: cap.cycle, o2: cap.o2, vent: cap.vent,
@@ -423,6 +463,11 @@
     });
     snapshotsChanged();
     toast('いまの状態を記録 ' + store.snapshots[store.snapshots.length - 1].name + ' にしました。条件を変えると、図に重ねて比べられます。');
+  }
+  function mergeDisp(beat, own) {
+    var d = Object.create(beat), k;
+    for (k in own) d[k] = own[k];
+    return d;
   }
   function removeSnapshot(i) {
     store.snapshots.splice(i, 1);
@@ -433,19 +478,35 @@
     syncTopbar(); updateReadout(); refreshDrawer(); store.emit('snapshots'); ui.draw(true);
   }
 
-  function settle(done) {
-    if (ui.engine.settling()) return;
-    ui.engine.settleChunks(function () {
-      ui.engine.requestCurve(0);
-      afterBeat(); ui.draw(true);
-      if (done) done();
+  /* 落ち着くまで進める（入口はここ 1 つ。判定は計算の settleJob。docs/UI.md「落ち着かせ方」）。
+   * 別の操作で途中でやめたときは done を呼ばず、cancelled を呼ぶ。 */
+  function settle(done, cancelled) {
+    ui.engine.settle({
+      onTick: function () { afterBeat(true); },
+      onDone: function (info) {
+        ui.engine.requestCurve(0);
+        afterBeat(); ui.draw(true);
+        if (done) done(info);
+      },
+      onCancel: cancelled || null
     });
+  }
+  /* 終わったときの知らせ。落ち着いたと判定したか、上限の拍数まで進めても判定を満たさなかったかで出し分ける
+   * （うそを言わない）。prefix は「○○にしました。」など。 */
+  function settleText(prefix, info) {
+    if (info && info.converged) return (prefix || '') + '落ち着いたところで止めています。';
+    var n = info && isFinite(info.beats) ? info.beats : null;
+    return (prefix || '') + (n != null ? n + ' 拍進めましたが、' : '') + 'まだ少し動いています。';
+  }
+  function settleButton() {
+    if (ui.engine.settling()) return;
+    settle(function (info) { toast(info && info.converged ? '落ち着くまで進めました。' : settleText('', info)); });
   }
 
   function buildTopbar() {
     $('btnRun').onclick = function () { ui.api.play(!store.running); ui.draw(true); };
     $('btnBeat').onclick = function () { ui.api.stepBeat(); };
-    $('btnSettle').onclick = function () { settle(function () { toast('落ち着くまで進めました。'); }); };
+    $('btnSettle').onclick = settleButton;
     $('btnSnap').onclick = takeSnapshot;
     $('btnCompare').onclick = function () { openDrawer('compare'); };
     $('btnReset').onclick = resetAll;
@@ -469,10 +530,13 @@
   }
 
   function setSpeed(v) { store.speed = v; savePrefs(); syncTopbar(); }
+  /* すべて基準に戻す：開いた直後と同じ、落ち着いた基準の状態にする（計算の状態も作り直す。engine.resetAll）。 */
   function resetAll() {
     ui.engine.resetAll();
     ui.controls.resetUiState();
     ui.controls.syncKnobs(); syncTopbar(); ui.controls.onParamChange(null);
+    ui.engine.requestCurve(0);
+    afterBeat(); ui.draw(true);
     toast('すべて基準に戻しました。');
   }
 
@@ -519,7 +583,7 @@
       });
       s0.appendChild(seg);
       menuBtn(s0, '1 拍進める', function () { ui.api.stepBeat(); });
-      menuBtn(s0, '落ち着くまで進める', function () { settle(function () { toast('落ち着くまで進めました。'); }); });
+      menuBtn(s0, '落ち着くまで進める', settleButton);
       var s1 = menuSection(menu, '記録');
       menuBtn(s1, 'いまの状態を記録する', takeSnapshot);
       menuBtn(s1, '記録を比べる', function () { openDrawer('compare'); });
@@ -813,7 +877,7 @@
   }
 
   function renderAllNumbers(host) {
-    var b = store.beat;
+    var b = dispBeat();
     clear(host);
     if (!b) return;
     var wrap = el('div', 'col2');
@@ -864,7 +928,7 @@
     t.appendChild(thead);
     var tb = el('tbody'), rows = [];
     ui.data.ALL_ROWS.forEach(function (sec) {
-      var list = visibleRows(sec, store.beat, store);
+      var list = visibleRows(sec, dispBeat(), store);
       if (!list.length) return;
       var head = el('tr', 'group-row');
       var th = el('th', null, sec.g);
@@ -876,8 +940,8 @@
       list.forEach(function (r) {
         var row = el('tr');
         row.appendChild(nameCell(r));
-        row.appendChild(el('td', 'num now', r.get(store.beat, store)));
-        store.snapshots.forEach(function (s) { row.appendChild(el('td', 'num', r.get(s.beat, s))); });
+        row.appendChild(el('td', 'num now', r.get(dispBeat(), store)));
+        store.snapshots.forEach(function (s) { row.appendChild(el('td', 'num', r.get(snapDisp(s), s))); });
         row.appendChild(el('td', 'unit', r.unit));
         tb.appendChild(row);
       });
@@ -984,7 +1048,7 @@
       if (!canShortcut(ev.target, k)) return;
       if (k === ' ') { ev.preventDefault(); ui.api.play(!store.running); ui.draw(true); }
       else if (k === '.') { ev.preventDefault(); ui.api.stepBeat(); }
-      else if (k === 's' || k === 'S') { ev.preventDefault(); settle(function () { toast('落ち着くまで進めました。'); }); }
+      else if (k === 's' || k === 'S') { ev.preventDefault(); settleButton(); }
       else if (k === 'r' || k === 'R') { ev.preventDefault(); takeSnapshot(); }
       else if (k === '1' || k === '2' || k === '4') { ev.preventDefault(); ui.panels.setLayout(parseInt(k, 10)); }
       else if (k === '?') { ev.preventDefault(); openHelp(); }
@@ -1014,10 +1078,11 @@
     updateStatusBar: updateStatusBar,
     colors: function () { return colors; },
     initTheme: initTheme, syncTheme: syncTheme, applyTheme: applyTheme, setLecture: setLecture,
-    loadPrefs: loadPrefs, savePrefs: savePrefs,
+    loadPrefs: loadPrefs, savePrefs: savePrefs, defaultLayout: defaultLayout,
     buildReadout: buildReadout, updateReadout: updateReadout, snapMark: snapMark,
     scenarioName: scenarioName, syncTopbar: syncTopbar, buildTopbar: buildTopbar,
-    takeSnapshot: takeSnapshot, removeSnapshot: removeSnapshot, settle: settle,
+    takeSnapshot: takeSnapshot, removeSnapshot: removeSnapshot, settle: settle, settleText: settleText,
+    dispBeat: dispBeat, resetAll: resetAll,
     openDrawer: openDrawer, closeDrawer: closeDrawer, refreshDrawer: refreshDrawer, syncDrawerTabs: syncDrawerTabs,
     afterBeat: afterBeat, wireGlobal: wireGlobal, isNarrow: isNarrow, isInteractive: isInteractive,
     isTypingTarget: isTypingTarget, canShortcut: canShortcut,

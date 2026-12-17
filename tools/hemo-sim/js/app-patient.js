@@ -810,10 +810,12 @@
     ui.shell.syncTopbar();
     ui.controls.onParamChange(null);
     ui.controls.renderOxyNumbers();
-    ui.shell.settle(function () { ui.draw(true); });
+    ui.shell.settle(function (info) {
+      ui.draw(true);
+      toast(ui.shell.settleText('入力した数値に合わせた状態にしました。', info));
+    });
     renderApplied(res);
     reveal($('ptApplied'));
-    toast('入力した数値に合わせた状態にしました。');
   }
 
   function renderApplied(res) {

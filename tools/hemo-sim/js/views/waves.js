@@ -232,8 +232,17 @@
       yLo = -plot.autoMax(st, key + 'lo', -(amn - span * 0.25 - 1), 2, -100);
       if (showPit) yLo = Math.min(yLo, Math.floor(mn / 2) * 2);
     } else {
-      yHi = plot.autoMax(st, key + 'hi', (fin(mx) ? mx : set.floor) * 1.1 + 2, set.step, set.floor);
       yLo = mn < -0.5 ? -plot.autoMax(st, key + 'lo', -mn + 1, 5, 5) : 0;
+      var needHi = (fin(mx) ? mx : set.floor) * 1.1 + 2;
+      // 換気中は左上に札（2 行）が出る。札が波形の山を隠さないよう、札の高さぶんの余白を上に取る
+      if (vent && fin(mx)) {
+        // 札の行数：陽圧換気で脈圧変動が読めるときは 1 行、それ以外（自発呼吸・心房細動など）は 2 行
+        var oneLine = b.vent === 'ppv' && ppvState(b, env.store).valid;
+        var boxPx = env.fs * (oneLine ? 1.5 : 2.6), plotPx = Math.max(env.fs * 6, env.h - env.fs * 7.5);
+        var r = Math.min(0.45, boxPx / plotPx);
+        needHi = Math.max(needHi, (mx - yLo * r) / (1 - r) + 1);
+      }
+      yHi = plot.autoMax(st, key + 'hi', needHi, set.step, set.floor);
     }
     yHi = plot.easeTo(st, key + 'hiE', yHi, still(env));
     yLo = plot.easeTo(st, key + 'loE', yLo, still(env));
@@ -444,10 +453,18 @@
     if (mk.length && !isApnea(b, env.store)) {
       if (sbpMode) {
         // 表示は整数。差は、出している最大と最小の整数の差（札の中の数字どうしが合うように）
-        var sx = Math.round(sMax.sbp), sn = Math.round(sMin.sbp), d0 = sx - sn, over = d0 > 10;
-        var hd = '吸気での収縮期血圧の低下 ' + d0 + ' mmHg' + (over ? '（目安を超えています）' : '');
-        twoLines(hd + '　最大 ' + sx + ' − 最小 ' + sn, '奇脈の目安は 10 mmHg を超える低下。自発呼吸のため、脈圧変動としては読めません',
-          '奇脈の目安は 10 mmHg を超える低下', hd);
+        var sx = Math.round(sMax.sbp), sn = Math.round(sMin.sbp), d0 = sx - sn;
+        if (set === SETS.left) {
+          var over = d0 > 10;
+          var hd = '吸気での収縮期血圧の低下 ' + d0 + ' mmHg' + (over ? '（目安を超えています）' : '');
+          twoLines(hd + '　最大 ' + sx + ' − 最小 ' + sn, '奇脈の目安は 10 mmHg を超える低下。自発呼吸のため、脈圧変動としては読めません',
+            '奇脈の目安は 10 mmHg を超える低下', hd);
+        } else {
+          // 右心系：肺動脈の収縮期圧。奇脈の目安（体の動脈圧の値）とは比べない。
+          // 肺動脈の波形は縦軸の上端近くまで来るので、札は 1 行だけにする（線を隠さないように）
+          var hdR = '吸気での肺動脈の収縮期圧の低下 ' + d0 + ' mmHg';
+          twoLines(hdR + '　最大 ' + sx + ' − 最小 ' + sn, null, null, hdR);
+        }
       } else {
         var pv = ppvState(b, env.store);
         if (fin(pv.value)) {
@@ -684,10 +701,11 @@
         + '山の高さが収縮期の圧、谷が拡張期の圧です。心室の線（細い線）が動脈の線（太い線）を上回っているあいだだけ、動脈の弁が開いて血液が出ていきます。'
         + '「心房を拡大」にすると、小さな心房の圧の波（心房が縮む山、心室が縮むときの山、弁が開く前にたまる山）が読めます。',
       precise: '各腔の圧を時間の関数として重ねています。左心系では大動脈圧・左室圧・左房圧、右心系では肺動脈圧・右室圧・右房圧です。'
-        + '動脈は太い線、心室は細い濃い線で、線の右端に名前を添えています。凡例には直前の拍の値（収縮期/拡張期、心室は最高/拡張末期、心房は平均）を出しています。'
+        + '動脈は太い線、心室は細い濃い線で、線の右端に名前を添えています。凡例の動脈圧・心房圧は、数値の帯と同じ呼吸 1 周期ぶんの平均です（心室の最高圧・拡張末期圧は直前の拍の値）。'
         + '換気があるときは胸腔内圧（破線）を重ね、窓の長さを呼吸 2 周期にそろえます。拍ごとの収縮期圧と拡張期圧を点線で結び、'
         + '脈圧が最大と最小の拍に括弧を付けます（脈圧の呼吸性変動）。自発呼吸・心房細動など、脈圧変動として読めない状態では、値を「呼吸に伴う脈圧の揺れ」と呼び、読めない理由を添えます。'
-        + '「呼吸」では、気道内圧（cmH₂O）と胸腔内圧（mmHg）を単位ごとに上下の段に分けて描きます（1 mmHg ＝ 1.36 cmH₂O）。'
+        + '自発呼吸（洞調律）では、括弧の代わりに、呼吸 1 周期の中で収縮期圧が最大と最小の拍に印を付け、吸気での収縮期血圧の低下（mmHg）を出します。10 mmHg を超える低下が奇脈の目安です（Hamzaoui 2013）。'
+        + '「呼吸」では、気道内圧（cmH₂O）と胸腔内圧（mmHg）を単位ごとに上下の段に分けて描きます（1 mmHg ＝ 1.36 cmH₂O）。自発呼吸と無呼吸では人工呼吸器の圧が無いので、胸腔内圧の段だけを描きます。'
         + '値は 5 ミリ秒ごとに 12 秒ぶん記録しています。一時停止中もポインターで時刻ごとの値を読めます。',
       axes: [
         { name: '横軸', text: '時間（秒、シミュレーターの時間）。0 がいまの時刻です。' },

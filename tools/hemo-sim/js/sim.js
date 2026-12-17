@@ -32,20 +32,25 @@
     vu: 3700,          // 無負荷血液量（mL）。tbv − vu が「負荷血液量」
     // 体循環
     ras: 0.93,         // 細動脈の抵抗（体血管抵抗の大部分）
-    rcs: 0.03,         // 大動脈起始部の抵抗（特性インピーダンスに相当）
+    /* 大動脈起始部の抵抗（特性インピーダンスに相当。正常の大動脈弁の圧較差もここで決まる）。
+     * 第 4 回の修正 E2 で 0.03 → 0.010（基準の大動脈弁の平均圧較差 10.8 → 3.7 mmHg。正常はおおよそ 5 未満） */
+    rcs: 0.010,
     rvs: 0.02,         // 静脈還流の抵抗（基準で「平均充満圧 − 右房圧」が約 3 mmHg になる値）
     cas: 1.35,         // 動脈コンプライアンス
     cvs: 110,          // 静脈コンプライアンス
     // 肺循環
     rap: 0.055,        // 肺細動脈の抵抗（肺気量の影響を受ける前の値）
-    rcp: 0.02, rvp: 0.015, cap: 4.2, cvp: 12,
+    // rcp：肺動脈起始部の抵抗。E2 で 0.02 → 0.010（基準の肺動脈弁の平均圧較差 5.4 → 2.8 mmHg）
+    rcp: 0.010, rvp: 0.015, cap: 4.2, cvp: 12,
     // 心腔：ees 収縮末期エラスタンス, v0 無負荷容量, a・b 拡張期の圧容積関係 P = a(exp(b(V−v0))−1)
     // eesLv・eesRv は「心室全体の収縮末期エラスタンス」（相手の心室の圧を一定にしたときの、
     // その心室の収縮末期圧容積関係の傾き）。ループから読める傾きと同じ意味で、
     // 画面のつまみもこの意味で使う。中隔のばねの模型が使う自由壁の値は
-    // effective() が内部で逆算する（e.eesLvFw・e.eesRvFw。自由壁 ＝ 3.019・0.48）。
-    eesLv: 2.6407, v0Lv: 10, aLv: 1.72, bLv: 0.0168,
-    eesRv: 0.4704, v0Rv: 15, aRv: 1.63, bRv: 0.014,
+    // effective() が内部で逆算する（e.eesLvFw・e.eesRvFw）。
+    // E2 で rcs・rcp を下げたぶん基準の出力が動かないように、2.6407 → 2.6495（＋0.33%）・
+    // 0.4704 → 0.4444（−5.5%）に合わせ直した（基準の各値が ±0.5% 以内。ARCHITECTURE.md 9 章）。
+    eesLv: 2.6495, v0Lv: 10, aLv: 1.72, bLv: 0.0168,
+    eesRv: 0.4444, v0Rv: 15, aRv: 1.63, bRv: 0.014,
     eesLa: 0.21, v0La: 5, aLa: 0.45, bLa: 0.045,
     eesRa: 0.40, v0Ra: 5, aRa: 0.40, bRa: 0.045,
     stiffLv: 1,        // 左室の拡張期の硬さ（b の倍率）
@@ -147,6 +152,8 @@
    * 平面の式の残差が ±13 → ±3 mL、平衡点と面の差が ±0.19 → ±0.04 L/分 に縮む
    * （lab/pass2b/af.js で実測）。 */
   var AF_CYCLE_BEATS = 24;
+  // 拍ごとの心筋の需給の比を出す最小の収縮期の長さ（秒）。これより短い拍では null（E1）
+  var SYS_MIN_T = 0.05;
   /* 圧受容器反射の成分ごとの応答の時定数（秒）。向かう先はどの成分も同じ（目標と平均動脈圧の差で
    * 決まる値）で、近づく速さだけを変える。成分（効果器）を分けて扱う考え方は文献の反射のモデル
    * （Ursino 1998）にならったが、**値（3・6・8・20 秒）はモデルの仮定**。
@@ -154,6 +161,13 @@
    * 約 10 秒周期の振動が収まらなかった（第 3 回の修正 C1）。 */
   var REFLEX_TAU = { hr: 3, res: 6, con: 8, ven: 20 };
   var REFLEX_TAUS = [REFLEX_TAU.hr, REFLEX_TAU.res, REFLEX_TAU.con, REFLEX_TAU.ven];
+  /* 反射の心拍数の倍率（第 4 回の修正 E3）。上がる側と下がる側で係数を変える：
+   *   出力 s > 0（頻脈の向き）：1 + 0.9 × 利得 × s（s の上限 1 で最大 1.9 倍。70 → 133/分）
+   *   出力 s ≦ 0（徐脈の向き）：1 + 0.5 × 利得 × s（s の下限 −0.6 で最小 0.7 倍）
+   * s ＝ 0 で連続（どちらも 1）。上がる側の 0.9 はモデルの仮定（重い出血・心タンポナーデで
+   * 臨床で見る 120〜140/分 に届くように。ARCHITECTURE.md 1.9）。 */
+  var REFLEX_HR_UP = 0.9, REFLEX_HR_DOWN = 0.5;
+  function hrReflexMul(g, s) { return 1 + (s > 0 ? REFLEX_HR_UP : REFLEX_HR_DOWN) * g * s; }
   /* 負になると物理的に意味を失うつまみの下限（第 3 回の修正 C2）。
    * 薬・介入の上乗せ（mods の add）で負になることがあるので（例：心嚢液 0 で「100 mL 抜く」）、
    * effective() で下限に丸めて、理由を sim.warnings に残す。
@@ -274,6 +288,7 @@
   Sim.BODY = { weightKg: 70, heightCm: 170, bsa: Math.sqrt(70 * 170 / 3600) };
   Sim.LIMITS = { dtMax: DT_MAX, dtMin: DT_MIN, pMax: PMAX, pSoft: PSOFT, periSoft: PERI_SOFT };
   Sim.REFLEX_TAU = REFLEX_TAU;   // 反射の成分ごとの時定数（秒。読むだけ。1.9）
+  Sim.REFLEX_HR = { up: REFLEX_HR_UP, down: REFLEX_HR_DOWN };   // 反射の心拍数の係数（読むだけ。E3）
 
   // ---------------------------------------------------------------- 初期化
 
@@ -294,6 +309,10 @@
     this.rng = makeRng(this);
     this.e = this.effective();
     this.T = 60 / this.e.hr;
+    /* 前の拍の長さ（秒）。心室の活性化のうち「前の拍の収縮・弛緩の残り」は、
+     * 前の拍の時刻（前の拍の長さ・tav・Tes）で評価する（第 4 回の修正 D1）。
+     * 最初の拍には前の拍が無いので、いまの拍と同じ長さとして扱う。 */
+    this.Tprev = this.T;
     this.Tnext = this.T;
     var V = new Float64Array(NS);
     V[LV] = 110; V[LA] = 55; V[RV] = 120; V[RA] = 50;
@@ -321,7 +340,9 @@
     this.fault = null;     // 非数が出たときの理由
     this.faultCount = 0;
     this.substeps = 0;     // 破綻しそうで細かく分け直した内部ステップの数（検査用）
-    this.settleInfo = null;  // 直近の settle の結果 {converged, beats, drift}
+    this.settleInfo = null;  // 直近の settle の結果 {converged, beats, drift, tol, reason}
+    // 「落ち着いているか」の判定の材料（周期ごとに _endCycle が更新する。第 4 回の修正 D2）
+    this._stPrevCo = null; this._stPrevS = null; this._stHist = []; this._stStreak = 0;
     this._vMinStep = Infinity; this._gateStep = false; this._assistStep = false;
     this.beatCount = 0; this.cycleCount = 0;
     this.lastBeat = null; this.cycle = null;
@@ -352,7 +373,7 @@
     // 出力は成分ごとに持つ（心拍数 s・体血管抵抗 sRes・収縮性 sCon・無負荷血液量 sVen。1.9）。
     var g = this.reflexGain();
     if (g > 0) {
-      e.hr *= (1 + 0.5 * g * (this.s || 0));
+      e.hr *= hrReflexMul(g, this.s || 0);
       e.ras *= (1 + 0.6 * g * (this.sRes || 0));
       e.eesLv *= (1 + 0.4 * g * (this.sCon || 0));
       e.eesRv *= (1 + 0.4 * g * (this.sCon || 0));
@@ -520,6 +541,30 @@
     return s * s;
   }
 
+  /* 拍の中の時刻 tc（秒）での心室の活性化（0〜1）。
+   *   いまの拍の収縮      actV(tc − tav, Tes, Trel)        いまの拍の長さ T から tav・Tes
+   *   前の拍の弛緩の残り  actV(tc + T前 − tav前, Tes前, Trel)  前の拍の長さ T前 から tav前・Tes前
+   * 頻脈では弛緩が次の拍に食い込むので 2 つ目の項が要る。第 3 回までは 2 つ目の項も
+   * いまの拍の T・tav・Tes で計算していたため、拍の長さが変わる区切り（心房細動、
+   * 反射で心拍数が動いている途中）で活性化が不連続になり、心室の圧が 1 歩で
+   * 数十〜180 mmHg 跳んでいた（第 4 回の修正 D1）。いまは区切りの直前の値
+   * actV(T前 − tav前, Tes前, Trel) と直後の値が同じ式になり、連続する。
+   * 弛緩の時間 Trel は拍の長さによらない（TREL × 弛緩の遅れの倍率）ので、いまの値を使う。
+   * 心拍数が一定なら T前 ＝ T で、第 3 回までと 1 ビットも違わない。
+   * 心房の活性化（actA）は拍の中の 0〜Ta（Ta ＝ 0.17·√(T/0.857) は常に T より短い）で
+   * 0 に戻るので拍をまたがない。大動脈内バルーンの体積も拍の中の時刻だけで決まり、
+   * 前の拍から持ち越す項は無い。 */
+  Sim.prototype._actV = function (tc) {
+    var T = this.T, k = Math.sqrt(T / 0.857);
+    var Tes = 0.16 + 0.14 * T, Trel = TREL * this.e.relax, tav = 0.14 * k;
+    var Tp = this.Tprev, TesP = Tes, tavP = tav;
+    if (Tp !== T) {
+      if (finite(Tp) && Tp > 0) { TesP = 0.16 + 0.14 * Tp; tavP = 0.14 * Math.sqrt(Tp / 0.857); }
+      else Tp = T;
+    }
+    return Math.max(actV(tc - tav, Tes, Trel), actV(tc + Tp - tavP, TesP, Trel));
+  };
+
   // ---------------------------------------------------------------- 心室中隔
 
   /* 心室中隔を介した直接の相互作用（3 つのエラスタンスの考え方）
@@ -645,8 +690,9 @@
     var k = Math.sqrt(T / 0.857);
     // 収縮は心拍数が上がっても短くなりにくく、弛緩にかかる時間はほぼ一定。
     // 頻脈では弛緩が次の拍に食い込み（不完全弛緩）、充満が妨げられる。
-    var Tes = 0.16 + 0.14 * T, Trel = TREL * e.relax, tav = 0.14 * k, Ta = 0.17 * k;
-    var ev = Math.max(actV(tc - tav, Tes, Trel), actV(tc + T - tav, Tes, Trel));
+    // 前の拍の残りは前の拍の長さで評価する（_actV。第 4 回の修正 D1）。
+    var Ta = 0.17 * k;
+    var ev = this._actV(tc);
     var ea = e.atrial ? actA(tc, Ta) : 0;
 
     var pit = this._pit(e, VL);
@@ -900,9 +946,16 @@
      * 肥大のない心臓では 0.45 未満で心内膜下虚血の可能性が高い（同論文）。
      * 冠動脈の狭窄・心筋の重さ・壁応力・収縮性は考慮していない（同論文が述べる限界）。 */
     m.dpti = b.dpti; m.spti = b.spti;
-    m.dptiSpti = b.spti > 1e-6 ? b.dpti / b.spti : 0;
     m.rvSupply = b.rvSupply; m.rvDemand = b.rvSpti;
-    m.rvSupplyDemand = b.rvSpti > 1e-6 ? b.rvSupply / b.rvSpti : 0;
+    /* 拍ごとの比は、収縮期がほとんど立たない拍（心房細動で前の拍の弛緩の途中に次の拍が
+     * 来たときなど）では分母がほぼ 0 になり、数百〜数千の値になる。そういう拍では
+     * 大きな数を黙って出さず null にする（第 4 回の修正 E1）。目安：
+     *   収縮期の長さ tSys < 0.05 秒、または 収縮期の積分 < その拍の平均圧 × 0.05 秒
+     *   （左室は平均動脈圧、右室は平均肺動脈圧で比べる）。
+     * 周期の値（cycle.dptiSpti）は周期の中の和の比で出すので、こちらを使うのがよい。 */
+    var sysShort = !(b.tSys >= SYS_MIN_T);
+    m.dptiSpti = (!sysShort && b.spti >= Math.max(m.map, 1) * SYS_MIN_T) ? b.dpti / b.spti : null;
+    m.rvSupplyDemand = (!sysShort && b.rvSpti >= Math.max(m.pam, 1) * SYS_MIN_T) ? b.rvSupply / b.rvSpti : null;
     // 図の担当が待っている別名（同じ値。dptiSpti・rvSupplyDemand と同一）
     m.sevr = m.dptiSpti;
     m.rvSupplyRatio = m.rvSupplyDemand;
@@ -959,9 +1012,12 @@
     if (m.pp < c.ppMin) c.ppMin = m.pp;
     if (m.svTotal > c.svMax) c.svMax = m.svTotal;
     if (m.svTotal < c.svMin) c.svMin = m.svTotal;
+    if (m.co > c.coMax) c.coMax = m.co;
+    if (m.co < c.coMin) c.coMin = m.co;
     c.beats++;
     c.sSv += m.svTotal; c.sHr += m.hr; c.sSbp += m.sbp; c.sDbp += m.dbp;
     c.sEdv += m.edv; c.sEsv += m.esv; c.sEf += m.ef; c.sEdp += m.edp;
+    c.sDpti += b.dpti; c.sSpti += b.spti; c.sRvSupply += b.rvSupply; c.sRvSpti += b.rvSpti;
     if (m.gated) c.gated = true;
     if (m.assistLimited) c.assist = true;
     if (m.vMin < c.vMin) c.vMin = m.vMin;
@@ -978,7 +1034,9 @@
       qInt: { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0 },
       ppMax: -1e9, ppMin: 1e9, svMax: -1e9, svMin: 1e9, beats: 0, resp: 0,
       sSv: 0, sHr: 0, sSbp: 0, sDbp: 0, sEdv: 0, sEsv: 0, sEf: 0, sEdp: 0,
-      sIabp: 0, gated: false, assist: false, vMin: Infinity
+      sIabp: 0, gated: false, assist: false, vMin: Infinity,
+      sDpti: 0, sSpti: 0, sRvSupply: 0, sRvSpti: 0,   // 心筋の需給の積分の和（E1）
+      coMax: -1e9, coMin: 1e9            // 拍ごとの流量の幅（落ち着きの判定に使う。D2）
     };
     // 窓に入れる拍数を決める。
     // 呼吸 1 周期（拍が少なすぎるときはその整数倍）にいちばん近い拍数にすることで、
@@ -1055,6 +1113,15 @@
     else if (e.rhythm === 'af') why = '心房細動（拍ごとの拍出量のばらつきが呼吸による変動と区別できません）';
     cy.ppvValid = !why; cy.ppvReason = why;
     cy.iabp = c.sIabp / n;                    // バルーンの体積の周期平均（mL）
+    /* 心筋の酸素の需給の比（第 4 回の修正 E1）。拍ごとの比の平均ではなく、
+     * 周期の中の拍の積分の和どうしの比で出す（収縮期の短い拍で比が跳ねても平均が引きずられない）。
+     *   dpti・spti・rvSupply・rvDemand：周期の中の和（mmHg·秒。拍数は cy.beats）
+     *   dptiSpti（＝ sevr）＝ dpti ÷ spti、rvSupplyDemand（＝ rvSupplyRatio）＝ rvSupply ÷ rvDemand
+     * 分母が 0（拍が無い）のときだけ null。 */
+    cy.dpti = c.sDpti; cy.spti = c.sSpti; cy.rvSupply = c.sRvSupply; cy.rvDemand = c.sRvSpti;
+    cy.dptiSpti = c.sSpti > 1e-6 ? c.sDpti / c.sSpti : null;
+    cy.rvSupplyDemand = c.sRvSpti > 1e-6 ? c.sRvSupply / c.sRvSpti : null;
+    cy.sevr = cy.dptiSpti; cy.rvSupplyRatio = cy.rvSupplyDemand;
     /* 平面の式が成り立つ状態かどうか（独立検証 F3）。
      * どこかの部屋が空に近づいて流出が絞られると、流れと圧の線形の関係が崩れる。 */
     cy.gated = c.gated; cy.vMin = isFinite(c.vMin) ? c.vMin : null;
@@ -1075,6 +1142,8 @@
     cy.hrSmooth = ema.hr; cy.coSmooth = ema.co; cy.mapSmooth = ema.map;
     cy.reflexOut = this.reflexOutputs();
     cy.raDev = this.lastBeat ? this.lastBeat.raDev : [];
+    // 落ち着いているか（settle と同じ材料・同じ式。第 4 回の修正 D2・ARCHITECTURE.md 9.2）
+    cy.steady = this._steadyMaterial(cy, c);
     this.cycle = cy;
     this.cycleCount++;
     this._startCycle();
@@ -1123,6 +1192,7 @@
     this._safe.VL = this.VL; this._safe.s = this.s; this._safe.mapEma = this.mapEma;
     this._safe.sRes = this.sRes; this._safe.sCon = this.sCon; this._safe.sVen = this.sVen;
     this._safe.tc = this.tc; this._safe.tResp = this.tResp; this._safe.T = this.T;
+    this._safe.Tprev = this.Tprev;
     this._safe.sbvApplied = this.sbvApplied;
     return true;
   };
@@ -1134,6 +1204,7 @@
       this.VL = this._safe.VL; this.s = this._safe.s; this.mapEma = this._safe.mapEma;
       this.sRes = this._safe.sRes; this.sCon = this._safe.sCon; this.sVen = this._safe.sVen;
       this.tc = this._safe.tc; this.tResp = this._safe.tResp; this.T = this._safe.T;
+      this.Tprev = this._safe.Tprev;
       this.sbvApplied = this._safe.sbvApplied;
     } else {
       this.reset();
@@ -1386,6 +1457,7 @@
       this._endBeat();
       this.tc -= this.T;
       this.e = this.effective(true);
+      this.Tprev = this.T;               // 終わった拍の長さを控える（D1）
       this.T = this._nextPeriod();
       this._startBeat();
       if (!this._checkFinite()) return true;
@@ -1493,57 +1565,210 @@
       target: tgt,
       go: g > 0 ? clamp((tgt - this.mapEma) / 20, -0.6, 1) : 0,
       tau: { hr: REFLEX_TAU.hr, res: REFLEX_TAU.res, con: REFLEX_TAU.con, ven: REFLEX_TAU.ven },
-      hrMul: 1 + 0.5 * g * sh,         // 心拍数の倍率
+      hrMul: hrReflexMul(g, sh),       // 心拍数の倍率（上がる側 0.9・下がる側 0.5。E3）
       rasMul: 1 + 0.6 * g * sr,        // 体血管抵抗の倍率
       eesMul: 1 + 0.4 * g * sc,        // 収縮性（自由壁のエラスタンス）の倍率
       vuAdd: -700 * g * sv             // 無負荷血液量への加算（mL。負なら動員）
     };
   };
 
-  // 定常状態になるまで進める。
-  // 換気中は呼吸 1 周期の平均の流量で、無呼吸では 1 拍ごとの流量で落ち着きを判定する。
-  Sim.prototype.settle = function (maxBeats, dt, tol) {
-    dt = dt || 0.001;
-    /* 反射が入っているときは、いちばん遅い成分（無負荷血液量。時定数 20 秒）が
-     * 落ち着くまでに 60〜80 秒かかる。既定の 80 拍（約 70 秒）では足りないので、
-     * 反射があるときの既定を 200 拍に伸ばす（明示して呼べばその値が優先）。 */
-    maxBeats = maxBeats || (this.reflexGain() > 0 ? 200 : 80);
-    tol = tol || 0.002;
-    var prev = -1, stable = 0, start = this.beatCount, guard = 0;
-    var nc = this.cycleCount, drift = Infinity, converged = false;
-    var maxSteps = Math.ceil(maxBeats * 3.2 / dt);
-    var sPrev = null;
-    while (this.beatCount - start < maxBeats && guard++ < maxSteps) {
-      this.step(dt);
-      if (this.cycleCount !== nc) {
-        nc = this.cycleCount;
-        var co = this.cycle.co;
-        if (prev >= 0) drift = Math.abs(co - prev);
-        /* 反射の遅い成分（無負荷血液量、時定数 20 秒）が動いている途中で、
-         * 流量の変化が小さいからと落ち着いたことにしない（第 3 回の修正 C1）。
-         * 周期ごとの成分の動き幅から「これから残っている動き」を見積もって判定する。 */
-        var rOK = true;
-        if (this.reflexGain() > 0) {
-          var sNow = [this.s || 0, this.sRes || 0, this.sCon || 0, this.sVen || 0];
-          if (sPrev) {
-            var dur = this.cycle.dur > 0 ? this.cycle.dur : 1;
-            for (var ri = 0; ri < 4; ri++) {
-              // 指数の近づき方なので 残り ≒ 1 周期の動き × 時定数 ÷ 周期の長さ
-              if (Math.abs(sNow[ri] - sPrev[ri]) * REFLEX_TAUS[ri] / dur > 0.01) rOK = false;
-            }
-          } else rOK = false;
-          sPrev = sNow;
-        }
-        if (prev >= 0 && drift < tol * Math.max(co, 0.5) && rOK) stable++; else stable = 0;
-        prev = co;
-        if (stable >= 3) { converged = true; break; }
+  // ---------------------------------------------------------------- 落ち着いたかの判定
+
+  /* 「落ち着いているか」の判定は、この節の 2 つの関数だけで行う（第 4 回の修正 D2）。
+   *   _steadyMaterial  周期平均を作るたび（_endCycle）に判定の材料を作り、cycle.steady に置く
+   *   steadyJudge      材料と許容（tol）から、その周期が「落ち着いている」かを決める
+   * settle()・settleJob()・掃引の各点（equilibrium.js）・画面の「変化の途中」の札は、
+   * どれもこの 2 つを使う。式は ARCHITECTURE.md の 9.2 に書いた。 */
+
+  var STEADY_TOL = 0.002;      // 既定の許容（流量の相対値。settle の既定と同じ）
+  var STEADY_REFLEX = 0.01;    // 反射の成分の「残りの動き」の許容（出力の単位。−0.6〜1。第 3 回の C1 と同じ）
+  var STEADY_AF_N = 3;         // 心房細動で比べる周期の数（直近 3 周期と、その前の 3 周期）
+
+  function now() {
+    return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  }
+
+  Sim.prototype._steadyMaterial = function (cy, c) {
+    var e = this.e, dur = cy.dur > 0 ? cy.dur : 1, i;
+    var sNow = [this.s || 0, this.sRes || 0, this.sCon || 0, this.sVen || 0];
+    var drift = this._stPrevCo != null ? Math.abs(cy.co - this._stPrevCo) : null;
+    /* 反射の成分の残りの動き：指数の近づき方なので
+     *   残り ≒ 1 周期の動き × 時定数 ÷ 周期の長さ（4 成分の最大） */
+    var remain = null;
+    if (this._stPrevS) {
+      remain = 0;
+      for (i = 0; i < 4; i++) {
+        var r = Math.abs(sNow[i] - this._stPrevS[i]) * REFLEX_TAUS[i] / dur;
+        if (r > remain) remain = r;
       }
     }
-    // 落ち着いたかどうかを残す（第 1 版の F12：黙って過渡の状態を返さない）
-    this.settleInfo = {
-      converged: converged, beats: this.beatCount - start,
-      drift: isFinite(drift) ? drift : null, tol: tol
+    /* 換気があるとき：周期（呼吸 1 回にいちばん近い拍数）の長さが呼吸の周期と
+     * ぴったり合わないぶん、周期平均は呼吸の位相によって揺れる。
+     * 隣の周期との差のうち、この揺れで説明できる大きさ（上限の見積もり）：
+     *   allow ＝ ずれ（|周期の長さ − k × 呼吸の周期| ÷ 周期の長さ）× 周期の中の拍ごとの流量の幅
+     * 無呼吸（1 拍 ＝ 1 周期）では 0。 */
+    var allow = 0, mis = 0, coRange = 0;
+    if (e.vent !== 'none' && !e.disconnect && c && c.beats >= 2 && c.coMax > c.coMin) {
+      var Tr = 60 / e.rr, kk = Math.max(1, Math.round(dur / Tr));
+      mis = Math.abs(dur - kk * Tr) / dur;
+      coRange = c.coMax - c.coMin;
+      allow = mis * coRange;
+    }
+    // 心房細動用：直近 6 周期の流量
+    var hist = this._stHist;
+    hist.push(cy.co);
+    while (hist.length > 2 * STEADY_AF_N) hist.shift();
+    var af = null;
+    if (e.rhythm === 'af' && hist.length >= 2 * STEADY_AF_N) {
+      var m0 = 0, m1 = 0, v0 = 0, v1 = 0, n = STEADY_AF_N;
+      for (i = 0; i < n; i++) { m0 += hist[i]; m1 += hist[n + i]; }
+      m0 /= n; m1 /= n;
+      for (i = 0; i < n; i++) { v0 += (hist[i] - m0) * (hist[i] - m0); v1 += (hist[n + i] - m1) * (hist[n + i] - m1); }
+      // 2 つの組の中の散らばり（組の中だけで測るので、ゆっくりした傾きは散らばりに入らない）
+      var sd = Math.sqrt((v0 + v1) / (2 * (n - 1)));
+      af = { diff: Math.abs(m1 - m0), se: sd * Math.sqrt(2 / n), mean: m1 };
+    }
+    this._stPrevCo = cy.co; this._stPrevS = sNow;
+    var mat = {
+      drift: drift, reflexRemain: remain, reflexOn: this.reflexGain() > 0,
+      allow: allow, mismatch: mis, coRange: coRange, co: cy.co,
+      method: e.rhythm === 'af' ? 'af' : 'cycle', af: af
     };
+    var j = steadyJudge(mat, STEADY_TOL);
+    mat.ok = j.ok; mat.flowOk = j.flowOk; mat.reflexOk = j.reflexOk; mat.tolAbs = j.tolAbs; mat.measure = j.measure;
+    this._stStreak = j.ok ? this._stStreak + 1 : 0;
+    mat.streak = this._stStreak;
+    return mat;
+  };
+
+  /* 材料 mat と許容 tol（流量の相対値）から、その周期が落ち着いているかを決める。
+   *   洞調律など（method 'cycle'）：
+   *     隣の周期との流量の差 drift ＜ tol × max(流量, 0.5) ＋ allow（換気の位相のぶん）
+   *   心房細動（method 'af'）：
+   *     |直近 3 周期の平均 − その前の 3 周期の平均| ＜ tol × max(流量, 0.5) ＋ 2 × 標準誤差
+   *     （標準誤差は 2 つの組の中の散らばりから。拍ごとのばらつきで揺れる幅を許す）
+   *   どちらも、反射が入っていれば「反射の成分の残りの動き ≦ 0.01」も要る（第 3 回の C1 と同じ）。
+   *   （利得を掛けて緩める案は、血液量の少ない状態で無負荷血液量の残り数 mL が平均動脈圧を 0.8% 動かす
+   *   ことがあったので採らなかった。）
+   * 戻り値 { ok（両方とも満たす）, flowOk（流量の条件）, reflexOk（反射の条件。反射なしなら true）,
+   *          tolAbs（流量の許容。L/分）, measure（比べた差。L/分） } */
+  function steadyJudge(mat, tol) {
+    var base = tol * Math.max(mat.co, 0.5), tolAbs = null, measure = null, flowOk = false;
+    if (mat.method === 'af') {
+      if (mat.af) { tolAbs = base + 2 * mat.af.se; measure = mat.af.diff; }
+    } else if (mat.drift != null) {
+      tolAbs = base + mat.allow; measure = mat.drift;
+    }
+    if (measure != null) flowOk = measure < tolAbs;
+    var reflexOk = !mat.reflexOn || (mat.reflexRemain != null && mat.reflexRemain <= STEADY_REFLEX);
+    return { ok: flowOk && reflexOk, flowOk: flowOk, reflexOk: reflexOk, tolAbs: tolAbs, measure: measure };
+  }
+  Sim.steadyJudge = steadyJudge;
+
+  /* 何周期続けて満たしたら「落ち着いた」とするか。
+   *   無呼吸（1 拍 ＝ 1 周期）：3 周期（第 3 回までと同じ）
+   *   換気あり（1 周期 ＝ 呼吸 1 回ぶん、数拍〜十数拍）：PPV_WIN − 1 ＝ 3 周期。
+   *     脈圧変動・1 回拍出量変動は直近 4 周期の平均なので、隣どうしの差が 3 回続けて小さければ、
+   *     平均に入る 4 周期すべてが落ち着いた周期になる（2 回だと、落ち着く前の周期（変化の直後は
+   *     30〜50% になる）が平均に残り、表示の値が高く出ることがあった）。
+   *   心房細動：直近 6 周期を使う判定なので 1 回 */
+  function steadyNeed(mat, cy) {
+    if (mat.method === 'af') return 1;
+    return (cy && cy.beats >= 2) ? PPV_WIN - 1 : 3;
+  }
+  Sim.steadyNeed = steadyNeed;
+
+  /* 落ち着くまで進める仕事を、小分けに進められる形で作る（第 4 回の修正 D2）。
+   *   var job = sim.settleJob({ maxBeats: 200, dt: 0.001, tol: 0.002 });   // どれも省略可
+   *   function tick() { var r = job.step(8); draw(r.ratio); if (!r.done) requestAnimationFrame(tick); }
+   * opts の既定は settle() と同じ（maxBeats は反射か心房細動があれば 200・無ければ 80、dt 0.001 秒、tol 0.002）。
+   * step(msBudget)：時計で msBudget ミリ秒ほど進めたら戻る（時刻は 64 ステップに 1 回だけ読む）。
+   *   省略・Infinity なら最後まで進める。戻り値は job 自身で、次の項目が読める：
+   *     done（終わったか）、converged（落ち着いたと判定したか）、beats（始めてから進めた拍数）、
+   *     ratio（進み具合の目安 0〜1。後戻りしない）、reason（'steady'・'maxBeats'・'maxSteps'。
+   *     終わるまでは null）、drift（最後に比べた流量の差。L/分）、cycles（始めてから閉じた周期の数）。
+   *   終わったら sim.settleInfo に結果を置く（settle() と同じ形）。
+   * 判定は、周期が閉じるたびに cycle.steady の材料を steadyJudge(材料, tol) にかけて行う。
+   * 続けて満たす回数は steadyNeed（無呼吸 3 周期・換気あり 3 周期・心房細動 1 回。心房細動は
+   * 始めてから 6 周期は待つ）。 */
+  Sim.prototype.settleJob = function (opts) {
+    opts = opts || {};
+    var sim = this;
+    var dt = opts.dt || 0.001;
+    /* 既定の拍数の上限：反射があるとき（遅い成分が落ち着くまで 60〜80 秒）と心房細動のとき
+     * （判定に 24 拍 × 6 周期 ＝ 144 拍以上が要る）は 200 拍、それ以外は 80 拍。 */
+    var maxBeats = opts.maxBeats || ((this.reflexGain() > 0 || this.e.rhythm === 'af') ? 200 : 80);
+    var tol = opts.tol || STEADY_TOL;
+    var start = this.beatCount, nc = this.cycleCount, guard = 0, ncyc = 0, stable = 0;
+    var maxSteps = Math.ceil(maxBeats * 3.2 / dt);
+    var drift = Infinity, motion = 0;
+    var job = {
+      done: false, converged: false, beats: 0, ratio: 0, reason: null, drift: null, cycles: 0,
+      maxBeats: maxBeats, dt: dt, tol: tol,
+      step: function (msBudget) {
+        if (job.done) return job;
+        var timed = msBudget != null && isFinite(msBudget);
+        var t1 = timed ? now() : 0, k = 0, stop = false;
+        while (!stop) {
+          if (!(sim.beatCount - start < maxBeats && guard++ < maxSteps)) {
+            finish(sim.beatCount - start >= maxBeats ? 'maxBeats' : 'maxSteps');
+            break;
+          }
+          sim.step(dt);
+          if (sim.cycleCount !== nc) {
+            nc = sim.cycleCount; ncyc++;
+            if (onCycle()) { finish('steady'); break; }
+          }
+          if (timed && (++k & 63) === 0 && now() - t1 >= msBudget) stop = true;
+        }
+        job.beats = sim.beatCount - start;
+        if (!job.done) job.ratio = Math.max(job.ratio, Math.min(0.99, Math.max(job.beats / maxBeats, motion)));
+        return job;
+      }
+    };
+    // 周期が閉じたときの判定。落ち着いたら true
+    function onCycle() {
+      var mat = sim.cycle.steady, af = mat.method === 'af';
+      var need = steadyNeed(mat, sim.cycle);
+      /* 始めてから最初の周期は比べる相手が「始める前」の周期なので数えない
+       * （第 3 回までの settle と同じ）。心房細動は 6 周期そろうまで待つ。 */
+      var j = (ncyc >= (af ? 2 * STEADY_AF_N : 2)) ? steadyJudge(mat, tol) : { ok: false, flowOk: false, reflexOk: false, measure: null };
+      if (j.measure != null) drift = j.measure;
+      /* 流量の条件は need 周期続けて（＝ 過去の周期が落ち着いていたか）、
+       * 反射の条件はいまの周期で（＝ これから残っている動きが小さいか）満たせばよい。 */
+      stable = j.flowOk ? stable + 1 : 0;
+      // 進み具合の目安：残りの動きが許容にどれだけ近いか（対数で 0〜0.9）＋ 続けて満たした回数
+      var q = 0;
+      if (j.measure != null && j.tolAbs > 0) {
+        var x = Math.max(j.measure / j.tolAbs, 1);
+        if (mat.reflexOn && mat.reflexRemain != null) x = Math.max(x, mat.reflexRemain / STEADY_REFLEX);
+        q = 0.9 / (1 + Math.log(x) / Math.log(10));
+      }
+      motion = Math.max(motion, q + 0.1 * Math.min(stable, need) / need);
+      return stable >= need && j.reflexOk;
+    }
+    function finish(reason) {
+      job.done = true;
+      job.converged = reason === 'steady';
+      job.reason = reason;
+      job.beats = sim.beatCount - start;
+      job.cycles = ncyc;
+      job.drift = isFinite(drift) ? drift : null;
+      job.ratio = 1;
+      // 落ち着いたかどうかを残す（第 1 版の F12：黙って過渡の状態を返さない）
+      sim.settleInfo = {
+        converged: job.converged, beats: job.beats, drift: job.drift, tol: tol, reason: reason
+      };
+    }
+    return job;
+  };
+
+  /* 定常状態になるまで進める（settleJob を最後まで回すだけ。判定の式は上の 1 か所）。
+   * 換気中は呼吸 1 周期の平均の流量で、無呼吸では 1 拍ごとの流量で落ち着きを判定する。
+   * 反射が入っているときは、いちばん遅い成分（無負荷血液量。時定数 20 秒）が
+   * 落ち着くまでに 60〜80 秒かかるので、既定の maxBeats を 200 拍にする（心房細動も 200 拍。明示すればその値）。 */
+  Sim.prototype.settle = function (maxBeats, dt, tol) {
+    this.settleJob({ maxBeats: maxBeats, dt: dt, tol: tol }).step();
     return this.lastBeat;
   };
 
@@ -1612,7 +1837,7 @@
       V: Array.prototype.slice.call(this.V), VL: this.VL,
       tc: this.tc, tResp: this.tResp, s: this.s, mapEma: this.mapEma, seed: this.rngSeed,
       sRes: this.sRes, sCon: this.sCon, sVen: this.sVen,
-      T: this.T, rngA: this.rngA, capturedMap: this._capturedMap,
+      T: this.T, Tprev: this.Tprev, rngA: this.rngA, capturedMap: this._capturedMap,
       qSign: { av: this._qav, mv: this._qmv, tv: this._qtv, pv: this._qpv },
       ppvHist: this._ppvHist.slice(), svvHist: this._svvHist.slice(),
       ppv: this.ppv, svv: this.svv, ppvRaw: this.ppvRaw, svvRaw: this.svvRaw,
@@ -1644,6 +1869,8 @@
     s.e = s.effective();
     // いま進んでいる拍の長さを復元する（心房細動では拍ごとに違うため）
     s.T = finite(snap.T) && snap.T > 0 ? snap.T : 60 / s.e.hr;
+    // 前の拍の長さ（D1）。古い snapshot に無ければ、いまの拍と同じ長さとして扱う
+    s.Tprev = finite(snap.Tprev) && snap.Tprev > 0 ? snap.Tprev : s.T;
     if (snap.qSign) {
       if (finite(snap.qSign.av)) s._qav = snap.qSign.av;
       if (finite(snap.qSign.mv)) s._qmv = snap.qSign.mv;

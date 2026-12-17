@@ -47,6 +47,8 @@
     sim: null,                 // 計算の本体（engine 以外からは触らない）
     beat: null,                // 直近の拍の集計（docs/UI.md 6 章の名前）
     cycle: null,               // 周期平均（換気中は呼吸 1 周期。docs/UI.md 6 章）
+    avg: null,                 // 呼吸 1 周期ぶんの平均を拍ごとに更新したもの（store.cycle と同じキー。docs/UI.md 6 章）
+    disp: null,                // 数値の帯・表が読む「表示の拍」（store.beat の名前で、平均できる量を avg に置き換えたもの）
     vent: null,                // 換気の表示用（peak・plateau・peepI・driving など）
     o2: null,                  // 酸素の需給（入力つき）
     eq: null,                  // 循環平衡 { point, surface, curve, guyton, trail, measured }
@@ -124,13 +126,18 @@
     applyPreset: function (set, name) { ui.engine.applyPreset(set, name); changed(); },
     // 値は計算の内部の単位（js/patient.js の fit の結果をそのまま渡す）
     applyParams: function (params, name) { ui.engine.applyParams(params, name); changed(); },
-    play: function (on) { store.running = !!on; loop.lastTs = 0; ui.shell.syncTopbar(); },
+    // 一時停止を解いたときは、落ち着かせている途中の仕事をやめる（実時間の再生に戻す）
+    play: function (on) {
+      if (on && !store.running) ui.engine.cancelSettle();
+      store.running = !!on; loop.lastTs = 0; ui.shell.syncTopbar();
+    },
     stepBeat: function () { ui.engine.stepBeat(); ui.shell.afterBeat(); draw(true); },
     settle: function (done) { ui.shell.settle(done); },
     snapshot: function () { ui.shell.takeSnapshot(); },
     toast: function (t) { ui.shell.toast(t); },
     dialog: function (o) { return ui.shell.openDialog(o); },
-    redraw: function () { draw(true); },
+    // 落ち着くまで進めている最中は、次に描くコマまで待つ（図の動きの描き直しが計算の時間を食わないように）
+    redraw: function () { if (ui.engine && ui.engine.settling()) loop.needDraw = true; else draw(true); },
     scenarioName: function () { return ui.shell.scenarioName(); },
     // 心機能（統合心拍出量）曲線の点 [{ rap, co, flow }, ...]（mmHg、L/分）。まだ届いていなければ null。
     curve: function () { if (!store.curve && !store.curveInfo.pending) ui.engine.requestCurve(0); return store.curve; },
@@ -157,7 +164,13 @@
   }
 
   function tick(ts) {
-    if (store.running && !document.hidden) {
+    if (ui.engine.settling()) {
+      // 落ち着くまで進めている最中は、その仕事だけが計算を進める（ここでは進めない）。
+      // 図は 3 コマに 1 回描き直す（描く時間を計算に回して、待ち時間を短くする。画面は止まって見えない）
+      loop.settleFrame = (loop.settleFrame || 0) + 1;
+      loop.needDraw = true;
+      if (loop.settleFrame % 3) { loop.lastTs = ts; requestAnimationFrame(tick); return; }
+    } else if (store.running && !document.hidden) {
       var dt = loop.lastTs ? Math.min((ts - loop.lastTs) / 1000, 0.05) : 0.016;
       if (ui.engine.advance(dt * store.speed)) ui.shell.afterBeat(true);
       loop.needDraw = true;

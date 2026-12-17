@@ -35,10 +35,14 @@ function runState(st, opts) {
   opts = opts || {};
   const sim = new HemoSim(st.params);
   Object.keys(st.mods).forEach(function (n) { sim.setMod(n, st.mods[n]); });
-  sim.settle(opts.maxBeats, 0.001, 0.0008);
+  // 拍数の上限は 300（心房細動は判定に 144 拍以上、アナフィラキシーの重い段は 218 拍かかる。
+  // 落ち着けばそこで止まるので、ほとんどの段では余分な計算にならない）。
+  sim.settle(opts.maxBeats === undefined ? 300 : opts.maxBeats, 0.001, 0.0008);
   const info = sim.settleInfo;
   const want = opts.cycles === undefined ? 1 : opts.cycles;
-  const cycMaps = [], sums = {}, cyc = { co: 0, flow: 0, hr: 0, ppv: 0, svv: 0 };
+  // 心内膜下・右室の需給は「周期の中の和の比」を使う（拍ごとの値は収縮期が短い拍で null になりうる）。
+  const cycMaps = [], sums = {}, cyc = { co: 0, flow: 0, hr: 0, ppv: 0, svv: 0,
+    dptiSpti: 0, rvSupplyDemand: 0, rvSupplyRatio: 0 };
   let nb = 0, ncyc = 0, nc = sim.cycleCount, guard = 0;
   sim._lastBeatSeen = sim.beatCount;
   while (ncyc < want && guard++ < 900000) {
@@ -46,7 +50,10 @@ function runState(st, opts) {
     if (sim.cycleCount !== nc) {
       nc = sim.cycleCount; ncyc++;
       cycMaps.push(sim.cycle.map);
-      Object.keys(cyc).forEach(function (k) { cyc[k] += sim.cycle[k]; });
+      Object.keys(cyc).forEach(function (k) {
+        const v = sim.cycle[k];
+        if (typeof v === 'number' && isFinite(v)) cyc[k] += v;
+      });
     }
     if (sim._lastBeatSeen !== sim.beatCount) {
       sim._lastBeatSeen = sim.beatCount;
@@ -63,7 +70,7 @@ function runState(st, opts) {
   Object.keys(sums).forEach(function (k) { beatAvg[k] = sums[k] / Math.max(1, nb); });
   const cycAvg = {};
   Object.keys(cyc).forEach(function (k) { cycAvg[k] = cyc[k] / Math.max(1, ncyc); });
-  const o2 = HemoO2.compute(cycAvg.flow, Object.assign({}, st.o2, { dptiSpti: beatAvg.dptiSpti }));
+  const o2 = HemoO2.compute(cycAvg.flow, Object.assign({}, st.o2, { dptiSpti: cycAvg.dptiSpti }));
   const spread = cycMaps.length ? Math.max.apply(null, cycMaps) - Math.min.apply(null, cycMaps) : 0;
   return { sim: sim, beat: sim.lastBeat, beatAvg: beatAvg, cycle: sim.cycle, cycAvg: cycAvg, o2: o2,
     eq: HemoEq.point(sim), settleInfo: info, cycleSpread: spread, beats: nb };
@@ -75,6 +82,8 @@ function metrics(r) {
   Object.keys(r.beatAvg).forEach(function (k) { m[k] = r.beatAvg[k]; });
   m.co = r.cycAvg.co; m.flow = r.cycAvg.flow; m.hr = r.cycAvg.hr;
   m.ppv = r.cycAvg.ppv; m.svv = r.cycAvg.svv;
+  m.dptiSpti = r.cycAvg.dptiSpti; m.sevr = r.cycAvg.dptiSpti;
+  m.rvSupplyDemand = r.cycAvg.rvSupplyDemand; m.rvSupplyRatio = r.cycAvg.rvSupplyRatio;
   m.do2 = r.o2.do2; m.svo2 = r.o2.svo2; m.er = r.o2.er;
   return m;
 }
@@ -484,6 +493,174 @@ function testScenarios() {
   });
 }
 
+// ── 5. 第 4 回で足した検査 ──
+
+// (a) 弁膜症：段階の名前と、実測の圧較差・逆流量・逆流率が指針の区分に合う
+//     （指針の値は audit/lit_digest.md の ASE 2017・ACC/AHA 2020 の本文確認による）
+function valveBand(p, i) {
+  const st = newState();
+  applyPreset(C, st, { id: p.id, level: i });
+  const r = runState(st, { cycles: 4 });
+  const v = r.beat.valves || {};
+  const m = metrics(r);
+  return { gradAv: v.av ? v.av.meanGrad : null, gradMv: v.mv ? v.mv.meanGrad : null,
+    rfAv: v.av ? v.av.regFrac : null, regAv: m.svTotal - m.svFwd, regMv: m.regMv, regTv: m.regTv };
+}
+function testValveSeverity() {
+  const as = C.presets.find(function (p) { return p.id === 'aortic-stenosis'; });
+  as.levels.forEach(function (lv, i) {
+    const b = valveBand(as, i);
+    const where = '大動脈弁狭窄 ' + lv.label + '：名前と平均圧較差が指針の区分に合う（' + b.gradAv.toFixed(1) + ' mmHg）';
+    if (/重症/.test(lv.label) && !/頻脈/.test(lv.label)) ok(b.gradAv >= 40, where);
+    else if (/中等度/.test(lv.label)) ok(b.gradAv >= 20 && b.gradAv < 40, where);
+    else pass++;   // 頻脈の段は、流量が減って圧較差が下がることを note に書いてある
+  });
+  // 逆流：段の名前が「高度」なら指針の高度の基準（逆流量）を満たすこと、
+  //       「軽度・中等度」なら高度の基準を満たさないこと
+  const regBands = { 'aortic-regurg': { key: 'regAv', severe: 60, mod: 30 },
+    'mitral-regurg': { key: 'regMv', severe: 60, mod: 30 },
+    'tricuspid-regurg': { key: 'regTv', severe: 45, mod: 30 } };
+  Object.keys(regBands).forEach(function (id) {
+    const p = C.presets.find(function (q) { return q.id === id; });
+    const cfg = regBands[id];
+    p.levels.forEach(function (lv, i) {
+      const b = valveBand(p, i);
+      const vol = b[cfg.key];
+      const where = p.name + ' ' + lv.label + '：名前と逆流量が指針の区分に合う（' + vol.toFixed(1) + ' mL）';
+      if (/高度/.test(lv.label)) ok(vol >= cfg.severe, where);
+      else if (/中等度/.test(lv.label)) ok(vol >= cfg.mod && vol < cfg.severe, where);
+      else ok(vol < cfg.mod, where);   // 軽度
+    });
+  });
+  // 僧帽弁狭窄：弁口面積を出さないので、高度の段の平均圧較差が「ふつう 5〜10 mmHg を超える」ことだけ確かめる
+  const ms = C.presets.find(function (p) { return p.id === 'mitral-stenosis'; });
+  ms.levels.forEach(function (lv, i) {
+    if (!/高度/.test(lv.label)) return;
+    const b = valveBand(ms, i);
+    ok(b.gradMv > 5, '僧帽弁狭窄 ' + lv.label + '：僧帽弁の平均圧較差が 5 mmHg を超える', b.gradMv.toFixed(1));
+  });
+}
+
+// (b) 反射の設定（第 4 回の決定）：弁膜症は反射 1。ただし心拍数のつまみを上げた「頻脈」の段は 0。
+//     調律・換気の病態は 0。
+function testReflexPolicy() {
+  const valves = ['aortic-stenosis', 'aortic-regurg', 'mitral-stenosis', 'mitral-regurg', 'tricuspid-regurg'];
+  const noReflex = ['afib', 'bradycardia', 'tachycardia', 'auto-peep', 'ards-peep'];
+  // 狭窄の 2 つは、頻脈の段だけ反射 0（反射を 1 のままにすると心拍数が走るため）。
+  // 逆流の 3 つは頻脈の段でも反射 1 のままでよい（充満が制限されていないので走らない）。
+  const spiral = ['aortic-stenosis', 'mitral-stenosis'];
+  valves.forEach(function (id) {
+    const p = C.presets.find(function (q) { return q.id === id; });
+    p.levels.forEach(function (lv) {
+      const g = lv.set.reflex, off = /頻脈/.test(lv.label) && spiral.indexOf(id) >= 0;
+      ok(off ? g === 0 : g === 1,
+        '弁膜症 ' + id + '/' + lv.label + '：反射の利得が ' + (off ? '0（頻脈の段）' : '1'), String(g));
+    });
+  });
+  noReflex.forEach(function (id) {
+    const p = C.presets.find(function (q) { return q.id === id; });
+    p.levels.forEach(function (lv) {
+      ok(lv.set.reflex === 0, '調律・換気 ' + id + '/' + lv.label + '：反射の利得が 0', String(lv.set.reflex));
+    });
+  });
+}
+
+// (c) 出血：最初の 3 段はヘモグロビンが基準のまま、4 つ目は血液量の比で薄めた値
+function testHemorrhageLevels() {
+  const p = C.presets.find(function (q) { return q.id === 'hemorrhage'; });
+  ok(p.levels.length === 4, '出血は 4 段階', String(p.levels.length));
+  const hb0 = newState().o2.hb;
+  p.levels.forEach(function (lv, i) {
+    const st = newState();
+    applyPreset(C, st, { id: p.id, level: i });
+    if (i < 3) ok(st.o2.hb === hb0, '出血 ' + lv.label + '：ヘモグロビンが基準のまま', String(st.o2.hb));
+    else {
+      // 14 × 3900 ÷ 4900 ＝ 11.14。血液量の比で薄めた値になっていること
+      const want = hb0 * 3900 / st.params.tbv;
+      ok(Math.abs(st.o2.hb - want) < 0.2,
+        '出血 ' + lv.label + '：ヘモグロビンが血液量の比で薄まっている',
+        st.o2.hb + ' 対 ' + want.toFixed(2));
+      ok(st.params.tbv > 4800, '出血 ' + lv.label + '：血液量が戻っている', String(st.params.tbv));
+    }
+  });
+  // 4 つ目の段は、3 つ目に比べて流量が戻り、酸素運搬量は戻りきらない
+  function mm(i) { const st = newState(); applyPreset(C, st, { id: p.id, level: i }); return metrics(runState(st, { cycles: 4 })); }
+  const sev = mm(2), post = mm(3);
+  const b = newState(); Object.assign(b.params, { vent: 'ppv', peepCm: 5, vt: 500, rr: 12, reflex: 0.35 });
+  const base0 = metrics(runState(b, { cycles: 4 }));
+  ok(post.co > sev.co * 1.2, '出血：輸液のあとは心拍出量が戻る', sev.co.toFixed(2) + ' → ' + post.co.toFixed(2));
+  ok(post.co > base0.co * 0.95, '出血：輸液のあとの心拍出量はほぼ基準どおり', base0.co.toFixed(2) + ' 対 ' + post.co.toFixed(2));
+  ok(post.do2 < base0.do2 * 0.9, '出血：輸液のあとも酸素運搬量は戻りきらない', base0.do2.toFixed(0) + ' 対 ' + post.do2.toFixed(0));
+}
+
+// (d) 輸液・利尿の plasma：全血液量が変わったぶんヘモグロビンが逆比例で動く
+function testPlasmaDilution() {
+  [['fluid250', 250], ['fluid500', 500], ['diuresis', -300]].forEach(function (a) {
+    const it = C.interventions.find(function (q) { return q.id === a[0]; });
+    ok(!!(it.apply && it.apply.plasma), '介入 ' + a[0] + '：plasma が立っている');
+    const st = newState();
+    const hb0 = st.o2.hb, tbv0 = HemoSim.DEFAULTS.tbv;
+    applyBolus(C, st, a[0]);
+    const want = hb0 * tbv0 / (tbv0 + a[1]);
+    ok(Math.abs(st.o2.hb - want) < 0.05, '介入 ' + a[0] + '：ヘモグロビンが血液量の比で動く',
+      st.o2.hb.toFixed(2) + ' 対 ' + want.toFixed(2));
+  });
+  // 出血と輸血は plasma を立てない（全血の出入りなので濃度は変えない／量と濃度の両方を動かす）
+  ['bleed250', 'bleed500', 'transfuse'].forEach(function (id) {
+    const it = C.interventions.find(function (q) { return q.id === id; });
+    ok(!(it.apply && it.apply.plasma), '介入 ' + id + '：plasma を立てていない');
+  });
+}
+
+// (e) 心タンポナーデの重い段：診断の 3 所見（心拍数・充満圧の均等化・奇脈）
+function testTamponadeSigns() {
+  const p = C.presets.find(function (q) { return q.id === 'tamponade'; });
+  const i = p.levels.length - 1;
+  const st = newState();
+  applyPreset(C, st, { id: p.id, level: i });
+  const m = metrics(runState(st, { cycles: 4 }));
+  ok(m.hr >= 110, '心タンポナーデ 重い：心拍数が 110/分 以上', m.hr.toFixed(1));
+  ok(m.cvp >= 15 && m.cvp <= 20, '心タンポナーデ 重い：右房圧が 15〜20 mmHg', m.cvp.toFixed(2));
+  ok(m.pla >= 15 && m.pla <= 20, '心タンポナーデ 重い：左房圧が 15〜20 mmHg', m.pla.toFixed(2));
+  ok(Math.abs(m.cvp - m.pla) < 2, '心タンポナーデ 重い：2 つの充満圧がそろう',
+    m.cvp.toFixed(2) + ' 対 ' + m.pla.toFixed(2));
+  // 奇脈：呼吸 1 周期の中の、拍ごとの収縮期血圧の最大 − 最小
+  const sim = new HemoSim(st.params);
+  Object.keys(st.mods).forEach(function (n) { sim.setMod(n, st.mods[n]); });
+  sim.settle(300, 0.001, 0.0008);
+  const Tr = 60 / sim.e.rr; let t = 0, seen = sim.beatCount; const sbps = [];
+  while (t < Tr * 3) { sim.step(0.001); t += 0.001;
+    if (sim.beatCount !== seen) { seen = sim.beatCount; if (sim.lastBeat) sbps.push(sim.lastBeat.sbp); } }
+  const swing = Math.max.apply(null, sbps) - Math.min.apply(null, sbps);
+  ok(swing > 10, '心タンポナーデ 重い：吸気での収縮期血圧の低下が 10 mmHg を超える（奇脈）', swing.toFixed(1));
+  // 心拍出量は基準の 5〜6 割
+  const b = newState(); Object.assign(b.params, { vent: 'spont', peepCm: 0, vt: 500, rr: 14, reflex: 1 });
+  const base0 = metrics(runState(b, { cycles: 4 }));
+  const ratio = m.co / base0.co;
+  ok(ratio > 0.42 && ratio < 0.62, '心タンポナーデ 重い：心拍出量が基準の 4〜6 割', (ratio * 100).toFixed(0) + '%');
+}
+
+// (f) 昇圧薬・強心薬の強さの段：基準（無呼吸・反射 0）の上での平均動脈圧の上がり幅の上限
+function testPressorCaps() {
+  const st0 = newState();
+  Object.assign(st0.params, { vent: 'none', peepCm: 0, reflex: 0 });
+  const base0 = metrics(runState(st0, { cycles: 1 }));
+  const pressors = ['phenylephrine', 'norepinephrine', 'epinephrine', 'ephedrine', 'vasopressin', 'dobutamine'];
+  pressors.forEach(function (id) {
+    const it = C.interventions.find(function (q) { return q.id === id; });
+    it.levels.forEach(function (lv, i) {
+      const st = newState();
+      Object.assign(st.params, { vent: 'none', peepCm: 0, reflex: 0 });
+      setIntervention(C, st, id, i, true);
+      const m = metrics(runState(st, { cycles: 1 }));
+      const d = m.map - base0.map;
+      ok(d <= 45, '介入 ' + id + '/' + lv.label + '：基準の上で平均動脈圧の上がり幅が 45 mmHg 以内',
+        '＋' + d.toFixed(1) + ' mmHg');
+      if (i === 2) ok(d >= 18, '介入 ' + id + '/多：基準の上で平均動脈圧が 18 mmHg 以上は上がる', '＋' + d.toFixed(1));
+    });
+  });
+}
+
 function main() {
   const t0 = Date.now();
   testShape();
@@ -491,6 +668,12 @@ function main() {
   testPresets();
   testInterventions();
   testScenarios();
+  testValveSeverity();
+  testReflexPolicy();
+  testHemorrhageLevels();
+  testPlasmaDilution();
+  testTamponadeSigns();
+  testPressorCaps();
   const sec = ((Date.now() - t0) / 1000).toFixed(1);
   if (fails.length) {
     console.log('失敗 ' + fails.length + ' 件：');

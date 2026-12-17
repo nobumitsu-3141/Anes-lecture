@@ -172,8 +172,15 @@ module.exports = function (t, u) {
   var ppvs = [];
   [[12, 70], [12, 100], [20, 70], [20, 100], [8, 55]].forEach(function (c) {
     var s = u.settled({ vent: 'ppv', tbv: 4200, rr: c[0], hr: c[1] }, null, 240, 0.0005);
-    ppvs.push(s.ppv);
-    t.log('呼吸数 ' + c[0] + '・心拍数 ' + c[1] + '：脈圧変動 ' + s.ppv.toFixed(1) + '%、窓の拍数 ' + s._cycNb);
+    /* 心拍と呼吸の周期は割り切れないので、脈圧変動（直近 4 周期の平均）は落ち着いたあとも
+     * 呼吸と心拍の位相のうなり（周期 数十秒）で ±1.5% ほどゆっくり揺れる。settle が止まる位相で
+     * 値が変わらないように、落ち着いたあとの 12 周期の平均で比べる（第 4 回の修正 D2 で
+     * 換気中の settle が早く止まるようになったため。変更前は止まる位置がたまたま揃っていた）。 */
+    var nc = s.cycleCount, k = 0, sum = 0;
+    while (k < 12) { s.step(0.001); if (s.cycleCount !== nc) { nc = s.cycleCount; k++; sum += s.ppv; } }
+    var pv = sum / 12;
+    ppvs.push(pv);
+    t.log('呼吸数 ' + c[0] + '・心拍数 ' + c[1] + '：脈圧変動 ' + pv.toFixed(1) + '%（落ち着いたあと 12 周期の平均）、窓の拍数 ' + s._cycNb);
   });
   var spread = Math.max.apply(null, ppvs) - Math.min.apply(null, ppvs);
   t.ok(spread < 6, '呼吸数・心拍数を変えても脈圧変動の幅が 6% 未満（' + spread.toFixed(1) + '%）');

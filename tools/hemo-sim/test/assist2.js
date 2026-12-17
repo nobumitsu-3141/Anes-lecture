@@ -64,7 +64,8 @@ module.exports = function (t, u) {
     '、無負荷血液量への加算 ' + out.vuAdd.toFixed(0) + ' mL');
   t.ok(out.gain === 0.5 && out.s > 0 && out.hrMul > 1 && out.rasMul > 1 && out.eesMul > 1 &&
     out.vuAdd < 0, '出血では心拍数・抵抗・収縮性が上がり、無負荷血液量が動員される');
-  t.near(out.hrMul, 1 + 0.5 * out.gain * out.sHr, 1e-12, '心拍数の倍率が式どおり（心拍数の成分から）');
+  // 心拍数は上がる側の係数 0.9・下がる側 0.5（第 4 回の修正 E3）
+  t.near(out.hrMul, 1 + (out.sHr > 0 ? 0.9 : 0.5) * out.gain * out.sHr, 1e-12, '心拍数の倍率が式どおり（心拍数の成分から）');
   t.near(out.vuAdd, -700 * out.gain * out.sVen, 1e-12, '無負荷血液量への加算が式どおり（無負荷血液量の成分から）');
   t.ok(ro.lastBeat.reflexOut != null, '拍ごとの集計にも入る');
   t.ok(Math.abs(ro.cycle.hr - D.hr * out.hrMul) < 2,
@@ -241,7 +242,7 @@ module.exports = function (t, u) {
   t.ok(o30.sVen < o30.sHr * 1.05, '30 秒の時点でも無負荷血液量の成分は心拍数の成分に追いついていない（' +
     o30.sVen.toFixed(3) + ' と ' + o30.sHr.toFixed(3) + '）');
   var oEnd = ord.reflexOutputs();
-  t.ok(Math.abs(oEnd.hrMul - (1 + 0.5 * oEnd.gain * oEnd.sHr)) < 1e-12 &&
+  t.ok(Math.abs(oEnd.hrMul - (1 + (oEnd.sHr > 0 ? 0.9 : 0.5) * oEnd.gain * oEnd.sHr)) < 1e-12 &&
     Math.abs(oEnd.rasMul - (1 + 0.6 * oEnd.gain * oEnd.sRes)) < 1e-12 &&
     Math.abs(oEnd.eesMul - (1 + 0.4 * oEnd.gain * oEnd.sCon)) < 1e-12 &&
     Math.abs(oEnd.vuAdd - (-700 * oEnd.gain * oEnd.sVen)) < 1e-12,
@@ -287,22 +288,27 @@ module.exports = function (t, u) {
       r.lo.toFixed(1) + '〜' + r.hi.toFixed(1) + '、幅 ' + r.band.toFixed(2) + '）');
   });
 
-  t.section('落ち着いた値は成分を分ける前と同じ（C1）');
-  /* 変更前（1 つの出力・時定数 3 秒）の実測値。振動していなかった条件だけを並べている
-   * （振動していた条件は「落ち着いた値」が無いので比べられない）。許容 0.5%。 */
-  [['出血 800 mL・利得 0.35', { tbv: 4200, reflex: 0.35 }, 78.19, 4.377],
-    ['出血 800 mL・利得 1', { tbv: 4200, reflex: 1 }, 84.66, 4.590],
-    ['出血 1000 mL・利得 0.35', { tbv: 4000, reflex: 0.35 }, 72.06, 3.834],
-    ['心嚢液 200 mL・利得 1', { effusion: 200, reflex: 1 }, 83.64, 4.049],
-    ['心嚢液 300 mL・利得 1', { effusion: 300, reflex: 1 }, 76.28, 2.951],
-    ['血管拡張・利得 1', { vu: 4300, ras: D.ras * 0.5, reflex: 1 }, 77.95, 6.898],
-    ['左心不全・利得 1', { eesLv: 0.9, reflex: 1 }, 83.37, 4.143]].forEach(function (c) {
+  t.section('反射つきの落ち着いた値（C1 の値を第 4 回の E2・E3 で更新）');
+  /* 第 3 回では「成分を分ける前（1 つの出力・時定数 3 秒）の実測値と 0.5% 以内」を見ていた。
+   * 第 4 回の修正で、正常の弁の抵抗（E2）と反射の頻脈の係数（E3、上がる側 0.5 → 0.9）を変えたので、
+   * 落ち着いた値そのものが変わった。ここでは変更後の実測値（lab の e3 の測定と同じ条件）を控え、
+   * 意図しない変化が入ったら落ちるようにしている。括弧は第 3 回の値（平均動脈圧・流量）。
+   *   出血 800・0.35（78.19・4.377）、出血 800・1（84.66・4.590）、出血 1000・0.35（72.06・3.834）、
+   *   心嚢液 200・1（83.64・4.049）、心嚢液 300・1（76.28・2.951）、血管拡張・1（77.95・6.898）、
+   *   左心不全・1（83.37・4.143） */
+  [['出血 800 mL・利得 0.35', { tbv: 4200, reflex: 0.35 }, 79.13, 4.474],
+    ['出血 800 mL・利得 1', { tbv: 4200, reflex: 1 }, 85.17, 4.683],
+    ['出血 1000 mL・利得 0.35', { tbv: 4000, reflex: 0.35 }, 72.87, 3.906],
+    ['心嚢液 200 mL・利得 1', { effusion: 200, reflex: 1 }, 84.70, 4.233],
+    ['心嚢液 300 mL・利得 1', { effusion: 300, reflex: 1 }, 78.08, 3.182],
+    ['血管拡張・利得 1', { vu: 4300, ras: D.ras * 0.5, reflex: 1 }, 79.21, 7.245],
+    ['左心不全・利得 1', { eesLv: 0.9, reflex: 1 }, 84.36, 4.321]].forEach(function (c) {
     var s = new Sim(c[1]);
     s.trace = false;
     s.settle(400, 0.001, 0.0008);
     var dm = Math.abs(s.cycle.map - c[2]) / c[2], dc = Math.abs(s.cycle.co - c[3]) / c[3];
-    t.ok(dm < 0.005 && dc < 0.005, c[0] + '：平均動脈圧 ' + s.cycle.map.toFixed(2) + '（変更前 ' + c[2] +
-      '）・流量 ' + s.cycle.co.toFixed(3) + '（変更前 ' + c[3] + '）が 0.5% 以内');
+    t.ok(dm < 0.005 && dc < 0.005, c[0] + '：平均動脈圧 ' + s.cycle.map.toFixed(2) + '（控え ' + c[2] +
+      '）・流量 ' + s.cycle.co.toFixed(3) + '（控え ' + c[3] + '）が 0.5% 以内');
   });
 
   t.section('settle は遅い成分が動いている途中で打ち切らない（C1）');

@@ -96,12 +96,13 @@ DOM の図は「画像で保存」ができない（押すとその旨を伝え�
 | 名前 | 中身 |
 |---|---|
 | `w`, `h` | 描ける大きさ（CSS 画素） |
-| `fs` | 基準の文字の大きさ（px）。パネルの幅（`w / 32` を 10.5〜14.5 に収める）、講義用の表示（×1.3）、書き出し（19）で変わる |
+| `fs` | 基準の文字の大きさ（px）。パネルの幅（`w / 32` を 11〜14.5 に収める。図の中の文字は 11px 以上）、講義用の表示（×1.3）、書き出し（19）で変わる |
 | `lw` | 基準の線の太さ（px）。講義用の表示で ×1.25、書き出しで 2.4 |
 | `lecture` | 講義用の表示（「その他」のメニュー。好みとして残る）なら `true` |
 | `theme` | テーマの色（3 章）。`colors` も同じものを指す |
 | `exporting` | 画像に書き出すための描き直しなら `true`（白地・大きい文字・動く点は止める） |
 | `beat` | 直近の拍の集計（6 章） |
+| `avg` | 呼吸 1 周期ぶんの平均を拍ごとに更新したもの（`store.avg`。6.5）。図は `(env.avg || store.cycle)` と読む |
 | `waves` | 波形のリングバッファ（7 章） |
 | `history` | 拍ごとの履歴の配列（7 章） |
 | `snapshots` | 記録（最大 3 つ。8 章） |
@@ -181,10 +182,10 @@ HemoApp.applyPreset({ eesLv: 0.8, ras: 930 }, '左心不全');   // 基準に戻
 HemoApp.applyParams(params, '入力した数値に合わせた状態');  // 「数値から始める」の結果を当てる（計算の内部の単位）
 HemoApp.play(true);                          // 再生・一時停止
 HemoApp.stepBeat();                          // 1 拍進める
-HemoApp.settle(function () { ... });         // 落ち着くまで進める（小分けに実行。終わったら呼び戻す）
+HemoApp.settle(function (info) { ... });     // 落ち着くまで進める（小分けに実行。終わったら info を渡して呼び戻す。下の「落ち着かせ方」）
 HemoApp.snapshot();                          // いまの状態を記録する
-HemoApp.redraw();                            // いますぐ描き直す
-HemoApp.toast('伝えたいこと');                 // 画面の下に短く出す
+HemoApp.redraw();                            // いますぐ描き直す（落ち着くまで進めている最中は、次に描くコマで）
+HemoApp.toast('伝えたいこと');                 // 短く知らせる（2 列の画面では操作の列の下端、1 列の画面では画面の下端。図の上には出さない）
 HemoApp.dialog({ title: '題', build: function (body) { ... } });   // ページ内のダイアログ
 HemoApp.curve();                             // 心機能（統合心拍出量）曲線の点の配列（下）。まだ無ければ null
 HemoApp.requestCurve();                      // 曲線の計算し直しを頼む（ふつうは自動）
@@ -193,6 +194,28 @@ HemoApp.eachWave(function (i, j) { ... });   // 波形を古い順にたどる�
 ```
 
 `HemoApp.set` などを呼ぶと、つまみの表示も状態の名前も自動で合う。
+
+### 落ち着かせ方（入口は 1 つ）
+
+「落ち着くまで進める」は `ui.shell.settle(done, cancelled)`（＝`HemoApp.settle`）だけが入口。病態・段階・症例の始まり・
+症例の段・前へ／この段をやり直す・「数値から始める」の適用・上の帯のボタン・メニュー・S キーは、どれもここを通る。
+
+- 判定は計算の `sim.settleJob()`（Node の `sim.settle()` と同じ式。`docs/ARCHITECTURE.md` 9.2）。上限の拍数は計算の既定と同じ
+  （反射か心房細動があれば 200 拍、それ以外 80 拍。`sim.set` の直後は `sim.e` が古いので、調律は `sim.p` から読む）。
+- 1 コマに 8 ミリ秒ずつ進め（拍の集計を足して 12 ミリ秒前後）、進み具合（`job.ratio`）を「落ち着くまで進める」のボタンと、
+  症例の「最初の段へ」「変化を見る」「次へ」のボタンの中に出す。待っているあいだ図は 3 コマに 1 回描き直す。
+- 途中で別の操作（つまみ・病態・介入・基準に戻す・一時停止の解除・1 拍進める）をしたら、その仕事はやめる（`engine.cancelSettle`）。
+  やめたときは `done` を呼ばず `cancelled` を呼ぶ。進めている最中は、描画の繰り返しは計算を進めない。
+- 終わったら `done(info)`。`info` は `sim.settleInfo`（`converged`・`beats`・`drift`・`tol`・`reason`）に
+  `ms`（押してから終わるまでの実時間）を足したもの。知らせは `ui.shell.settleText(前置き, info)` で出し分ける：
+  落ち着いた →「…にしました。落ち着いたところで止めています。」、上限の拍数まで進めても判定を満たさない →
+  「…にしました。○ 拍進めましたが、まだ少し動いています。」。
+- 病態・症例の始まり・前へ／やり直す・「数値から始める」・基準に戻すは、**開いた直後の落ち着いた基準の状態**
+  （起動時に控えた `sim.snapshot()`）から計算を作り直してから当てる（`applyState(st, name, { fresh: true })`）。
+  前の病態の血液の分布や反射の成分が残らないので、落ち着かせたあとの数値は、開いた直後から当てたときと同じになる。
+  時刻と拍・周期の番号は前の計算から引き継ぐ（経過の図と波形の時間軸は続く）。
+  介入と症例の段（出血 → 輸液 など）は、いまの状態から続ける。
+- 「基準に戻す」は作り直したあとその場で落ち着かせる（数拍。数値はすぐ 109/67・70・5.3 になる）。
 
 `applyPreset` の値は**画面の単位**（つまみに出る単位。`app-data.js` の `k` で engine が内部の単位に直す）。
 計算に無いキーは捨てられる（例：心房細動は `{ rhythm: 'af', atrial: 0 }` と両方書いておけば、第 1 版・第 2 版のどちらでも効く）。
@@ -316,14 +339,16 @@ draw: function (ctx, env) {
 | `store.waves` | 波形のリングバッファ |
 | `store.history` | 拍ごとの履歴 `{ i, t, map, sbp, dbp, co, cvp, lap, pmsf, hr, sv, do2, svo2, ppv, pit }`（最大 900 拍）。`t` は**その拍が終わった時刻**（秒。`sim.lastBeat.t`） |
 | `store.marks` | 操作の印 `{ beat, text }`（最大 200）。つまみ・酸素の入力から手を離したとき（「心拍数 → 120 /分」）、病態・介入・症例の段を当てたときに 1 つ増える |
-| `store.steady` | `{ settling, drift }`。まだ落ち着いていない（周期平均の流量が動いている）あいだ `settling` が真。数値の帯の下に「変化の途中」と出る |
+| `store.steady` | `{ settling, flow, reflex, ok }`。計算の `cycle.steady`（settle と同じ判定）が 2 周期続けて満たされないあいだ `settling` が真。数値の帯の下に「変化の途中」と出る（説明は、反射の成分が動いているときは「反射による調節がまだ動いています（静脈の調節は 1 分ほどかかります）」、流量が動いているときは「流量がまだ動いています」）。落ち着くまで進めている最中は出さない |
+| `store.avg` | 呼吸 1 周期ぶんの平均（6.5）。`store.cycle` と同じキー・同じ単位で、拍ごとに更新する |
+| `store.disp` | 数値の帯・すべての数値・症例の表・記録の比較が読む「表示の拍」（6.5） |
 | `store.warnings` | 計算が返した知らせ（`sim.warnings` があればその写し。無ければ `null`） |
 | `store.snapshots` | 記録（8 章。最大 3 つ） |
 | `store.scenario` | `{ base, adjusted }` |
 | `store.running`, `store.speed` | 進行の状態 |
 | `store.busy` | 重い計算の進み具合 `{ label, ratio, kind }`（無ければ `null`）。`kind` は `'settle'`（落ち着くまで進める。ボタンの中に出る）か `'curve'`（曲線。上の帯に小さく出る） |
 | `store.curve`, `store.curveInfo` | 互換のための曲線の点（4 章）と `{ pending, stamp, ms, wall, via, maxBlock, error }`。`via` は `'worker'` か `'main'` |
-| `store.prefs` | `{ theme, layout, panels, lecture }`（見た目の好み。localStorage に残す）。枚数を選んだことがなく、画面の高さが 760px 以下なら 2 枚で始まる |
+| `store.prefs` | `{ theme, layout, panels, lecture }`（見た目の好み。localStorage に残す）。枚数を選んだことがなければ、幅 1360 以上かつ高さ 800 以上で 4 枚、幅 1024 以上で 2 枚、それ未満で 1 枚で始まる（`ui.shell.defaultLayout()`）。症例の勧める並びも、この枚数までにする（残りは図の切り替えで見られる） |
 | `store.viewOpts` | 図ごとの小さな操作の状態 |
 | `store.fault` | 計算が非数などで拍を捨てたとき `{ reason, beat, at }`（無ければ `null`）。画面の下に短く知らせたあとも残る |
 
@@ -378,10 +403,32 @@ store.eq = {
 
 ### 6.4 `store.o2`（酸素の需給）
 
-`HemoO2.compute(store.cycle.flow, { hb, sao2, vo2 })` の結果（`docs/ARCHITECTURE.md` 3 章の
+`HemoO2.compute(store.avg.flow, { hb, sao2, vo2, dptiSpti: store.avg.dptiSpti })` の結果（`docs/ARCHITECTURE.md` 3 章の
 `pao2 cao2 do2 vo2Demand vo2 deficit er erMax cvo2 svo2 pvo2 limited do2Critical`）に、
 入力 `hb`・`sao2` と `input: { hb, sao2, vo2 }` を足したもの。`store.beat` の `cao2 do2 vo2 er svo2` もここから入る。
 酸素の計算が読み込まれていないときだけ、Fick の式だけの仮の値になり `provisional: true` が付く。
+
+数値の帯と同じ時点の量にそろえるため、流量は `store.avg`（呼吸 1 周期ぶんの平均）から取る。
+以前は `store.cycle.flow`（周期が閉じたときだけ変わる）から取っていたので、介入の直後には数値の帯（拍ごと）と最大 1 呼吸ぶん
+食い違った。いまはどちらも同じ窓の平均なので、変化の途中でも同じ時点の量になる。
+
+### 6.5 `store.avg`（呼吸 1 周期ぶんの平均）と `store.disp`（表示の拍）
+
+数値の帯・「すべての数値」・症例の表（前・後・差）・記録の比較・酸素の値は、**呼吸 1 周期ぶんの平均**で出す
+（拍ごとの値は陽圧換気で呼吸のたびに揺れ、内容の文（周期平均で合わせてある）と合わないため）。
+
+- `store.avg`：直近 N 拍（N ＝ `store.cycle.beats`。無呼吸では 1 拍、換気中は呼吸 1 周期ぶんの拍、心房細動の無呼吸は 8 拍）の平均を、
+  **拍ごと**に作り直したもの。キーと単位は `store.cycle` と同じ（`map` `sbp` `dbp` `hr` `co` `flow` `rap` `lap` `pap` `edv` `sv`
+  `dptiSpti` など、`store.cycle` にあるものは全部）。周期が閉じた拍では `store.cycle` と同じ値になる（無呼吸では 1 拍ぶん＝`store.cycle`）。
+  - 時間の平均（圧・流量・容量・`qMean`・`vMean`）：拍の長さで重みをつけた平均。拍の値（`sbp` `dbp` `sv` `edv` `esv` `ef` `edp`）：拍の単純平均。
+    心拍数：60 × 拍数 ÷ 窓の長さ。心筋の需給：窓の中の和（`dpti` `spti` `rvSupply` `rvDemand`）と、和どうしの比。
+  - 拍の記録から作れないので `store.cycle` の値をそのまま写すもの：`ppv` `svv` `ppvRaw` `svvRaw` `ppvValid` `ppvReason`
+    （脈圧変動は周期の中の最大・最小から）、`steady`、`reflexOut`、`raDev`、`hrSet`、`hrSmooth` `coSmooth` `mapSmooth`、
+    `gated` `vMin` `assistLimited` `planeValid`。
+  - `store.cycle` に無いが表示のために足したもの：`papSys` `papDia` `svFwd` `regAo` `regMv` `regTv`。
+- `store.disp`：`store.beat` を下敷きにして、平均できる量を `store.avg` の値に置き換えたもの（名前は `store.beat` と同じ。
+  `co` は周期平均と同じ「心臓と肺を通る流量」）。圧の波形・圧容積ループ・1 拍の図は、これまでどおり `store.beat`（拍ごと）を読む。
+- 記録には `snap.disp`（その時点の表示の拍）と `snap.avg` も入る。比較の表と数値の帯の「A との差」はこれを使う。
 
 計算を差し替えるときに直すのは `js/app-engine.js`（engine）だけ。
 上の名前は変えない。図はこの名前にだけ依存してよい（`env.effective`・`env.params` は互換のために残しているが、新しい図は読まない）。
@@ -405,7 +452,7 @@ p.line(pts, { color: env.theme.lv, lw: env.lw * 1.5 });
 ## 8. 記録（スナップショット）
 
 `env.snapshots` は最大 3 つ。1 つの記録は
-`{ name, label, beat, params, curve, eq, cycle, o2, vent }`。
+`{ name, label, beat, disp, avg, params, curve, eq, cycle, o2, vent }`。
 
 - `snap.beat`：記録したときの `store.beat` の写し（`wave`・`lvV` などの配列も含む）。
 - `snap.params`：つまみの値。
@@ -497,15 +544,24 @@ p.done();                                                   // 必ず最後に�
   `expect` の札（`key` は `store.beat` の名前、`dir` は up・down・same）、`look` の「その図を見る」ボタン、
   `sources` のリンク、`assumptions` が出る。当てるときは**基準に戻してから** `set` → `vent` → `o2` → `mods` の順に当て、
   そのあと「落ち着くまで進める」で定常状態まで進める（進み具合は上の帯に出る）。
-  上の帯の状態の名前は `出血（中くらい：約 800 mL）` の形になる（段階の名前に括弧があっても二重にしない）。
+  状態の名前は **「病態の名前：段階の名前」**（全角のコロン。例：`出血：中くらい（約 800 mL）`、`基準（正常）：自発呼吸`）。
+  上の帯・知らせ・記録の名前・経過の図の印・症例の始まりの名前は、すべて `ui.controls.presetName` で作る（括弧を重ねない）。
+  手で動かしたあとは「＋調整」、介入と反射は「＋」でつなぐ。
   カードには、その段階の換気と反射（`陽圧換気・反射 0.35`）も短く出る。
 - **介入**：`kind: 'toggle'` は入切と `levels`（少・中・多）。`kind: 'bolus'` は押すたびに 1 回ぶん効き、押した回数が出る。
   `acts` は作用の札、`caution` は注意。いま効いている介入は、操作の欄の上の帯に出る（タブを切り替えても見える。外すボタンつき）。
 - **症例**：一覧（`title`・`minutes`・`intro`）→ 段（`title`・`say`・`ask`）。始まりの状態（`start`）は**症例を始めた時点で当たっていて**、
   落ち着くまで「最初の段へ」は押せない（語りと画面の時点をそろえるため）。「変化を見る」で `apply` を当てて落ち着くまで進め、
   `look` と `watch`（前 → 後、差。何も変えない段は「この段の数値」の 1 列）と `wrap` を出す。
+  落ち着くまで進めているあいだ、「最初の段へ」「変化を見る」「次へ」「前へ」は押せず、ボタンの中に進み具合が出る。
   前へ戻るときは**始まりの状態から当て直す**（`HemoApply.stateAt`）。
-  `layout` は「この並びにする」で当てられる。最後に `takeaways` と `sources`。
+  `layout` は「この並びにする」で当てられる（画面の既定の枚数まで）。最後に `takeaways` と `sources`。
+- **図の別名**：内容が指す図の名前のうち、`rv-loop` は「圧容積ループ（`lv-loop`）を右心系（`side: 'rv'`）で開く」別名
+  （`ui.controls.resolveView`）。「右室の圧容積ループを見る」のボタン・症例の並びで使え、すでに左心系で出ているパネルは
+  右心系に切り替わる。右心系のときの「この図の読み方」は `readings['rv-loop']` を出す。
+- **量のキーの表**：`expect`・`monotone`・`watch`・`moves` のキー → 名前・単位・桁・値の読み方は `ui.data.KEYS`（`js/app-data.js`）の
+  1 か所。病態のカードの札・症例の表は、この表だけを使う（名前は用語集の書き方。`lap` と `pla`、`papMean` と `pam` は同じ名前）。
+  表に無いキーがあると、自動テスト（`E2E_ONLY=refs`）が落ちる。
   途中でつまみを触ると「症例の設定から変わっています」と出て、「この段をやり直す」で戻せる。
 
 **値の単位**：`set`・`add` の値は**計算の内部の単位**（`sim.p` のキー）。`HemoApply` は換算しない。
@@ -535,12 +591,12 @@ engine の入口（`js/app-engine.js`）：
 | 関数 | 使うとき |
 |---|---|
 | `engine.state()` | 「いまの状態」（書き換えてよいのは `HemoApply` 経由のときだけ） |
-| `engine.applyState(st, name[, { quiet }])` | 作り直した状態を計算へ流す。`name` が `null` なら状態の名前は変えない |
+| `engine.applyState(st, name[, { quiet, fresh }])` | 作り直した状態を計算へ流す。`name` が `null` なら状態の名前は変えない。`fresh` なら開いた直後の基準の状態から計算を作り直してから |
 | `engine.applyPresetRef({ id, level }, name)` | 病態の段階を当てる |
 | `engine.setInterventionById(id, level, on)` | 切り替えの介入を入れる・切る |
 | `engine.applyBolusById(id)` | 1 回ぶんの介入（つまみの範囲で止まる） |
 | `engine.applyOxygen(o)` / `engine.setOxygen(key, v)` | 酸素の入力 |
-| `engine.resetAll()` | すべて基準に戻す（反射・酸素の入力・押した回数も） |
+| `engine.resetAll()` | すべて基準に戻す（反射・酸素の入力・押した回数も。計算の状態も作り直して、その場で落ち着かせる） |
 
 ### 数値の帯と「すべての数値」の行
 
@@ -557,6 +613,9 @@ engine の入口（`js/app-engine.js`）：
 ```
 
 値が無いときは「—」を返すこと（0 を出さない）。`term` を書くと、項目名が押せるようになり、用語集の説明が出る。
+項目名は幅で変えない（用語集の書き方。例：「中心静脈圧」「混合静脈血酸素飽和度」）。長い名前は `parts`（例：`['混合静脈血', '酸素飽和度']`）を
+書くと、狭い枠ではその区切りでだけ 2 行に折れる（語の途中では折れない・切れない）。枠が狭いときは単位が数値の下の行に回る。
+幅 768〜1023 では 5 列 × 2 段、767 以下では 4 列。値は `store.disp`（呼吸 1 周期ぶんの平均。6.5）から読む。
 
 「すべての数値」の行（`ALL_ROWS`）は `{ lab, get(beat, src), unit, term, when(beat, src) }`。
 まとまりは 体循環／肺循環／左室／右室／弁／循環平衡／換気／酸素／心筋の需給。
@@ -573,7 +632,9 @@ engine の入口（`js/app-engine.js`）：
 
 反射の出力は成分ごとに応答の速さが違う（心拍数は速く、静脈は遅い）ので、曲線を求め直すかどうかは
 `sim.s` ではなく `sim.reflexOutputs()` の 4 つの値で見る（`engine.reflexSnapshot`・`watchReflex`。
-倍率が 0.03、無負荷血液量への加算が 20 mL 動いたら求め直す）。
+倍率が 0.03、無負荷血液量への加算が 20 mL 動いたら求め直す。前の計算から 3 秒は待つ）。
+落ち着くまで進めている最中は求め直さず、終わったときに 1 回求める。再生のまま落ち着くまで（心不全・反射 1 で全血液量を
+4300 mL に下げ、×4 で約 550 秒ぶん）に求め直したのは 3 回。落ち着いたあとの曲線は平衡点を通る（差 0.01〜0.05 L/分）。
 
 第 2 パスで増えた名前のうち、画面が読んでいるもの：`lastBeat.valves.{av,mv,tv,pv}`（逆流量・逆流率・平均圧較差・順流量）、
 `eesMeasured`・`eaFwd`・`eaTotal`・`couplingFwd`、`dptiSpti`・`dpti`・`spti`・`rvSupplyDemand`・`cppRv`・`rpp`、
@@ -629,7 +690,8 @@ window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude
   `engine.state` は「いまの状態」（`{ params, o2, mods, preset, on, counts }`）そのもの。`base` は上の帯の状態の名前。
   選んでいる病態と段階・入っている介入・押した回数はこの中にあるので、`controls` 側には持たない。
   古い形（`engine.{ p, mods, o2 }`）が来ても、基準と違うつまみだけを拾って戻す（落ちない）。
-- 戻すとき、計算に無いキー・型の違う値・内容に無い病態や症例の id は捨てる。戻したあと 40 拍落ち着かせてから画面を組み立てる。
+- 戻すとき、計算に無いキー・型の違う値・内容に無い病態や症例の id は捨てる。戻したあと、開いた直後の基準の状態から作り直して当て、
+  その場で落ち着かせて（判定は settle と同じ）から画面を組み立てる。
 - `ready` の返事が 3 秒来なければ、基準の状態で始める（あとから届いた返事は無視）。`window.claude` が無い環境（`file://`）では何もしない。
 - 「数値から始める」の入力と入力の点（`store.eq.measured`）は入れない。見た目の好み（配色・速度・図の並び）は、これまでどおり localStorage（try/catch）。
 

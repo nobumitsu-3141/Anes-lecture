@@ -303,7 +303,7 @@
     var seed0 = {
       p: fixed, mods: {}, V: Array.prototype.slice.call(src.V), VL: src.VL,
       tc: src.tc, tResp: src.tResp, s: 0, mapEma: src.mapEma, seed: src.rngSeed,
-      T: src.T, rngA: src.rngA
+      T: src.T, Tprev: src.Tprev, rngA: src.rngA
     };
     var c = Sim.fromSnapshot(seed0);
     c.trace = !!opts.trace;
@@ -326,8 +326,8 @@
     var chunkMs = opts.chunkMs != null ? opts.chunkMs : 30;   // 1 回の next() の目安（ミリ秒）
     var cur = null;        // いま落ち着かせている点の途中経過
 
-    /* 1 点ぶんの落ち着かせを、Sim.settle とまったく同じ手順で小分けに進める
-     * （同じ刻み・同じ判定なので、最後まで回せば sweep と同じ結果になる）。 */
+    /* 1 点ぶんの落ち着かせは、Sim の settleJob（settle() と同じ仕事・同じ判定）で小分けに進める
+     * （第 4 回の修正 D2 で、第 3 回まであった判定の写しをなくした）。最後まで回せば settle と同じ結果。 */
     function startPoint() {
       var j = order[idx];
       if (j === firstDown && mid) { c = Sim.fromSnapshot(mid, !!opts.trace); }
@@ -343,41 +343,17 @@
         api.floorHit = true;
       }
       c.e = c.effective();
-      return {
-        j: j, prev: -1, stable: 0, start: c.beatCount, guard: 0,
-        nc: c.cycleCount, drift: Infinity, converged: false,
-        maxSteps: Math.ceil(maxBeats * 3.2 / dt)
-      };
+      return { j: j, job: c.settleJob({ maxBeats: maxBeats, dt: dt, tol: tol }) };
     }
 
-    /* 1 拍ぶん（または周期の区切り・打ち切りまで）進める。その点が終わったら true を返す。
-     * 落ち着いたかどうかの判定は周期の区切りでだけ行う（Sim.settle と同じ）。
-     * 拍の切れ目で呼び出し元へ戻るので、呼び出し 1 回の時間を短くできる
-     * （陽圧換気では 1 呼吸周期が 5 秒あり、周期の区切りまで進めると 1 回が長くなるため）。 */
-    function advanceCycle(st) {
-      var b0 = c.beatCount;
-      while (c.beatCount - st.start < maxBeats && st.guard++ < st.maxSteps) {
-        c.step(dt);
-        if (c.cycleCount !== st.nc) {
-          st.nc = c.cycleCount;
-          var co = c.cycle.co;
-          if (st.prev >= 0) st.drift = Math.abs(co - st.prev);
-          if (st.prev >= 0 && st.drift < tol * Math.max(co, 0.5)) st.stable++; else st.stable = 0;
-          st.prev = co;
-          if (st.stable >= 3) { st.converged = true; return true; }
-          return false;
-        }
-        if (c.beatCount !== b0) return false;      // 拍の切れ目でいったん返す
-      }
-      return true;
+    // 残りの時間 ms だけ進める。その点が終わったら true を返す。
+    function advanceCycle(st, ms) {
+      return st.job.step(ms).done;
     }
 
     function finishPoint(st) {
-      api.beats += c.beatCount - st.start;    // 進めた拍の総数（時間に左右されない負荷の目安）
-      c.settleInfo = {
-        converged: st.converged, beats: c.beatCount - st.start,
-        drift: isFinite(st.drift) ? st.drift : null, tol: tol
-      };
+      api.beats += st.job.beats;    // 進めた拍の総数（時間に左右されない負荷の目安）
+      // c.settleInfo は settleJob が置く（converged・beats・drift・tol・reason）
       pts[st.j] = readPoint(c, deltas[st.j]);
     }
 
@@ -395,7 +371,7 @@
        * true のときは、曲線の負の側が短く（または 1 点に）なっている。 */
       floorHit: floorHit0,
       /* 続きを少しだけ進める。1 回の呼び出しは chunkMs（既定 30 ミリ秒）を目安に返る
-       * （1 周期ぶんは必ず進めるので、重い条件では目安を超えることがある）。 */
+       * （settleJob が 64 ステップごとに時計を読むので、目安を大きくは超えない）。 */
       next: function () {
         if (api.done) return api;
         var t1 = now();
@@ -410,7 +386,7 @@
               continue;
             }
           }
-          if (advanceCycle(cur)) {
+          if (advanceCycle(cur, Math.max(1, chunkMs - (now() - t1)))) {
             finishPoint(cur);
             idx++;
             if (cur.j === zero) mid = c.snapshot();
@@ -516,7 +492,16 @@
    *
    * 注記用に、体循環だけの古典的な式も `vrSys` として返す：
    *   vrSys(rap) ＝ (pmsfSys − raPos(rap)) / 静脈還流抵抗
-   * こちらは「体循環を流れる量」を表すので、補助循環があると心拍出量とは一致しない。 */
+   * こちらは「体循環を流れる量」を表すので、補助循環があると心拍出量とは一致しない。
+   *
+   * 返す線は 3 種類ある（どれが何かを取り違えないように）：
+   *   vr・points[].vr・plateau・pmsfPlane …… 面の切り口（静脈還流平面をいまの左房圧で切った線）。
+   *       左房圧・肺の血液量の変化まで含む。補助循環があっても平衡点を通る。
+   *   vrSys・points[].vrSys・pmsfSys ……… 体循環だけの式（傾き −1÷静脈還流抵抗、切片 pmsfSys）。
+   *       平衡点を通るとは限らない（補助循環・肺への血液の移動でずれる）。
+   *   classic ………………………………………… 古典的な静脈還流曲線（第 4 回の修正 D4）。傾き −1÷静脈還流抵抗で
+   *       **いまの平衡点を通る**ように平行移動した線。右房圧が負の側は raPos（大静脈がつぶれる頭打ち）で平らになる。
+   *       図の担当が views/guyton2d.js の classicOf で計算していたものと同じ値。 */
   function guyton2d(sim, mean) {
     var e = sim.e, m = mean || sim.cycle;
     if (!m) return null;
@@ -532,6 +517,7 @@
     for (r = -8; r <= 24.001; r += 0.5) pts.push({ rap: r, vr: Math.max(vr(r), 0), vrSys: Math.max(vrSys(r), 0) });
     // 曲線が流量 0 と交わる右房圧（この図での「平均充満圧」に当たる点）
     var zero = surf.rapOf(0, lap);
+    var classic = classicLine(raf, rvr, m.rap, m.co != null ? m.co : 0);
     return {
       pmsfSys: pmsf, rvr: rvr, plateau: vr(-8),
       pmsfPlane: zero != null ? zero : pmsf,
@@ -539,8 +525,34 @@
       // この図で曲線と比べるべき流量（L/分）＝ 心臓と肺を通る流量
       coCompare: m.co != null ? m.co : 0,
       vr: vr, vrSys: vrSys, points: pts, raPosOf: raf,
+      classic: classic,
       valid: surf.valid
     };
+  }
+
+  /* 古典的な静脈還流曲線（D4）：平衡点 (rap0, co0) を通り、傾き −1÷静脈還流抵抗。
+   *   f(rap) ＝ co0 − (raPos(rap) − raPos(rap0)) × 0.06 ÷ rvr      （L/分）
+   * raPos（拍の中の max(右房圧, 0) の平均）を使うので、右房圧が負の側で頭打ちになる。
+   * 戻り値：
+   *   slope    傾き（L/分 per mmHg。右房圧が十分正の範囲での値 ＝ −0.06 ÷ rvr）
+   *   zeroRap  流量が 0 になる右房圧（mmHg）。静脈脱血・動脈送血が無ければ pmsfSys とほぼ同じ
+   *   plateau  頭打ちの流量（右房圧 −30 mmHg での値。L/分）
+   *   points   [{ rap, co }]（右房圧 −8〜24 mmHg、0.5 刻み。流量は負にしない）
+   *   f        f(rap) の関数（流量は負にもなる）
+   *   rap co   通る平衡点 */
+  function classicLine(raf, rvr, rap0, co0) {
+    if (!(rvr > 0) || !isFinite(rap0) || !isFinite(co0)) return null;
+    var k = MLS_TO_LPM / rvr, r0 = raf(rap0);
+    var f = function (rap) { return co0 - (raf(rap) - r0) * k; };
+    // 流量 0 の右房圧：raPos(r) ＝ raPos(平衡点) ＋ 流量 ÷ k（raPos は単調に増えるので二分法）
+    var want = r0 + co0 / k, lo = -30, hi = 120, i, mid, zeroRap = null;
+    if (raf(hi) >= want) {
+      for (i = 0; i < 60; i++) { mid = (lo + hi) / 2; if (raf(mid) < want) lo = mid; else hi = mid; }
+      zeroRap = (lo + hi) / 2;
+    }
+    var pts = [], r;
+    for (r = -8; r <= 24.001; r += 0.5) pts.push({ rap: r, co: Math.max(f(r), 0) });
+    return { slope: -k, zeroRap: zeroRap, plateau: f(-30), points: pts, f: f, rap: rap0, co: co0 };
   }
 
   return {

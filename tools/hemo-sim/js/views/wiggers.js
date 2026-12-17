@@ -712,7 +712,9 @@
           // 拡張末期の名前と重なるとき（2 拍で横が詰まるとき）は、右端の線の上に置く。それでも重なるなら省く
           pl2.place(Ttot, R0.esv, esTxt, { color: th.ink2, box: true, size: nf, dirs: ['ul'], offset: 1, far: false, optional: 400 });
         }
-        pl2.place(Ttot, (R0.edv + R0.esv) / 2, (regIn > 1 || regOut > 1 ? '容量の差 ' + fmt(R0.edv - R0.esv, 0) + ' mL（逆流を含む）' : '1 回拍出量 ' + fmt(R0.edv - R0.esv, 0) + ' mL'), { optional: true, far: false, color: th.ink2, box: true, size: nf, anchor: 'left' });
+        // 換気があるときは、数値の帯（呼吸 1 周期の平均）と違って見えるので「この拍：」を頭に付ける
+        var beatHead = env.beat && env.beat.vent && env.beat.vent !== 'none' ? 'この拍：' : '';
+        pl2.place(Ttot, (R0.edv + R0.esv) / 2, beatHead + (regIn > 1 || regOut > 1 ? '容量の差 ' + fmt(R0.edv - R0.esv, 0) + ' mL（逆流を含む）' : '1 回拍出量 ' + fmt(R0.edv - R0.esv, 0) + ' mL'), { optional: true, far: false, color: th.ink2, box: true, size: nf, anchor: 'left' });
       }
       var lvadOn = sideKey === 'lv' && b && fin(b.lvad) && b.lvad > 0.05;
       if (R0.isoChange > 3 && (regIn > 3 || regOut > 3 || lvadOn)) {
@@ -952,7 +954,8 @@
     describe: describe,
     reading: {
       simple: '1 回の拍動のあいだに、圧・心室の容量・弁を通る流量がどう動くかを、時間をそろえて縦に並べた図です（ウィガース図）。'
-        + '縞の帯は弁がすべて閉じている時間（等容収縮・等容弛緩）、濃い帯は血液を送り出している時間（駆出）です。',
+        + '縞の帯は等容収縮・等容弛緩（弁がすべて閉じ、容量が変わらない時間）、濃い帯は血液を送り出している時間（駆出）です。'
+        + '充満の帯の終わりには、房室弁が閉じてから心室が縮み始めるまでの短い区間も含みます。',
       precise: '時相は弁を通る流量の符号と心室の圧の立ち上がりで決めています（流量が正＝開いている）。心室の収縮が始まってから動脈弁が開くまでが等容収縮、動脈弁が開いている間が駆出、'
         + '動脈弁が閉じてから房室弁が開くまでが等容弛緩、房室弁が開いてから次に心室の収縮が始まるまでが充満（拡張期。房室弁が閉じたあとの短い区間を含みます）です。'
         + '弁の開閉の縦線と印は、実際に流量の向きが変わった時点に置いています。拍の始まりは心房の興奮で、心房収縮（a 波）はその直後に来ます。'

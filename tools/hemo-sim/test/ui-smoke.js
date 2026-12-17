@@ -759,7 +759,11 @@ function regressions(browser) {
     .then(function () {
       return fresh({ viewport: { width: 390, height: 844 } }, function (page) {
         var first;
-        return shown(page).then(function (v) { first = v; return page.click('#mobileNext'); })
+        // 幅 1024 未満の既定は 1 枚（docs/UI.md「図の枚数」）。利用者が 4 枚を選んだときの切り替えを確かめる
+        return page.evaluate(function () { window.__hemo._ui.panels.setLayout(4); })
+          .then(function () { return page.evaluate(function () { return window.__hemo.store.prefs.layout; }); })
+          .then(function (n) { check(n === 4, 'スマートフォンでも 4 枚を選べる'); return shown(page); })
+          .then(function (v) { first = v; return page.click('#mobileNext'); })
           .then(function () { return shown(page); })
           .then(function (v) {
             check(first.length === 1 && v.length === 1 && v[0] !== first[0], 'スマートフォンで「次の図」で図が変わる（' + first + ' → ' + v + '）');

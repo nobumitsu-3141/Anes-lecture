@@ -20,6 +20,19 @@
   var SBV_FLOOR = 450;       // 負荷血液量がこれを下回る掃引の点は求めない（js/equilibrium.js の SBV_FLOOR と同じ値）
   var CHUNK_MS = 30;         // 画面側で曲線を計算するとき、1 回に進める時間の目安（ミリ秒）
   var POINT_TIMEOUT = 6000;  // Worker が 1 点にこれ以上かかったら、無応答として画面側の計算に切り替える（ミリ秒）
+  var SETTLE_MS = 8;        // 「落ち着くまで進める」の 1 コマの計算の目安（ミリ秒。拍の集計を足して 12 ミリ秒前後）
+  var RING_MAX = 64;         // 平均の窓のために残す拍の数（呼吸 1 周期ぶんの拍より多ければよい）
+  /* store.avg の作り方（store.cycle の名前 → 拍の記録 lastBeat の名前） */
+  var AVG_TIME = {           // 拍の長さで重みをつけた平均（時間の平均）
+    pas: 'map', rap: 'cvp', raPos: 'raPos', lap: 'pla', pap: 'pap', pvp: 'pvp', pvs: 'pvs',
+    pit: 'pit', pperi: 'pperi', rapEff: 'rapEff', vl: 'vl'
+  };
+  var AVG_MEAN = {           // 拍の単純平均（周期平均の作り方と同じ）
+    sv: 'svTotal', sbp: 'sbp', dbp: 'dbp', edv: 'edv', esv: 'esv', ef: 'ef', edp: 'edp', hrMeanBeat: 'hr',
+    // ここから下は store.cycle に無い（数値の帯・症例の表のために足す）
+    papSys: 'pasys', papDia: 'padia', svFwd: 'svFwd', regAo: 'regAo', regMv: 'regMv', regTv: 'regTv'
+  };
+  var AVG_SUM = { dpti: 'dpti', spti: 'spti', rvSupply: 'rvSupply', rvDemand: 'rvDemand' };   // 窓の中の和
 
   // 外の計算のモジュール（読み込まれていなければ null）
   var EXT = {
@@ -74,9 +87,31 @@
       this.Apply = EXT.apply();
       if (!this.Apply) throw new Error('当て方の部品（js/content/apply.js）が読み込まれていません');
       store.applied = this.Apply.newState();
-      store.sim.settle(40, DT);
-      this.sync(true);
+      store.avg = null; store.disp = null;
+      this.ring = []; this.ringSeen = store.sim.beatCount;
+      /* 開いた直後の基準：落ち着くまで進めて（判定は計算の settleJob と同じ）、その状態を控える。
+       * 「基準に戻す」・病態・症例の始まり・「数値から始める」は、この控えから計算を作り直してから当てる
+       * （前の病態の血液の分布や反射の成分が残らない。docs/UI.md「落ち着かせ方」）。 */
+      this.settleNow();
+      this.baseSnap = store.sim.snapshot();
       this.advance(6);     // 波形の記録を満たしてから開く（空の殻で開かない）
+    },
+
+    /* 控えておいた基準の状態から計算を作り直す。時刻と拍・周期の番号は前の計算から引き継ぐ
+     * （経過の図と波形の時間軸を続けるため）。Sim.fromSnapshot は時刻 0 から始めるので、
+     * 拍と周期の始まりの時刻（beat.t0・_cyc.t0）も同じだけずらす。 */
+    freshSim: function () {
+      var old = store.sim, s = this.Sim.fromSnapshot(this.baseSnap, old.trace), off = old.t || 0;
+      s.t += off;
+      if (s.beat && fin(s.beat.t0)) s.beat.t0 += off;
+      if (s._cyc && fin(s._cyc.t0)) s._cyc.t0 += off;
+      s.beatCount = old.beatCount; s.cycleCount = old.cycleCount;
+      store.sim = s;
+      this.stepCarry = 0;
+      this.beatSeen = s.beatCount; this.cycleSeen = s.cycleCount; this.ringSeen = s.beatCount;
+      this.ring = [];
+      this._notOk = 0;
+      return s;
     },
 
     /* ページの持ち越し（docs/UI.md「状態の持ち越し」）。「いまの状態」を素の JSON で渡す・戻す。
@@ -113,10 +148,9 @@
           for (k in d.mods) if (d.mods[k]) st.mods[k] = { mul: d.mods[k].mul || {}, add: d.mods[k].add || {} };
         }
       } else return false;
-      this.applyState(st, typeof d.base === 'string' ? d.base : null, { quiet: true });
+      this.applyState(st, typeof d.base === 'string' ? d.base : null, { quiet: true, fresh: true });
       store.scenario.adjusted = !!d.adjusted;
-      store.sim.settle(40, DT);
-      this.sync(true);
+      this.settleNow();
       this.advance(6);
       return true;
     },
@@ -130,6 +164,7 @@
     /* つまみを手で動かしたとき：計算へ直に入れ、「いまの状態」の params にも書く
      * （次に介入を重ねたときに消えないように）。 */
     set: function (key, value) {
+      this.cancelSettle();                 // 落ち着かせている途中なら、その仕事はやめる
       store.sim.set(key, value);
       var st = this.state();
       if (value === this.defaults[key]) delete st.params[key];   // 基準と同じなら「差」から外す
@@ -171,6 +206,8 @@
      * name を渡すと状態の名前にして、経過の図へ印を残す。 */
     applyState: function (st, name, opts) {
       var k, o = opts || {};
+      this.cancelSettle();                 // 古い「落ち着くまで進める」が新しい状態を進め続けない
+      if (o.fresh && this.baseSnap) this.freshSim();
       store.applied = st;
       for (k in this.defaults) store.sim.set(k, this.defaults[k]);
       for (k in st.params) store.sim.set(k, st.params[k]);
@@ -192,14 +229,14 @@
     // 病態を当てる（{ id, level }）。すべて基準に戻してから、その段階の値になる。
     applyPresetRef: function (ref, name) {
       var st = this.Apply.applyPreset(this.content(), this.Apply.newState(), ref);
-      return this.applyState(st, name);
+      return this.applyState(st, name, { fresh: true });
     },
 
     // 病態：画面の単位で書いた set を当てる（HemoApp.applyPreset の約束。外から使う入口）
     applyPreset: function (set, name) {
       var st = this.Apply.newState(), s = this.toInternal(set || {}), k;
       for (k in s) st.params[k] = s[k];
-      return this.applyState(st, name || '正常');
+      return this.applyState(st, name || '正常', { fresh: true });
     },
 
     // 切り替えの介入を入れる・切る（内容の id と段階で指定する）
@@ -227,7 +264,13 @@
       if (b) { b.cao2 = r.cao2; b.do2 = r.do2; b.vo2 = r.vo2; b.er = r.er; b.svo2 = r.svo2; }
     },
 
-    resetAll: function () { return this.applyState(this.Apply.newState(), '正常'); },
+    /* すべて基準に戻す：開いた直後と同じ、落ち着いた基準の状態にする（計算の状態も作り直す）。
+     * 控えから作り直すので、数分の 1 秒で落ち着いたと判定される（数拍）。経過の図の印と時間は続ける。 */
+    resetAll: function () {
+      var st = this.applyState(this.Apply.newState(), '正常', { fresh: true });
+      this.settleNow();
+      return st;
+    },
 
     /* 反射が、どの成分をどれだけ動かしているか（いま効いている値 ÷ つまみの値）。
      * 反射が切のときや、差が無いときは空の配列。 */
@@ -256,16 +299,15 @@
       return out;
     },
 
-    /* まだ落ち着いていない（変化の途中）か：直近の周期平均の流量の動きで見る */
+    /* まだ落ち着いていない（変化の途中）か：計算が周期ごとに出す cycle.steady（settle と同じ材料・同じ式。
+     * docs/ARCHITECTURE.md 9.2）で決める。換気中のうなりで 1 周期だけ外れることがあるので、
+     * 2 周期続けて外れたら「変化の途中」とし、1 周期でも満たせば消す。
+     * reflex：反射の成分（いちばん遅いのは静脈の調節。時定数 20 秒）がまだ動いているか。flow：流量がまだ動いているか。 */
     steady: function () {
-      var c = store.cycle;
-      if (!c || !fin(c.co)) return { settling: false, drift: 0 };
-      var last = this._steadyCo;
-      this._steadyCo = c.co;
-      if (!fin(last)) return { settling: false, drift: 0 };
-      var d = Math.abs(c.co - last) / Math.max(0.5, Math.abs(c.co));
-      this._drift = (this._drift == null ? d : this._drift * 0.6 + d * 0.4);
-      return { settling: this._drift > 0.012, drift: this._drift };
+      var c = store.cycle, st = c && c.steady;
+      if (!st) return { settling: false, flow: false, reflex: false };
+      this._notOk = st.ok ? 0 : (this._notOk || 0) + 1;
+      return { settling: this._notOk >= 2, flow: !st.flowOk, reflex: !!st.reflexOn && !st.reflexOk, ok: !!st.ok };
     },
 
     // 「数値から始める」の結果をそのまま当てる（値は計算の内部の単位）
@@ -274,7 +316,7 @@
     applyParams: function (params, name) {
       var st = this.Apply.newState(), k;
       for (k in params) if (this.has(k)) st.params[k] = params[k];
-      return this.applyState(st, name || '入力した数値に合わせた状態');
+      return this.applyState(st, name || '入力した数値に合わせた状態', { fresh: true });
     },
 
     /* 時間を進める。1 ミリ秒刻みで sim.advance を呼ぶ（端数は次に持ち越す）。
@@ -283,11 +325,7 @@
       var sim = store.sim, self = this, t0 = now();
       var total = seconds + this.stepCarry, n = Math.floor(total / DT + 1e-9);
       this.stepCarry = Math.max(0, total - n * DT);
-      if (n > 0) {
-        sim.advance(n * DT, DT, function () {
-          if (++self.stepCount >= WAVE_EVERY) { self.stepCount = 0; self.record(); }
-        });
-      }
+      if (n > 0) sim.advance(n * DT, DT, function () { self.onStep(); });
       this.lastStep = { ms: now() - t0, steps: n };
       if (sim.fault) this.onFault(sim.fault);
       var beat = sim.beatCount !== this.beatSeen;
@@ -305,6 +343,29 @@
         if (ui.shell) ui.shell.toast('計算が不安定になったため、直前の拍に戻しました（' + store.fault.reason + '）。条件を少し戻してください。');
       }
       store.emit('fault');
+    },
+
+    // 1 ステップごと：波形の記録（5 ステップに 1 回）と、拍が終わったら拍の記録（数値の帯の平均・経過の図）
+    onStep: function () {
+      if (++this.stepCount >= WAVE_EVERY) { this.stepCount = 0; this.record(); }
+      var sim = store.sim;
+      if (sim.beatCount !== this.ringSeen) { this.ringSeen = sim.beatCount; this.pushBeat(sim.lastBeat); }
+    },
+
+    // 拍の記録：平均の窓（store.avg）に入れ、経過の図の履歴（拍ごとの値）にも足す
+    pushBeat: function (m) {
+      if (!m) return;
+      var ring = this.ring;
+      ring.push(m);
+      if (ring.length > RING_MAX) ring.splice(0, ring.length - RING_MAX);
+      var o = store.o2;
+      store.history.push({
+        // t：拍が終わった時刻（秒。図が時間の軸を作るのに使う）
+        i: store.sim.beatCount, t: m.t, map: m.map, sbp: m.sbp, dbp: m.dbp, co: m.coNative,
+        cvp: m.cvp, lap: m.pla, pmsf: m.pmsfSys, hr: m.hr, sv: m.svTotal,
+        do2: o ? o.do2 : NaN, svo2: o ? o.svo2 : NaN, ppv: m.ppv, pit: m.pit
+      });
+      if (store.history.length > 900) store.history.splice(0, store.history.length - 900);
     },
 
     record: function () {
@@ -351,18 +412,99 @@
         try { b.pmcf = sim.meanFillingPressure(); } catch (err) { /* 無ければ出さない */ }
       }
 
+      store.avg = this.average();
       this.syncOxygen();
       var o = store.o2;
       b.cao2 = o.cao2; b.do2 = o.do2; b.vo2 = o.vo2; b.er = o.er; b.svo2 = o.svo2;
       store.beat = b;
+      store.disp = this.display(b, store.avg);
+    },
 
-      store.history.push({
-        // t：拍が終わった時刻（秒。図が時間の軸を作るのに使う）
-        i: sim.beatCount, t: m.t, map: b.map, sbp: b.sbp, dbp: b.dbp, co: b.co,
-        cvp: b.cvp, lap: b.lap, pmsf: b.pmsfSys, hr: b.hr, sv: b.sv, do2: b.do2, svo2: b.svo2,
-        ppv: b.ppv, pit: b.pit
-      });
-      if (store.history.length > 900) store.history.splice(0, store.history.length - 900);
+    /* 呼吸 1 周期ぶんの平均（store.avg。docs/UI.md「数値の帯の平均」）。
+     * 直近 N 拍（N ＝ store.cycle.beats。無呼吸では 1 拍、換気中は呼吸 1 周期ぶんの拍）を拍ごとに平均し直す。
+     * キーと単位は store.cycle と同じ。周期が閉じた拍では store.cycle と同じ値になる。
+     *   時間の平均（圧・流量・容量）：拍の長さ T で重みをつけた平均（周期平均と同じ積分の比）
+     *   拍の値（収縮期・拡張期・1 回拍出量・拡張末期容量など）：拍の単純平均（周期平均と同じ）
+     *   心拍数：60 × 拍数 ÷ 窓の長さ。心筋の需給：窓の中の和と、和どうしの比
+     *   拍の記録から作れないもの（脈圧変動・cycle.steady・反射の出力など）：store.cycle の値をそのまま */
+    average: function () {
+      var c = store.cycle;
+      if (!c) return null;
+      var a = {}, k, i, j;
+      for (k in c) a[k] = c[k];
+      var n = Math.max(1, c.beats | 0), r = this.ring.slice(-n);
+      n = r.length;
+      if (!n) return a;
+      var TW = AVG_TIME, MEAN = AVG_MEAN, SUM = AVG_SUM;
+      var sT = 0, tw = {}, mean = {}, sum = {}, q = {}, vm = null, vs = 0, ib = 0;
+      for (k in TW) tw[k] = 0;
+      for (k in MEAN) mean[k] = 0;
+      for (k in SUM) sum[k] = 0;
+      for (i = 0; i < n; i++) {
+        var m = r[i], T = m.T > 0 ? m.T : 0;
+        sT += T;
+        for (k in TW) tw[k] += (fin(m[TW[k]]) ? m[TW[k]] : 0) * T;
+        for (k in MEAN) mean[k] += fin(m[MEAN[k]]) ? m[MEAN[k]] : 0;
+        for (k in SUM) sum[k] += fin(m[SUM[k]]) ? m[SUM[k]] : 0;
+        for (k in m.qMean) q[k] = (q[k] || 0) + (fin(m.qMean[k]) ? m.qMean[k] : 0) * T;
+        if (m.vMean) {
+          if (!vm) { vm = []; for (j = 0; j < m.vMean.length; j++) vm.push(0); }
+          for (j = 0; j < m.vMean.length; j++) vm[j] += m.vMean[j] * T;
+        }
+        vs += (m.vsept && fin(m.vsept.mean) ? m.vsept.mean : 0) * T;
+        ib += (fin(m.iabpMean) ? m.iabpMean : 0) * T;
+      }
+      if (!(sT > 0)) return a;
+      for (k in TW) a[k] = tw[k] / sT;
+      for (k in MEAN) a[k] = mean[k] / n;
+      for (k in SUM) a[k] = sum[k];
+      a.map = a.pas;
+      a.qMean = {};
+      for (k in q) a.qMean[k] = q[k] / sT;
+      if (vm) { a.vMean = vm.map(function (v) { return v / sT; }); }
+      a.vsept = vs / sT; a.iabp = ib / sT;
+      a.t = r[n - 1].t; a.dur = sT; a.beats = n;
+      a.hr = 60 * n / sT;
+      var Q = a.qMean;
+      a.co = fin(Q.pul) ? Q.pul * 60 / 1000 : c.co;
+      a.flow = fin(Q.sys) ? Q.sys * 60 / 1000 : c.flow;
+      a.ecmo = fin(Q.ecmo) ? Q.ecmo * 60 / 1000 : c.ecmo;
+      a.lvad = fin(Q.lvad) ? Q.lvad * 60 / 1000 : c.lvad;
+      var I = this.Sim.IDX;
+      if (a.vMean && I) {
+        a.vHeart = a.vMean[I.LV] + a.vMean[I.LA] + a.vMean[I.RV] + a.vMean[I.RA];
+        a.vVasc = a.vMean[I.AS] + a.vMean[I.VS] + a.vMean[I.AP] + a.vMean[I.VP];
+      }
+      a.rapMean = Q.pul > 1e-6 ? (a.pap - a.pvp) / Q.pul : c.rapMean;
+      a.dptiSpti = a.spti > 1e-6 ? a.dpti / a.spti : null;
+      a.rvSupplyDemand = a.rvDemand > 1e-6 ? a.rvSupply / a.rvDemand : null;
+      a.sevr = a.dptiSpti; a.rvSupplyRatio = a.rvSupplyDemand;
+      return a;
+    },
+
+    /* 数値の帯・すべての数値・症例の表・記録の比較が読む「表示の拍」（store.disp）。
+     * store.beat（拍ごとの値。図が使う）を下敷きにして、平均できる量を store.avg の値に置き換えたもの。
+     * 名前は store.beat と同じ（docs/UI.md 6 章）。 */
+    display: function (b, a) {
+      var d = Object.create(b);
+      if (!a) return d;
+      d.sbp = a.sbp; d.dbp = a.dbp; d.map = a.map; d.pp = a.sbp - a.dbp; d.hr = a.hr;
+      d.co = a.co; d.flow = a.flow; d.sv = a.sv; d.svTotal = a.sv;
+      d.cvp = a.rap; d.raPos = a.raPos; d.lap = a.lap; d.pla = a.lap;
+      d.papMean = a.pap; d.pam = a.pap; d.pap = a.pap; d.papSys = a.papSys; d.papDia = a.papDia;
+      d.pasys = a.papSys; d.padia = a.papDia;
+      d.pvp = a.pvp; d.pvs = a.pvs; d.pit = a.pit; d.pperi = a.pperi;
+      d.edv = a.edv; d.esv = a.esv; d.ef = a.ef; d.edp = a.edp;
+      d.svFwd = a.svFwd; d.regAo = a.regAo; d.regMv = a.regMv; d.regTv = a.regTv;
+      d.svr = a.flow > 0.05 ? (a.map - a.rap) / a.flow * 80 : 0;
+      d.pvr = a.co > 0.05 ? (a.pap - a.lap) / a.co * 80 : 0;
+      d.cpp = a.dbp - a.edp;
+      d.dpti = a.dpti; d.spti = a.spti; d.dptiSpti = a.dptiSpti; d.sevr = a.sevr;
+      d.rvSupply = a.rvSupply; d.rvDemand = a.rvDemand;
+      d.rvSupplyDemand = a.rvSupplyDemand; d.rvSupplyRatio = a.rvSupplyRatio;
+      d.ppv = a.ppv; d.svv = a.svv;
+      d.averaged = true;
+      return d;
     },
 
     // 周期平均（sim.cycle）・換気（sim.vent）・循環平衡（store.eq）
@@ -386,6 +528,7 @@
         }
       }
       store.steady = this.steady();
+      if (this.settleRun) store.steady.settling = false;     // 落ち着かせている最中は、ボタンの進み具合で見せる
       // 計算が立て直しや丸めをしたときの知らせ（計算が sim.warnings を持つようになれば、そのまま画面に出る）
       store.warnings = (sim.warnings && sim.warnings.length) ? sim.warnings.slice() : null;
       this.watchReflex();
@@ -395,15 +538,16 @@
     oxygenInput: function () { return this.state().o2; },
     syncOxygen: function () {
       var o = this.oxygenInput(), O2 = EXT.o2();
-      var flow = store.cycle && fin(store.cycle.flow) ? store.cycle.flow : (store.sim.lastBeat ? store.sim.lastBeat.flow : 0);
+      // 数値の帯と同じ時点の量にそろえる：呼吸 1 周期ぶんの平均（store.avg）の流量と心筋の需給を使う
+      var a = store.avg || store.cycle;
+      var flow = a && fin(a.flow) ? a.flow : (store.sim.lastBeat ? store.sim.lastBeat.flow : 0);
       var r = null;
       if (O2) {
-        var m = store.sim.lastBeat;
         try {
           r = O2.compute(flow, {
             hb: o.hb, sao2: o.sao2, vo2: o.vo2,
-            // 心筋の需給（計算が出していれば渡す。HemoO2 が心内膜下の指標を返せる）
-            dptiSpti: m && fin(m.dptiSpti) ? m.dptiSpti : undefined
+            // 心筋の需給（周期の値。拍ごとの値は収縮期の短い拍で null になる）
+            dptiSpti: a && fin(a.dptiSpti) ? a.dptiSpti : undefined
           });
         } catch (err) { r = null; }
       }
@@ -427,22 +571,83 @@
       if (b) { b.cao2 = o.cao2; b.do2 = o.do2; b.vo2 = o.vo2; b.er = o.er; b.svo2 = o.svo2; }
     },
 
-    // 落ち着くまで進める（画面を固めないよう、1 コマ 12 ミリ秒までに小分けにする）
-    settleChunks: function (onDone) {
-      var self = this, target = 25, done = 0, label = '落ち着くまで進めています';
+    /* 落ち着くまで進める（docs/UI.md「落ち着かせ方」）。判定は計算の sim.settleJob（Node の sim.settle() と同じ）。
+     * 画面を固めないよう、1 コマに SETTLE_MS ミリ秒ずつ進める。進み具合は job.ratio（0〜1）。
+     * 途中で別の操作（つまみ・病態・介入・基準に戻す・一時停止の解除・1 拍進める）があれば cancelSettle でやめる。
+     *   o.onTick()          1 コマ進めるたび
+     *   o.onDone(info)      終わったとき（info ＝ sim.settleInfo ＋ ms：押してから終わるまでの実時間）
+     *   o.onCancel()        やめたとき */
+    settleMaxBeats: function () {
+      var sim = store.sim, p = sim.p;
+      // 計算の既定と同じ規則（反射か心房細動があれば 200 拍、それ以外 80 拍）。sim.set のあとは
+      // sim.e が次のステップまで古いので、調律は p から読む。
+      return (sim.reflexGain() > 0 || p.rhythm === 'af' || sim.e.rhythm === 'af') ? 200 : 80;
+    },
+    // ステップごとの記録（波形・拍）を、settleJob が直接呼ぶ sim.step にも付ける（終わったら外す）
+    hookSteps: function (sim) {
+      var self = this, base = Object.getPrototypeOf(sim).step;
+      sim.step = function (dt) { base.call(this, dt); self.onStep(); };
+      return function () { delete sim.step; };
+    },
+    afterSteps: function () {
+      var sim = store.sim;
+      if (sim.fault) this.onFault(sim.fault);
+      if (sim.beatCount !== this.beatSeen) this.sync(sim.cycleCount !== this.cycleSeen);
+    },
+    // その場で最後まで（起動・基準に戻す。控えから作り直した直後は数拍で終わる）
+    settleNow: function () {
+      var sim = store.sim, unhook = this.hookSteps(sim);
+      try { sim.settleJob({ maxBeats: this.settleMaxBeats(), dt: DT }).step(); } finally { unhook(); }
+      this.sync(true);
+      return sim.settleInfo;
+    },
+    settle: function (o) {
+      o = o || {};
+      this.cancelSettle();
+      var self = this, sim = store.sim, t0 = now();
+      var job = sim.settleJob({ maxBeats: this.settleMaxBeats(), dt: DT });
+      var run = this.settleRun = { job: job, o: o, sim: sim, t0: t0, frames: 0, maxChunk: 0 };
+      var label = '落ち着くまで進めています';
       this.settleBusy = { label: label, ratio: 0, kind: 'settle' };
       this.syncBusy();
       function chunk() {
-        var t0 = now();
-        while (done < target && now() - t0 < 12) { self.advance(0.5); done++; }
-        self.settleBusy = done < target ? { label: label, ratio: done / target, kind: 'settle' } : null;
+        if (self.settleRun !== run) return;                     // やめた・別の仕事に替わった
+        if (store.sim !== sim) { self.cancelSettle(); return; }
+        var c0 = now(), unhook = self.hookSteps(sim);
+        try { job.step(SETTLE_MS); } finally { unhook(); }
+        self.afterSteps();
+        run.frames++;
+        run.maxChunk = Math.max(run.maxChunk, now() - c0);
+        if (!job.done) {
+          self.settleBusy = { label: label, ratio: job.ratio, kind: 'settle', beats: job.beats, maxBeats: job.maxBeats };
+          self.syncBusy();
+          if (o.onTick) o.onTick(job);
+          requestAnimationFrame(chunk);
+          return;
+        }
+        self.settleRun = null;
+        self.settleBusy = null;
+        store.steady = self.steady();
+        var info = {}, k, si = sim.settleInfo || {};
+        for (k in si) info[k] = si[k];
+        info.ms = now() - t0; info.frames = run.frames; info.maxChunk = run.maxChunk; info.maxBeats = job.maxBeats;
+        self.lastSettle = info;
         self.syncBusy();
-        if (done < target) requestAnimationFrame(chunk);
-        else if (onDone) onDone();
+        if (o.onDone) o.onDone(info);
       }
       requestAnimationFrame(chunk);
+      return job;
     },
-    settling: function () { return !!this.settleBusy; },
+    cancelSettle: function () {
+      var run = this.settleRun;
+      if (!run) return false;
+      this.settleRun = null;
+      this.settleBusy = null;
+      this.syncBusy();
+      if (run.o.onCancel) run.o.onCancel();
+      return true;
+    },
+    settling: function () { return !!this.settleRun; },
 
     // store.busy：落ち着くまで進めている最中はそちら、そうでなければ曲線の計算
     syncBusy: function () {
@@ -454,6 +659,7 @@
     },
 
     stepBeat: function () {
+      this.cancelSettle();
       var sim = store.sim, start = sim.beatCount, guard = 0;
       while (sim.beatCount === start && guard++ < 6000) this.advance(DT);
       this.advance(DT);
@@ -472,7 +678,9 @@
           point: copyDeep(eq.point), surface: eq.surface, guyton: eq.guyton,
           curve: cur && !cur.pending && cur.points.length ? { points: copyDeep(cur.points) } : null
         },
-        cycle: copyDeep(store.cycle), o2: copyDeep(store.o2), vent: copyDeep(store.vent)
+        cycle: copyDeep(store.cycle), o2: copyDeep(store.o2), vent: copyDeep(store.vent),
+        // 数値の帯・比較の表が読む「表示の拍」と平均（store.disp・store.avg と同じ形。拍ごとの図は beat を読む）
+        disp: plainDisp(store.disp), avg: copyDeep(store.avg)
       };
     },
 
@@ -630,7 +838,8 @@
     // 反射が入っていると「いま効いている値」が動き続けるので、反射の出力が動いたら曲線を求め直す
     watchReflex: function () {
       var sim = store.sim, a = this.curveReflex, b = this.reflexSnapshot();
-      if (!sim.p.reflex || store.eq.curve.pending || !a || !b) return;
+      // 落ち着かせている最中は求め直さない（終わったときに 1 回求める）
+      if (!sim.p.reflex || store.eq.curve.pending || !a || !b || this.settleRun) return;
       // 倍率は 0.03（3%）、無負荷血液量への加算は 20 mL を「目立って動いた」とみなす
       var moved = Math.abs(b.hrMul - a.hrMul) > 0.03 || Math.abs(b.rasMul - a.rasMul) > 0.03
         || Math.abs(b.eesMul - a.eesMul) > 0.03 || Math.abs(b.vuAdd - a.vuAdd) > 20;
@@ -674,6 +883,14 @@
       };
     }
   };
+
+  // 表示の拍（store.beat を下敷きにしたもの）から、平均で置き換えた値だけを素のオブジェクトに写す
+  function plainDisp(d) {
+    if (!d) return null;
+    var o = {}, k;
+    for (k in d) if (Object.prototype.hasOwnProperty.call(d, k)) o[k] = copyDeep(d[k]);
+    return o;
+  }
 
   function normPoint(p) {
     var o = {}, k;

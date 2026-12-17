@@ -16,12 +16,13 @@
  *   7. 状態の持ち越し（window.claude.hot を模したもの）。
  *   8. 長時間（速度 ×4 で 3 分）動かして、メモリが増え続けない。1 コマの時間。
  *   9. 画面から当てた数値と、Node で同じ当て方（HemoApply）をした数値が一致する（E2E_ONLY=equal）。
+ *  10. 内容が指す図の名前（look・layout）が全部開け、内容が使うキーが全部キーの表にある（E2E_ONLY=refs）。
  *
  * 環境変数
  *   HEMO_SAMPLE_CONTENT=見本のファイル  内容（病態・介入・症例）がまだ空・少ないあいだ、約束どおりの形の見本を先に読み込む
  *                                      （本物のファイルに中身があれば、そちらが上書きする）
  *   E2E_QUICK=1                        幅は 3 種、長時間は 30 秒、見本の合わせ込みは代替の経路を 3 例に（開発中の確認用）
- *   E2E_ONLY=presets,cases,...         一部だけ走らせる（presets・inter・cases・patient・views・dialogs・widths・keys・hot・long・equal）
+ *   E2E_ONLY=presets,cases,...         一部だけ走らせる（presets・inter・cases・patient・views・dialogs・widths・keys・hot・long・equal・refs）
  * 終了コード：失敗があれば 1。
  */
 'use strict';
@@ -395,8 +396,23 @@ async function fitSample(page, s, label) {
   var before = await read();
   await page.click('#btnFitApply');
   await idle(page);
-  await page.evaluate(function () { window.__hemo._ui.engine.advance(4); window.__hemo._ui.shell.afterBeat(); });
-  var after = await read();
+  /* 当てたあとは、閉じた周期の平均で読む（4 秒。心房細動は拍の間隔のばらつきが 8 拍の周期にそのまま出るので 300 秒）。
+   * 1 つの周期だけで読むと、心房細動では心拍数が ±5% 前後ばらつき、再現値との比較が乱数の当たり方で決まってしまう。 */
+  var after = await page.evaluate(function (mapk) {
+    var ui = window.__hemo._ui, s = window.__hemo.store, sim = s.sim, win = sim.p.rhythm === 'af' ? 300 : 4;
+    var t0 = sim.t, last = s.cycle ? s.cycle.t : null, acc = {}, n = 0, k;
+    for (k in mapk) acc[k] = 0;
+    while (s.sim.t - t0 < win) {
+      ui.engine.advance(0.05);
+      if (s.cycle && s.cycle.t !== last) {
+        last = s.cycle.t; n++;
+        for (k in mapk) { var v = s.cycle[mapk[k]]; acc[k] += typeof v === 'number' ? v : (s.disp ? s.disp[mapk[k]] : NaN); }
+      }
+    }
+    ui.shell.afterBeat();
+    for (k in mapk) acc[k] /= Math.max(1, n);
+    return acc;
+  }, MAPK);
   var st2 = await page.evaluate(function () { return { name: document.getElementById('stateName').textContent, m: window.__hemo.store.eq.measured }; });
   if (st2.name.indexOf('入力した数値') < 0) out.bad.push(s.name + '：状態の名前が「' + st2.name + '」');
   var cmp = [];
@@ -715,11 +731,16 @@ async function testKeyboard(browser) {
 
 async function testHot(browser) {
   section('7. 状態の持ち越し（window.claude.hot を模したもの）');
+  /* 読み込み直しをまたいで持ち越しの中身を渡す。sessionStorage だけに頼ると、file:// で書いた直後に読み込み直したとき
+   * 書き込みが間に合わず空になることがあった（4 回に 1 回ほど。画面の側ではなく試験の道具のふるまい）ので、
+   * 読み込み直す前に addInitScript で window.__hotRaw にも置き、ready のときにそちらを先に読む。 */
   var init = function () {
-    var raw = null;
-    try { raw = sessionStorage.getItem('__hot'); } catch (e) { /* 無視 */ }
-    var data = raw ? JSON.parse(raw) : {};
-    window.claude = { hot: { data: data, snapshot: function (fn) { window.__hotSnap = fn; }, ready: function (cb) { setTimeout(function () { cb(data); }, 30); } } };
+    function load() {
+      var raw = window.__hotRaw || null;
+      if (!raw) { try { raw = sessionStorage.getItem('__hot'); } catch (e) { /* 無視 */ } }
+      return raw ? JSON.parse(raw) : {};
+    }
+    window.claude = { hot: { data: load(), snapshot: function (fn) { window.__hotSnap = fn; }, ready: function (cb) { setTimeout(function () { cb(load()); }, 30); } } };
   };
   var P = await open(browser, { init: init });
   var page = P.page, C = await content(page);
@@ -746,6 +767,7 @@ async function testHot(browser) {
   var snap = await page.evaluate(function () { return JSON.stringify(window.__hotSnap()); });
   check(snap.length > 50 && snap.indexOf('"hr":88') < 0 && !/pt-|lvedv/.test(snap), '持ち越しの中身は素の JSON で、「数値から始める」の入力を含まない（' + snap.length + ' 字）');
   await page.evaluate(function (s) { sessionStorage.setItem('__hot', s); }, snap);
+  await P.ctx.addInitScript(function (s) { window.__hotRaw = s; }, snap);
   await page.reload();
   await page.waitForFunction('window.__hemo && window.__hemo.store && window.__hemo.store.beat');
   await page.waitForTimeout(400);
@@ -820,7 +842,9 @@ async function testLong(browser) {
  * 内容を決め打ちせず、「そのときの内容で、画面と Node が同じになること」だけを確かめる。
  *   ・状態そのもの（params・o2・mods・preset・on・counts）が一致すること
  *   ・落ち着いたときの数値（圧・流量・心拍数・飽和度・換気・反射）が、許容の内側で一致すること
- * 落ち着かせ方が違う（画面：12.5 秒ぶん進める／Node：settle ＋ 8 秒）ので、許容は指示書のとおり。 */
+ * 落ち着かせ方は同じ判定（計算の settleJob。Node は sim.settle() の既定の上限、画面は「落ち着くまで進める」）で、
+ * どちらもそのあと 8 秒進めて周期平均を比べる。出発点だけが違う（Node は new Sim(params)、画面は開いた直後の
+ * 落ち着いた基準から作り直してから当てる。症例の段は前の段から続ける）。 */
 
 var HemoApply = require(path.join(ROOT, 'js/content/apply.js'));
 var HemoSimN = require(path.join(ROOT, 'js/sim.js'));
@@ -845,46 +869,77 @@ var EQ_KEYS = [
   { key: 'er', lab: '酸素摂取率', abs: 1.5, rel: 0.02 }
 ];
 
-// 心房細動・反射つきは落ち着き方が揺れるので、許容を 2.5 倍にする（理由：拍ごとのばらつきと、
-// 利得が高いときに残る約 10 秒周期の振動。docs/ARCHITECTURE.md 1.9）
+// 心房細動だけ許容を 2.5 倍にする。理由：拍の間隔が擬似乱数で決まり、画面と Node で乱数の進み方
+// （出発点からの拍数）が違うので、8 秒後の 1 周期の平均がばらつきのぶん食い違う（落ち着いたあとの 60 秒ごとの
+// 平均そのものが ±1.4% 揺れる。docs/ARCHITECTURE.md 9.2）。反射つきの割り増しはやめた（画面も Node も同じ
+// 判定で落ち着かせるので、反射の遅い成分の途中で比べることがなくなった）。
 function relaxOf(st) {
-  var p = st.params || {}, r = p.reflex === true ? 1 : (+p.reflex || 0);
-  return (p.rhythm === 'af' || r >= 0.5) ? 2.5 : 1;
+  var p = st.params || {};
+  return p.rhythm === 'af' ? 2.5 : 1;
 }
+
+/* 落ち着かせたあと、WIN 秒のあいだに閉じた周期の平均で比べる（画面も同じ測り方）。
+ * 1 つの周期だけで比べると、心房細動では拍の間隔のばらつき（8 拍の窓で ±5% 前後）がそのまま差に出る。
+ * 60 秒の平均でも、同じ状態で乱数の当たり方だけで心拍数が 4% 動いた（設定 125/分 で 130.2、300 秒なら 125.5）ので、
+ * 心房細動は 300 秒、それ以外は 8 秒の窓にする（許容を広げる代わりに、測り方のばらつきを小さくする）。 */
+var CYC_KEYS = ['map', 'sbp', 'dbp', 'hr', 'co', 'flow', 'rap', 'lap', 'edv'];
+function winOf(p) { return (p && p.rhythm === 'af') ? 300 : 8; }
 
 function nodeMetrics(st) {
   var sim = new HemoSimN(st.params);
   Object.keys(st.mods || {}).forEach(function (n) { sim.setMod(n, st.mods[n]); });
-  sim.settle(110, 0.001, 0.0008);
-  sim.advance(8, 0.001);
-  var b = sim.lastBeat, c = sim.cycle;
-  var o2 = HemoO2N.compute(c.flow, { hb: st.o2.hb, sao2: st.o2.sao2, vo2: st.o2.vo2, dptiSpti: b.dptiSpti });
+  sim.settle();                 // 既定の上限（反射か心房細動で 200 拍、それ以外 80 拍）・既定の許容
+  var settled = sim.settleInfo;
+  var t0 = sim.t, nc = sim.cycleCount, acc = {}, n = 0, win = winOf(st.params);
+  CYC_KEYS.forEach(function (k) { acc[k] = 0; });
+  while (sim.t - t0 < win) {
+    sim.step(0.001);
+    if (sim.cycleCount !== nc) { nc = sim.cycleCount; n++; CYC_KEYS.forEach(function (k) { acc[k] += sim.cycle[k]; }); }
+  }
+  var c = {};
+  CYC_KEYS.forEach(function (k) { c[k] = acc[k] / Math.max(1, n); });
+  var o2 = HemoO2N.compute(c.flow, { hb: st.o2.hb, sao2: st.o2.sao2, vo2: st.o2.vo2, dptiSpti: sim.cycle.dptiSpti });
   // 中心静脈圧・左房圧は周期平均（cycle.rap・cycle.lap）で比べる。拍ごとの値（lastBeat）は
   // 呼吸周期のどこで拍が終わったかで 3 mmHg ほど上下するので、落ち着いていても一致しない。
   return {
     map: c.map, sbp: c.sbp, dbp: c.dbp, hr: c.hr, co: c.co, cvp: c.rap, lap: c.lap, edv: c.edv,
     svo2: o2.svo2, er: o2.er * 100, vent: sim.e.vent, reflex: sim.p.reflex === true ? 1 : (+sim.p.reflex || 0),
-    converged: !!(sim.settleInfo && sim.settleInfo.converged)
+    converged: !!(settled && settled.converged)
   };
+}
+function convergedNote(label, nm, pm) {
+  return label + '（落ち着いた判定：Node ' + (nm.converged ? '済' : '未') + '・画面 ' + (pm.converged ? '済' : '未') + '）';
 }
 
 // 画面側：落ち着かせてから、Node と同じだけ（8 秒）進めて読む
 async function pageMetrics(page) {
   await idle(page);
-  await page.evaluate(function () {
+  // 病態・症例の操作が始めた「落ち着くまで進める」が終わっていれば、すでに落ち着いている（もう一度押しても数拍で終わる）
+  var info = await page.evaluate(function () {
     return new Promise(function (res) { window.__hemo._ui.shell.settle(res); });
   });
   await idle(page);
-  await page.evaluate(function () { window.__hemo._ui.engine.advance(8); window.__hemo._ui.shell.afterBeat(); });
-  return page.evaluate(function () {
-    var s = window.__hemo.store, b = s.beat || {}, c = s.cycle || {}, o = s.o2 || {};
+  // Node と同じ測り方：WIN 秒のあいだに閉じた周期の平均（周期は 1 拍以上なので、0.05 秒ずつ進めれば取りこぼさない）
+  return page.evaluate(function (a) {
+    var inf = a[0], keys = a[1], ui = window.__hemo._ui, s = window.__hemo.store, sim = s.sim;
+    var win = sim.p.rhythm === 'af' ? 300 : 8, t0 = sim.t, last = s.cycle ? s.cycle.t : null, acc = {}, n = 0;
+    keys.forEach(function (k) { acc[k] = 0; });
+    while (s.sim.t - t0 < win) {
+      ui.engine.advance(0.05);
+      if (s.cycle && s.cycle.t !== last) { last = s.cycle.t; n++; keys.forEach(function (k) { acc[k] += s.cycle[k]; }); }
+    }
+    ui.shell.afterBeat();
+    var c = {};
+    keys.forEach(function (k) { c[k] = acc[k] / Math.max(1, n); });
+    var inp = ui.engine.oxygenInput();
+    var o = window.HemoO2.compute(c.flow, { hb: inp.hb, sao2: inp.sao2, vo2: inp.vo2, dptiSpti: s.cycle.dptiSpti }), b = s.beat || {};
     return {
       m: { map: c.map, sbp: c.sbp, dbp: c.dbp, hr: c.hr, co: c.co, cvp: c.rap, lap: c.lap, edv: c.edv,
-        svo2: o.svo2, er: o.er * 100, vent: b.vent,
+        svo2: o.svo2, er: o.er * 100, vent: b.vent, converged: !!(inf && inf.converged),
         reflex: window.__hemo.engine.params().reflex === true ? 1 : (+window.__hemo.engine.params().reflex || 0) },
       state: JSON.parse(JSON.stringify(window.__hemo._ui.engine.state()))
     };
-  });
+  }, [info, CYC_KEYS]);
 }
 
 // 状態（当て方の結果）そのものの比較
@@ -938,7 +993,7 @@ function sameNumbers(label, pm, nm, relax) {
     if (!isFinite(x) || !isFinite(y)) { bad.push(label + '：' + q.lab + ' が数値でない（画面 ' + x + ' / Node ' + y + '）'); return; }
     var tol = Math.max(q.abs, q.rel * Math.abs(y)) * relax;
     if (Math.abs(x - y) > tol) {
-      bad.push(label + '：' + q.lab + ' 画面 ' + x.toFixed(2) + ' / Node ' + y.toFixed(2) + '（差 ' + Math.abs(x - y).toFixed(2) + ' ＞ 許容 ' + tol.toFixed(2) + '）');
+      bad.push(convergedNote(label, nm, pm) + '：' + q.lab + ' 画面 ' + x.toFixed(2) + ' / Node ' + y.toFixed(2) + '（差 ' + Math.abs(x - y).toFixed(2) + ' ＞ 許容 ' + tol.toFixed(2) + '）');
     }
   });
   return bad;
@@ -996,10 +1051,38 @@ async function testEqual(browser) {
     var dB = sameState(afterB.state, refB);
     check(!dB.length, '病態 ' + pO2.name + ' → ' + pB.name + 'で、前の病態の酸素の入力・介入・反射が残らない'
       + (dB.length ? '：' + dB.slice(0, 5).join('、') : ''));
+    // 数値も、開いた直後からその病態を当てたときと同じ（前の病態の血液の分布・反射の成分が残らない）。
+    // 画面は基準の控えから計算を作り直すので、同じ出発点・同じ判定なら同じ数値になる（許容はごく小さく）。
+    var P2 = await open(browser);
+    await P2.page.evaluate(function () { window.__hemo.play(false); });
+    await tab(P2.page, 'presets');
+    await openPreset(P2.page, pB.id);
+    await P2.page.click('[data-preset="' + pB.id + '"] .card-pick');
+    var freshB = await pageMetrics(P2.page);
+    await P2.close();
+    var badAB = [];
+    EQ_KEYS.forEach(function (q) {
+      var x = afterB.m[q.key], y = freshB.m[q.key];
+      if (!(isFinite(x) && isFinite(y)) || Math.abs(x - y) > Math.max(0.02, 0.002 * Math.abs(y))) {
+        badAB.push(q.lab + ' A→B ' + (+x).toFixed(3) + ' / 開いた直後から ' + (+y).toFixed(3));
+      }
+    });
+    check(!badAB.length, '病態 ' + pO2.name + ' → ' + pB.name + 'の数値が、開いた直後から ' + pB.name + 'を当てたときと同じ'
+      + (badAB.length ? '：' + badAB.slice(0, 5).join('／') : ''));
   }
 
   // ── 9c. 「基準に戻す」で、酸素の入力・反射・換気・介入・押した回数がすべて基準に戻る ──
+  // 押した直後（進める前）に、数値がもう基準の落ち着いた値になっている（I-2）
   await page.click('#btnReset');
+  var just = await page.evaluate(function () {
+    var c = window.__hemo.store.cycle || {}, a = window.__hemo.store.avg || {};
+    return { map: c.map, co: c.co, hr: c.hr, amap: a.map, aco: a.co, busy: window.__hemo._ui.engine.settling() };
+  });
+  var baseN = nodeMetrics(HemoApply.newState());
+  check(!just.busy && Math.abs(just.map - baseN.map) <= 1 && Math.abs(just.co - baseN.co) <= 0.08 && Math.abs(just.hr - baseN.hr) <= 1
+    && Math.abs(just.amap - just.map) < 1e-6,
+    '「基準に戻す」を押した直後に、数値が基準の落ち着いた値になっている（平均動脈圧 ' + (+just.map).toFixed(1) + '・心拍出量 ' + (+just.co).toFixed(2)
+    + '・心拍数 ' + (+just.hr).toFixed(1) + '／Node ' + baseN.map.toFixed(1) + '・' + baseN.co.toFixed(2) + '・' + baseN.hr.toFixed(1) + '）');
   await idle(page);
   var reset = await pageMetrics(page);
   var base = HemoApply.newState();
@@ -1127,6 +1210,73 @@ async function testEqual(browser) {
   await P.close();
 }
 
+/* ---------- 10. 内容が指す図の名前とキーの名前（E2E_ONLY=refs） ----------
+ * 内容を決め打ちせず走査する。
+ *   ・病態・介入・症例の look と、症例の layout に出てくる図の名前が、全部開ける（別名 rv-loop を含む）
+ *   ・expect・monotone・watch・moves に出てくるキーが、全部キーの表（ui.data.KEYS）にある
+ *   ・病態のカードの札と症例の表に、英字のキーがそのまま出ていない */
+async function testRefs(browser) {
+  section('10. 内容が指す図の名前とキーの名前');
+  var P = await open(browser);
+  var page = P.page;
+  var r = await page.evaluate(function () {
+    var ui = window.__hemo._ui, c = window.HemoContent || {}, views = {}, missKeys = [], badViews = [];
+    function scan(o) {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) { o.forEach(scan); return; }
+      Object.keys(o).forEach(function (k) {
+        if (k === 'look') (o[k] || []).forEach(function (x) { views[x && x.view || x] = 1; });
+        if (k === 'layout' && Array.isArray(o[k])) o[k].forEach(function (x) { views[x] = 1; });
+        scan(o[k]);
+      });
+    }
+    scan(c.presets); scan(c.interventions); scan(c.scenarios);
+    Object.keys(views).forEach(function (v) { if (!ui.controls.resolveView(v)) badViews.push(v); });
+    ui.data.contentKeys().forEach(function (k) { if (!ui.data.keyInfo(k)) missKeys.push(k); });
+    return { views: Object.keys(views), badViews: badViews, keys: ui.data.contentKeys(), missKeys: missKeys };
+  });
+  note('図の名前 ' + r.views.length + ' 個：' + r.views.join('・') + '／キー ' + r.keys.length + ' 個');
+  check(!r.badViews.length, '内容が指す図の名前が全部開ける' + (r.badViews.length ? '：開けない ' + r.badViews.join('・') : ''));
+  check(!r.missKeys.length, '内容が使うキーが全部キーの表にある' + (r.missKeys.length ? '：無い ' + r.missKeys.join('・') : ''));
+  // 「…を見る」のボタンを全部押して、その図が出る（rv-loop は圧容積ループの右心系）
+  await tab(page, 'presets');
+  var C = await content(page), lookBad = [], chipBad = [];
+  for (var i = 0; i < C.presets.length; i++) {
+    var p = C.presets[i];
+    await page.evaluate(function (pid) {
+      var c = document.querySelector('[data-preset="' + pid + '"]');
+      for (var d = c && c.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+    }, p.id);
+    await page.click('[data-preset="' + p.id + '"] .card-pick');
+    await idle(page);
+    var res = await page.evaluate(function (pid) {
+      var card = document.querySelector('[data-preset="' + pid + '"]'), out = { chips: [], looks: [] };
+      Array.prototype.forEach.call(card.querySelectorAll('.chip-txt'), function (x) { out.chips.push(x.textContent); });
+      Array.prototype.forEach.call(card.querySelectorAll('[data-look]'), function (b) { out.looks.push(b.dataset.look); });
+      return out;
+    }, p.id);
+    res.chips.forEach(function (t) { if (/^[a-zA-Z]+$/.test(t) || /名前の無い量/.test(t)) chipBad.push(p.name + '：' + t); });
+    for (var j = 0; j < res.looks.length; j++) {
+      var v = res.looks[j];
+      await page.click('[data-preset="' + p.id + '"] [data-look="' + v + '"]');
+      await page.waitForTimeout(120);
+      var ok = await page.evaluate(function (vid) {
+        var ui = window.__hemo._ui, r = ui.controls.resolveView(vid);
+        if (!r) return false;
+        var shown = ui.panels.list().some(function (q) { return q.viewId === r.view; });
+        var o = window.__hemo.store.viewOpts[r.view] || {}, k;
+        for (k in (r.opts || {})) if (o[k] !== r.opts[k]) return false;
+        return shown;
+      }, v);
+      if (!ok) lookBad.push(p.name + '：' + v);
+    }
+  }
+  check(!lookBad.length, '病態のカードの「…を見る」で、その図が出る（別名を含む）' + (lookBad.length ? '：' + lookBad.slice(0, 6).join('／') : ''));
+  check(!chipBad.length, '病態のカードの札に英字のキーが出ていない' + (chipBad.length ? '：' + chipBad.slice(0, 6).join('／') : ''));
+  check(!P.errors.length, 'この確認のあいだ、コンソールのエラーが無い' + (P.errors.length ? '：' + P.errors.slice(0, 3).join(' | ') : ''));
+  await P.close();
+}
+
 /* ---------- 走らせる ---------- */
 
 (async function main() {
@@ -1150,6 +1300,7 @@ async function testEqual(browser) {
     if (want('hot')) await testHot(browser);
     if (want('long')) await testLong(browser);
     if (want('equal')) await testEqual(browser);
+    if (want('refs')) await testRefs(browser);
   } catch (e) {
     console.log('  NG   途中で止まりました：' + (e && e.stack || e));
     failures.push('途中で止まった：' + (e && e.message || e));
