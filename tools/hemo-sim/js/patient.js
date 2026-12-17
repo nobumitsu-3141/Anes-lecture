@@ -1032,7 +1032,7 @@
     ras: ['体血管抵抗（細動脈の抵抗）', 'mmHg·秒/mL'], cas: ['動脈コンプライアンス', 'mL/mmHg'],
     rap: ['肺血管抵抗（肺細動脈の抵抗）', 'mmHg·秒/mL'], cap: ['肺動脈のコンプライアンス', 'mL/mmHg'],
     vu: ['無負荷血液量', 'mL'], as: ['大動脈弁狭窄のつまみ', '0〜1'], ms: ['僧帽弁狭窄のつまみ', '0〜1'],
-    mr: ['僧帽弁逆流のつまみ', '0〜1'], ar: ['大動脈弁逆流のつまみ', '0〜1'], cl: ['肺のコンプライアンス', 'mL/cmH₂O']
+    mr: ['僧帽弁逆流のつまみ', '0〜2.5'], ar: ['大動脈弁逆流のつまみ', '0〜2.5'], cl: ['肺のコンプライアンス', 'mL/cmH₂O']
   };
   function now() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
 
@@ -1091,7 +1091,8 @@
         eesLv: [0.15 * base.eesLv, 4 * base.eesLv], stiffLv: [0.3, 5], eesRv: [0.15 * base.eesRv, 5 * base.eesRv],
         ras: [0.15 * base.ras, 6 * base.ras], cas: [0.2 * base.cas, 5 * base.cas], rap: [0.3 * base.rap, 20 * base.rap],
         cap: [0.15 * base.cap, 5 * base.cap], vu: [0.35 * base.tbv, base.tbv - 400 * sc.k],
-        as: [0.02, 1], ms: [0.02, 1], mr: [0.01, 1], ar: [0.01, 1]
+        // 逆流は 60〜80 mL の入力に合わせられるよう 2.5 まで（第 5 回の修正 F5。1 では頭打ちになった）
+        as: [0.02, 1], ms: [0.02, 1], mr: [0.01, 2.5], ar: [0.01, 2.5]
       };
       if (free.eesLv && V.eesLvInit) p.eesLv = clamp(V.eesLvInit, bnd.eesLv[0], bnd.eesLv[1]);
       if (free.ras && V.map != null && V.rap != null && V.co != null && V.co > 0.5) p.ras = clamp((V.map - V.rap) / (V.co / LPM) - p.rvs, bnd.ras[0], bnd.ras[1]);
@@ -1717,7 +1718,8 @@
         var valve = k === 'as' || k === 'ms' || k === 'mr' || k === 'ar';
         atBounds.push({ key: k, side: side, valve: valve });
         if (valve) {
-          warnings.push({ level: '注意', text: (PINFO[k] ? PINFO[k][0] : k) + 'が' + (side === 'hi' ? '上限の 1（モデルで表せる最も重い程度）' : '下限（ほぼ弁膜症なし）') + 'に達しました。' + (side === 'hi' ? 'これより重い弁膜症はモデルでは表せません。' : '') + '弁の目標が合っていれば問題ありませんが、合っていなければ入力を確かめてください。' });
+          // 上限はつまみごとに違う（狭窄 1、逆流 2.5。第 5 回の修正 F5）ので、実際の値を書く
+          warnings.push({ level: '注意', text: (PINFO[k] ? PINFO[k][0] : k) + 'が' + (side === 'hi' ? '上限の ' + fx(b[1], 1) + '（モデルで表せる最も重い程度）' : '下限（ほぼ弁膜症なし）') + 'に達しました。' + (side === 'hi' ? 'これより重い弁膜症はモデルでは表せません。' : '') + '弁の目標が合っていれば問題ありませんが、合っていなければ入力を確かめてください。' });
         } else {
           warnings.push({ level: '警告', text: (PINFO[k] ? PINFO[k][0] : k) + 'が、合わせ込みで動かせる範囲の' + (side === 'lo' ? '下' : '上') + 'の端に当たりました。このパラメータは入力から決めきれていません（同定できない）。入力どうしの矛盾や推定値の誤差を、このパラメータが吸収している可能性があるので、値をそのまま病態として読まないでください。「収束した」とはしません。' +
             (!sc.fromInputs && (k === 'vu' || k === 'eesLv' || k === 'stiffLv') ? '身長・体重が無いと基準の体格（70 kg）のまま合わせるので、大きな心臓や多い血液量を表しきれないことがあります。身長・体重を入れてください。' : '') });

@@ -349,12 +349,18 @@
   }
   function resetView(S, env) { var p = presetOf(env); startAnim(S, { az: p.az, el: p.el, zoom: 1 }); }
 
+  /* 動いている間（視点の移り変わり・軌跡・待ちの印）の次のコマを頼む。
+   * 再生中と落ち着かせている最中は、画面の描画の繰り返しが毎コマ（落ち着かせている最中は 3 コマに 1 回）
+   * 全部の図を描くので頼まない（頼むと同じコマで全部の図を 2 回描くことになる）。
+   * 止めているときだけ app.redraw() を頼む。パネルごとに描き直す入口は画面の側にまだ無い。 */
   var redrawQueued = false;
   function queueRedraw(env) {
     if (redrawQueued || env.exporting || typeof requestAnimationFrame === 'undefined') return;
     redrawQueued = true;
     requestAnimationFrame(function () {
       redrawQueued = false;
+      var st = env.store || {};
+      if (st.running || (st.busy && st.busy.kind === 'settle')) return;
       if (env.app && env.app.redraw) env.app.redraw();
     });
   }

@@ -53,7 +53,10 @@
   function clone(st) {
     var c = newState(), n;
     assign(c.params, st.params); assign(c.o2, st.o2); assign(c.on, st.on); assign(c.counts, st.counts);
-    for (n in st.mods) c.mods[n] = { mul: assign({}, st.mods[n].mul), add: assign({}, st.mods[n].add) };
+    for (n in st.mods) {
+      c.mods[n] = { mul: assign({}, st.mods[n].mul), add: assign({}, st.mods[n].add) };
+      if (st.mods[n].cap) c.mods[n].cap = assign({}, st.mods[n].cap);
+    }
     c.preset = st.preset ? { id: st.preset.id, level: st.preset.level } : null;
     return c;
   }
@@ -118,7 +121,11 @@
     var lv = fin(level) ? level : (fin(st.on[it.id]) ? st.on[it.id] : (fin(it.defaultLevel) ? it.defaultLevel : 0));
     lv = clamp(lv, 0, Math.max(0, n - 1));
     var one = (it.levels || [])[lv] || it;        // 段階を持たない介入は、直下の mul・add を使う
-    st.mods[it.name] = { mul: assign({}, one.mul), add: assign({}, one.add) };
+    var mod = { mul: assign({}, one.mul), add: assign({}, one.add) };
+    // cap：この介入で上げてよい上限（例：アトロピンの心拍数）。計算の側（Sim.effective）が、
+    // 上乗せのあとの値が上限を超えたら「上限」か「上乗せの前の値」の大きいほうへ戻す
+    if (one.cap) mod.cap = assign({}, one.cap);
+    st.mods[it.name] = mod;
     st.on[it.id] = lv;
     return st;
   }

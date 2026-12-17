@@ -105,6 +105,17 @@
     return { f: f, zero: (lo + hi) / 2, plateau: f(GRID_LO), rvrMin: g.rvr / MLS, co: co, rap: pt.rap };
   }
 
+  /* 古典的な線は計算の値（HemoEq.guyton2d().classic。同じ式で、いまの平衡点を通る）を使う。
+   * classic が無い（古い計算）か形が合わないときだけ、上の classicOf で代える。
+   * plateau は図の表の左端（GRID_LO）での高さにそろえる（classic.plateau は −30 mmHg での値）。 */
+  function classicFor(g, pt) {
+    var c = g && g.classic;
+    if (c && typeof c.f === 'function' && fin(c.zeroRap) && fin(c.rap) && fin(c.co) && fin(g.rvr) && g.rvr > 0) {
+      return { f: c.f, zero: c.zeroRap, plateau: c.f(GRID_LO), rvrMin: g.rvr / MLS, co: c.co, rap: c.rap, fromCalc: true };
+    }
+    return classicOf(g, pt);
+  }
+
   // 静脈還流曲線を固定の格子で表にする（曲線か平衡点が差し替わったときだけ）
   function vrTable(cl) {
     if (!cl) return null;
@@ -307,7 +318,7 @@
     /* --- 表の作り直し（差し替わったときだけ） --- */
     if (S.gObj !== g || S.gRap !== (pt && pt.rap) || S.gCo !== (pt && pt.co)) {
       S.gObj = g; S.gRap = pt && pt.rap; S.gCo = pt && pt.co;
-      S.cl = classicOf(g, pt);
+      S.cl = classicFor(g, pt);
       S.vrT = vrTable(S.cl);
       S.knee = g ? kneeOf(g.raPosOf) : 0;
     }
@@ -326,7 +337,7 @@
       var se = s && s.eq;
       if (c.src !== se) {
         c.src = se;
-        c.cl = se ? classicOf(se.guyton, se.point) : null;
+        c.cl = se ? classicFor(se.guyton, se.point) : null;
         c.vrT = vrTable(c.cl);
         c.slT = se && se.surface && se.point ? sliceTable(se.surface, se.point.rap) : null;
         var sp = se && se.curve && se.curve.points;
@@ -739,6 +750,6 @@
     },
     draw: draw,
     // 試験のために内部の状態を読めるようにしておく（読むだけ。画面からは使わない）
-    debug: { state: function () { return lastState; }, classicOf: classicOf }
+    debug: { state: function () { return lastState; }, classicOf: classicOf, classicFor: classicFor }
   });
 })();

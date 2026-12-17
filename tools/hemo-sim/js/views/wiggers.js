@@ -271,6 +271,10 @@
     var key = w;
     var list = S.beats || (S.beats = []);
     if (list.length && list[list.length - 1].w === key) return;
+    // 2 拍は隣り合う拍だけを並べる。間の拍を描かずに進んだとき（落ち着かせた・まとめて進めた・図を隠していた）は
+    // 継ぎ目で圧と容量が段になるので、前の拍を捨てて次の拍を待つ
+    var last = list.length ? list[list.length - 1] : null;
+    if (last && !(fin(last.idx) && fin(b.beatIndex) && b.beatIndex === last.idx + 1)) list.length = 0;
     list.push({ w: w, T: fin(b.T) ? b.T : null, vt: b.valveT || null, hr: b.hr, idx: b.beatIndex });
     if (list.length > 2) list.shift();
     S.cache = {};

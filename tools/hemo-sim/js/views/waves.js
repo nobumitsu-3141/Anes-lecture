@@ -303,6 +303,22 @@
       }
       ctx.restore();
     }
+    // 狭い幅（右端の外に名前を出せない）では、線の名前を右端の内側に描くと波形を隠すので、
+    // 名前だけの凡例を図の上の行に出す（行が図の高さの 22% を超えるときは従来どおり右端の内側）
+    var nameLegend = false;
+    if (tiny && !outside) {
+      ctx.save();
+      var nf = plot.fz(env.fs * 0.92), nRowH = Math.max(env.fs * 1.5, nf * 1.4), nAvail = env.w - env.fs * 6;
+      ctx.font = nf + 'px ' + plot.FONT_UI;
+      var nRows = 1, nx = 0;
+      legend.forEach(function (it) {
+        var wI = env.fs * 2.0 + env.fs * 0.5 + ctx.measureText(it.text).width + env.fs * 1.5;
+        if (nx + wI > nAvail && nx > 0) { nRows++; nx = 0; }
+        nx += wI;
+      });
+      ctx.restore();
+      nameLegend = nRows * nRowH <= env.h * 0.22;
+    }
     // 縦軸の名前が図の高さに入らないときは短くする
     var yLab = zoom && !tiny ? '圧（mmHg、心房圧に合わせて拡大）' : '圧（mmHg）';
     ctx.save(); ctx.font = plot.fz(env.fs * 0.95) + 'px ' + plot.FONT_UI;
@@ -313,7 +329,7 @@
       w: env.w, h: env.h, theme: th, fs: env.fs, lw: env.lw,
       x: { min: -seconds, max: 0, label: tiny ? '時間（秒。右端がいま）' : '時間（秒。シミュレーターの時間、右端がいま）' },
       y: { min: yLo, max: yHi, label: yLab, short: 'mmHg' },
-      legend: useLegend ? legend : [], legendPos: 'top',     // 小さな図では凡例を省き、線の右端の名前で読む
+      legend: useLegend || nameLegend ? legend : [], legendPos: 'top',     // 小さな図では値を省き、名前だけの凡例（入らなければ線の右端の名前）で読む
       title: title,
       padRight: outside ? labW + lf * 0.6 : 0
     });
@@ -420,7 +436,7 @@
       if (fin(lp)) ends.push({ y: lp, text: '胸腔内圧', color: th.air });
     }
     p.unclip();
-    p.endLabels(ends, { inside: !outside, size: lf });
+    if (!nameLegend || p.legendDropped) p.endLabels(ends, { inside: !outside, size: lf });
 
     /* 左上の札。
      *   陽圧換気で読めるとき：「脈圧変動 ○%」
