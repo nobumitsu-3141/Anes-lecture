@@ -1,0 +1,461 @@
+/* 用語集
+ *
+ *   term 日本語の見出し、en 英語のフルスペル、abbr 略語（無ければ空文字）、
+ *   text 1〜2 文の説明、see 出典の id の配列（定義や数値に出典が要るものだけ）。
+ *
+ * 数値を書くのは、文献確認で確かめられたものだけ。
+ * モデルの都合で決めた値は「モデルの仮定」と明記する。
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    root.HemoContent = root.HemoContent || {};
+    factory(root);
+    module.exports = root.HemoContent;
+  } else {
+    root.HemoContent = root.HemoContent || {};
+    factory(root);
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function (root) {
+  'use strict';
+
+  root.HemoContent.glossary = [
+    /* ---- 圧・容量・流れの基本 ---- */
+    {
+      term: '圧', en: 'pressure', abbr: '',
+      text: '単位面積あたりに血液が壁を押す力。このアプリでは水銀柱ミリメートル（mmHg）で表し、気道と胸腔の入力だけ水柱センチメートル（cmH₂O）を使う。1 mmHg は 1.36 cmH₂O にあたる。',
+      see: []
+    },
+    {
+      term: '容量', en: 'volume', abbr: '',
+      text: 'その部屋や血管に入っている血液の体積（mL）。このモデルは心臓 4 室と体循環・肺循環の動脈と静脈の計 8 か所の容量を追いかける。',
+      see: []
+    },
+    {
+      term: '流量', en: 'flow', abbr: '',
+      text: '単位時間に通る血液の量。計算の内部では 1 秒あたりのミリリットル（mL/秒）、画面の指標では 1 分あたりのリットル（L/分）で表す。',
+      see: []
+    },
+    {
+      term: '抵抗', en: 'resistance', abbr: '',
+      text: '流れにくさ。圧の差を流量で割った値で、同じ圧の差でも抵抗が大きいほど流量は少ない。臨床では dyn·秒/cm⁵ や Wood 単位も使う。',
+      see: []
+    },
+    {
+      term: 'エラスタンス', en: 'elastance', abbr: '',
+      text: '容量を 1 増やしたときに圧がどれだけ上がるかを表す硬さ（mmHg/mL）。大きいほど硬い。',
+      see: []
+    },
+    {
+      term: 'コンプライアンス', en: 'compliance', abbr: '',
+      text: 'エラスタンスの逆数で、圧を 1 上げたときにどれだけ容量が増えるかを表す（mL/mmHg）。大きいほどよく伸びる。',
+      see: []
+    },
+    {
+      term: '負荷血液量', en: 'stressed blood volume', abbr: '',
+      text: '血管の壁を内側から押し広げていて、圧を生んでいる分の血液量。流れを決めるのはこの分で、全血液量の 3 割ほどとされる。',
+      see: ['magder2016', 'maas2012c']
+    },
+    {
+      term: '無負荷血液量', en: 'unstressed blood volume', abbr: '',
+      text: '血管を満たしてはいるが壁を押し広げていない分の血液量。静脈が収縮するとこの分が負荷血液量に移り、輸血をしなくても充満圧が上がる。',
+      see: ['magder2016']
+    },
+    {
+      term: '平均体血管充満圧', en: 'mean systemic filling pressure', abbr: 'MSFP',
+      text: '心臓を止めて体循環の圧が落ち着いたと仮定したときの圧で、負荷血液量を体循環のコンプライアンスで割った値にあたる。心臓手術後のヒトでは 15〜30 mmHg 台の報告がある。',
+      see: ['maas2009', 'maas2012c', 'sunagawa2017']
+    },
+    {
+      term: '平均循環充満圧', en: 'mean circulatory filling pressure', abbr: '',
+      text: '体循環と肺循環を合わせて心臓を止めたときに、すべての圧がそろう値。このアプリは心腔の硬さと心膜も含めて数値的に求めている。',
+      see: ['sunagawa2017']
+    },
+    {
+      term: '静脈還流', en: 'venous return', abbr: '',
+      text: '末梢から右房へ戻ってくる血液の流量。定常状態では心拍出量と等しくなる。',
+      see: ['sunagawa2017']
+    },
+    {
+      term: '静脈還流抵抗', en: 'resistance to venous return', abbr: '',
+      text: '還流量を決める見かけの抵抗で、実在する 1 本の抵抗ではなく、血管の抵抗とコンプライアンスから組み立てた数式上の量。',
+      see: ['sunagawa2017', 'beard2011']
+    },
+    {
+      term: '静脈還流平面', en: 'venous return surface', abbr: '',
+      text: '右房圧と左房圧を横の 2 軸、流量を縦軸にとったとき、血管の性質と負荷血液量で決まる 1 枚の平面。右房圧も左房圧も上がるほど還流は減る。',
+      see: ['uemura2004', 'sunagawa2017']
+    },
+    {
+      term: '統合心拍出量曲線', en: 'integrated cardiac output curve', abbr: '',
+      text: '左心と右心が同じ流量を出すという条件のもとで、前負荷に応じて心臓が出せる流量を結んだ曲線。原法では左右の心拍出量曲線を対数関数で表している。',
+      see: ['uemura2005', 'sunagawa2017']
+    },
+    {
+      term: '循環平衡', en: 'circulatory equilibrium', abbr: '',
+      text: '静脈還流平面と統合心拍出量曲線が交わる点。そこで右房圧・左房圧・心拍出量が同時に決まる。',
+      see: ['uemura2004', 'uemura2005']
+    },
+
+    /* ---- 心臓の性質 ---- */
+    {
+      term: '前負荷', en: 'preload', abbr: '',
+      text: '心室が収縮を始める直前の広がり具合。このアプリでは拡張末期の容量と圧で表す。還流の結果として決まる量であって、直接設定するつまみではない。',
+      see: ['sunagawa2017']
+    },
+    {
+      term: '後負荷', en: 'afterload', abbr: '',
+      text: '心室が血液を押し出すときに逆らう負荷。圧容積ループの上では実効動脈エラスタンスの線で表す。',
+      see: ['kelly1992', 'sunagawa1983']
+    },
+    {
+      term: '収縮性', en: 'contractility', abbr: '',
+      text: '前負荷や後負荷が同じでも変わりうる、心筋そのものの収縮の強さ。圧容積の枠組みでは収縮末期エラスタンスで表す。',
+      see: ['sunagawa1983']
+    },
+    {
+      term: '収縮末期圧容積関係', en: 'end-systolic pressure-volume relationship', abbr: 'ESPVR',
+      text: '負荷を変えて得た収縮末期の点がほぼ乗る直線。その傾きが収縮末期エラスタンスで、収縮の強さの指標になる。',
+      see: ['sunagawa1983', 'chen2001']
+    },
+    {
+      term: '収縮末期エラスタンス', en: 'end-systolic elastance', abbr: 'Ees',
+      text: '収縮末期圧容積関係の傾き（mmHg/mL）。健常成人の報告値には幅があり、総説では約 2.3 ± 1.0 mmHg/mL と示されている。',
+      see: ['chantler2008', 'chen2001']
+    },
+    {
+      term: '拡張末期圧容積関係', en: 'end-diastolic pressure-volume relationship', abbr: 'EDPVR',
+      text: '拡張期に心室が広がるときの圧と容量の関係で、容量が増えるほど圧が急に上がる曲線。心膜や右室からの外からの拘束でも上下にずれる。',
+      see: ['alderman1976', 'klotz2006']
+    },
+    {
+      term: '実効動脈エラスタンス', en: 'effective arterial elastance', abbr: 'Ea',
+      text: '収縮末期圧を 1 回拍出量で割った値（mmHg/mL）。動脈側の負荷を 1 つの数にまとめたもので、抵抗だけでなく拍動性の負荷も含む。',
+      see: ['kelly1992', 'chantler2008']
+    },
+    {
+      term: '心室動脈連関', en: 'ventricular-arterial coupling', abbr: '',
+      text: '心室の収縮の強さと動脈側の負荷の釣り合い。実効動脈エラスタンスと収縮末期エラスタンスの比で表し、健常者では狭い範囲に保たれる。',
+      see: ['sunagawa1983', 'chantler2008']
+    },
+    {
+      term: '圧容積面積', en: 'pressure-volume area', abbr: 'PVA',
+      text: '圧容積ループと収縮末期・拡張末期の関係で囲まれる面積で、1 拍で使う力学的エネルギーにあたる。1 拍あたりの心筋酸素消費量と直線関係にある。',
+      see: ['suga1979', 'khalafbeigui1979', 'takaoka1993']
+    },
+    {
+      term: '1 回仕事量', en: 'stroke work', abbr: '',
+      text: '圧容積ループが囲む面積で、1 拍で心室が外へ行った仕事。圧容積面積のうち、実際に血液を動かした分にあたる。',
+      see: ['suga1979']
+    },
+    {
+      term: '1 回拍出量', en: 'stroke volume', abbr: 'SV',
+      text: '1 拍で心室から出る血液の量。拡張末期容量と収縮末期容量の差で表す量と、弁を正味で通った前向きの量は、弁逆流があると一致しない。',
+      see: ['zoghbi2017']
+    },
+    {
+      term: '駆出率', en: 'ejection fraction', abbr: 'EF',
+      text: '1 回拍出量を拡張末期容量で割った割合。心エコーでの健常男性の平均は 62%（おおよそ 52〜72%）と報告されている。',
+      see: ['lang2015', 'kawelboehm2025']
+    },
+    {
+      term: '拡張末期容量', en: 'end-diastolic volume', abbr: 'EDV',
+      text: '収縮が始まる直前の心室の容量。心エコーと心臓 MRI では値がずれ、二次元心エコーは MRI より小さく出る。',
+      see: ['lang2015', 'dorosz2012', 'kawelboehm2025']
+    },
+    {
+      term: '収縮末期容量', en: 'end-systolic volume', abbr: 'ESV',
+      text: '収縮が終わった時点の心室の容量。収縮末期の圧とともに、収縮末期圧容積関係の上の 1 点を与える。',
+      see: ['lang2015']
+    },
+    {
+      term: '心房収縮', en: 'atrial contraction', abbr: '',
+      text: '拡張期の終わりに心房が収縮して心室の充満を助ける働き。正常では 1 回拍出量の 16 ± 8%、肥大型心筋症では 31 ± 18% を占めたと報告されている。',
+      see: ['bonow1983']
+    },
+    {
+      term: '心房細動', en: 'atrial fibrillation', abbr: 'AF',
+      text: '心房の有効な収縮が失われ、心室の間隔が不規則になる調律。平均の心拍数が同じでも、間隔が不規則なだけで心拍出量が約 15% 低かったという報告がある。',
+      see: ['clark1997', 'bonow1983']
+    },
+    {
+      term: '心室間の相互依存', en: 'ventricular interdependence', abbr: '',
+      text: '左右の心室が中隔と心膜を介して互いの広がりを制限し合う関係。肺を経由して前の拍の影響が伝わる直列の経路と、その場で伝わる直接の経路がある。',
+      see: ['maughan1987', 'slinker1986', 'hamzaoui2013']
+    },
+    {
+      term: '心室中隔', en: 'interventricular septum', abbr: '',
+      text: '左右の心室を隔てる壁。摘出イヌ心の実測では自由壁よりはるかに硬く、右室の圧が上がると左室側へ寄って左室の充満を妨げる。',
+      see: ['maughan1987', 'konstantinides2019']
+    },
+    {
+      term: '心膜', en: 'pericardium', abbr: '',
+      text: '心臓を包む袋。4 室の合計容量が増えると急に圧が立ち上がり、心室の拡張を外から制限する。心嚢液がたまると同じ容量でも圧が高くなる。',
+      see: ['adler2015', 'slinker1986']
+    },
+    {
+      term: '奇脈', en: 'pulsus paradoxus', abbr: '',
+      text: 'ふだんの呼吸で、吸気のときに収縮期血圧が 10 mmHg を超えて下がること。心タンポナーデでは心室間の相互依存と胸腔内圧の伝達が関わる。',
+      see: ['hamzaoui2013', 'adler2015', 'kearns2018']
+    },
+    {
+      term: '心タンポナーデ', en: 'cardiac tamponade', abbr: '',
+      text: '心膜腔の圧が上がり、心室が広がれなくなった状態。心腔内の拡張期圧がそろい（指針では通常 15〜30 mmHg）、1 回拍出量と心拍出量が下がる。',
+      see: ['adler2015', 'kearns2018']
+    },
+    {
+      term: '弛緩', en: 'relaxation', abbr: '',
+      text: '収縮したあと心筋がゆるむ過程。頻脈で拡張期が短くなると弛緩が終わり切らないうちに充満が始まり、拡張期圧が上がる。この頻脈での変化を実験で示した研究は、イヌの左脚ブロックのモデルによるもので、ヒトでの一般則としては確認できていない。',
+      see: ['andersen2020']
+    },
+
+    /* ---- 血行動態の指標 ---- */
+    {
+      term: '中心静脈圧', en: 'central venous pressure', abbr: 'CVP',
+      text: '大静脈・右房の圧。右心カテーテルの基準範囲は右房圧 2〜6 mmHg とされる。値が低いこと自体は輸液が必要という意味ではない。',
+      see: ['humbert2022', 'chaves2024']
+    },
+    {
+      term: '肺動脈楔入圧', en: 'pulmonary artery wedge pressure', abbr: 'PAWP',
+      text: 'カテーテルの先端で肺動脈をふさいで測る、左房圧の代用となる圧。基準は 15 mmHg 以下で、ふつう呼気終末で読む。',
+      see: ['humbert2022', 'levarge2014']
+    },
+    {
+      term: '体血管抵抗', en: 'systemic vascular resistance', abbr: 'SVR',
+      text: '平均動脈圧と右房圧の差を心拍出量で割った値。このアプリでは dyn·秒/cm⁵ で表示する（1 Wood 単位 ＝ 80 dyn·秒/cm⁵）。',
+      see: []
+    },
+    {
+      term: '肺血管抵抗', en: 'pulmonary vascular resistance', abbr: 'PVR',
+      text: '平均肺動脈圧と楔入圧の差を心拍出量で割った値。指針の基準範囲は 0.3〜2.0 Wood 単位で、肺の膨らませ方でも変わる。',
+      see: ['humbert2022', 'hakim1982']
+    },
+    {
+      term: '肺高血圧', en: 'pulmonary hypertension', abbr: 'PH',
+      text: '安静時の平均肺動脈圧が 20 mmHg を超える状態。健常者の安静時の平均肺動脈圧は 14.0 ± 3.3 mmHg と報告されている。',
+      see: ['humbert2022', 'kovacs2009']
+    },
+    {
+      term: '脈圧変動', en: 'pulse pressure variation', abbr: 'PPV',
+      text: '陽圧換気の 1 呼吸のあいだに脈圧が何パーセント揺れるかを表す指標。輸液反応性の閾値はメタ解析で平均 11.5%、単一研究では 13% と報告されている。',
+      see: ['michard2000', 'chaves2024', 'debacker2005']
+    },
+    {
+      term: '1 回拍出量変動', en: 'stroke volume variation', abbr: 'SVV',
+      text: '同じく 1 呼吸のあいだの 1 回拍出量の揺れ。自発呼吸、不整脈、小さい 1 回換気量などの条件では当てにならない。',
+      see: ['chaves2024', 'monnet2016', 'debacker2005']
+    },
+    {
+      term: '冠灌流圧', en: 'coronary perfusion pressure', abbr: 'CPP',
+      text: '冠血流を押す圧の差。このアプリは「大動脈拡張期圧 − 左室拡張末期圧」を目安として表示する。この式そのものを明記した指針は確認できておらず、拡張期の圧の差という考え方に基づく目安として扱う。',
+      see: ['hoffman2014', 'duncker2015']
+    },
+    {
+      term: '心内膜下の需給の比', en: 'subendocardial viability ratio', abbr: 'SEVR',
+      text: '拡張期圧時間係数を収縮期圧時間係数で割った値で、心内膜下の酸素の供給と需要の釣り合いの目安。肥大のない心臓では 0.45 未満、動脈血酸素含量を掛けた補正値では 9 未満で虚血の可能性が高いとされる。',
+      see: ['hoffman2014', 'salvi2021']
+    },
+    {
+      term: '拡張期圧時間係数', en: 'diastolic pressure-time index', abbr: 'DPTI',
+      text: '拡張期に、大動脈圧が左室圧を上回っている分の時間積分（mmHg·秒）。心内膜下へ血液を送る側の大きさを表す。',
+      see: ['hoffman2014', 'salvi2021']
+    },
+    {
+      term: '収縮期圧時間係数', en: 'systolic pressure-time index', abbr: 'SPTI',
+      text: '収縮期の左室圧の時間積分（mmHg·秒）。心筋が酸素を使う側の大きさを表し、張力時間係数に由来する。',
+      see: ['hoffman2014']
+    },
+    {
+      term: '圧受容器反射', en: 'baroreflex', abbr: '',
+      text: '動脈圧の低下を感じて交感神経が働き、心拍数・収縮性・血管抵抗を上げ、静脈の無負荷容量を減らす仕組み。全身麻酔中は心拍の反射の感度が覚醒時の 3〜5 割程度まで下がる。',
+      see: ['umehara2006', 'nagasaki2001', 'ebert1992', 'sakamoto2011']
+    },
+
+    /* ---- 換気 ---- */
+    {
+      term: '呼気終末陽圧', en: 'positive end-expiratory pressure', abbr: 'PEEP',
+      text: '呼気の終わりにも気道に残しておく陽圧。肺の気量を増やし、胸腔内圧と肺血管抵抗を上げる方向に働く。',
+      see: ['jellinek2000', 'berger2016', 'fougeres2010']
+    },
+    {
+      term: '内因性 PEEP', en: 'intrinsic positive end-expiratory pressure', abbr: '',
+      text: '呼気の時間が足りず肺の気量が戻りきらないために、設定した値を超えて残る呼気終末の圧。気道抵抗が高いときや呼吸数が多いときに生じる。',
+      see: []
+    },
+    {
+      term: '経肺圧', en: 'transpulmonary pressure', abbr: '',
+      text: '気道内圧と胸腔内圧の差で、肺そのものを広げている圧。気道内圧のうちどれだけが肺にかかるかは、肺と胸壁のエラスタンスの関係で決まる。',
+      see: ['gattinoni2019', 'akoumianaki2014']
+    },
+    {
+      term: '駆動圧', en: 'driving pressure', abbr: '',
+      text: 'プラトー圧から呼気終末陽圧を引いた圧で、1 回換気量を呼吸器系コンプライアンスで割った値に等しい。',
+      see: ['amato2015']
+    },
+    {
+      term: 'プラトー圧', en: 'plateau pressure', abbr: '',
+      text: '吸気を止めて流れがなくなったときの気道内圧で、肺胞の圧に近い値。気道抵抗による分を含まない。',
+      see: ['amato2015']
+    },
+    {
+      term: '胸腔内圧', en: 'intrathoracic pressure', abbr: '',
+      text: '胸膜腔の圧。心臓と肺血管はこの圧の中にあるため、陽圧換気で上がると右房の経壁圧が下がり、静脈還流が減る。食道内圧がその代用になる。',
+      see: ['pinsky1984', 'akoumianaki2014', 'jellinek2000']
+    },
+    {
+      term: '呼吸器系コンプライアンス', en: 'respiratory system compliance', abbr: '',
+      text: '肺と胸壁を直列につないだときの伸びやすさ。麻酔・筋弛緩下の正常成人では呼吸器系のエラスタンスが約 15 cmH₂O/L（肺 9.3、胸壁 5.6）と報告されている。',
+      see: ['pelosi1995', 'pelosi1999']
+    },
+    {
+      term: '気腹', en: 'pneumoperitoneum', abbr: '',
+      text: '腹腔鏡手術で腹腔に気体を入れて圧を上げること。腹腔内圧 14 mmHg では平均動脈圧が約 35% 上がり、心係数が約 20% 下がったという報告がある。',
+      see: ['joris1993']
+    },
+
+    /* ---- 酸素 ---- */
+    {
+      term: '動脈血酸素含量', en: 'arterial oxygen content', abbr: 'CaO₂',
+      text: '動脈血 1 デシリットルに含まれる酸素の量（mL/dL）。ヘモグロビンと結びついた分と、血漿に溶けたわずかな分の和。',
+      see: ['collins2015', 'severinghaus1979']
+    },
+    {
+      term: '酸素運搬量', en: 'oxygen delivery', abbr: 'DO₂',
+      text: '1 分間に全身へ届く酸素の量（mL/分）で、全身への流量と動脈血酸素含量の積。流量・ヘモグロビン・飽和度のどれが欠けても下がる。',
+      see: ['ronco1993', 'shibutani1983']
+    },
+    {
+      term: '酸素消費量', en: 'oxygen consumption', abbr: 'VO₂',
+      text: '1 分間に体が使う酸素の量（mL/分）。全身麻酔の導入後は覚醒時より約 2 割下がったという小規模な報告がある。',
+      see: ['yarimizu2024', 'ronco1993']
+    },
+    {
+      term: '酸素摂取率', en: 'oxygen extraction ratio', abbr: 'ER',
+      text: '届いた酸素のうち組織が取り出した割合。運搬量が減ると摂取率を上げて消費量を保つが、重症患者で個別に求めた臨界の摂取率は約 0.6、最大は 0.74〜0.80 と報告されている。',
+      see: ['ronco1993']
+    },
+    {
+      term: '混合静脈血酸素飽和度', en: 'mixed venous oxygen saturation', abbr: 'SvO₂',
+      text: '肺動脈で測る静脈血の酸素飽和度で、正常範囲は総説では 65〜75%、ESC/ERS の肺高血圧の指針の表では 65〜80% とされる。値が正常や高値でも、組織の酸素不足は否定できない。',
+      see: ['svo2review2011', 'humbert2022', 'boulain2014']
+    },
+    {
+      term: '臨界の酸素運搬量', en: 'critical oxygen delivery', abbr: '',
+      text: 'これを下回ると酸素消費量が運搬量に依存し始める運搬量。重症患者で 3.8〜4.5 mL/分/kg、麻酔下のヒトで 330 mL/分/m²、意識のある健常者では 7.3 mL/分/kg まで下げても到達しなかったと報告されており、条件によって幅がある。',
+      see: ['ronco1993', 'shibutani1983', 'lieberman2000', 'weiskopf1998']
+    },
+    {
+      term: '供給依存', en: 'supply dependency', abbr: '',
+      text: '酸素の摂取率がそれ以上は上がらず、消費量が運搬量の増減にそのまま従う状態。このアプリでは摂取率が上限に達した時点から供給依存として扱う。',
+      see: ['ronco1993']
+    },
+    {
+      term: '酸素解離曲線', en: 'oxygen dissociation curve', abbr: '',
+      text: '酸素分圧と飽和度の関係を表すＳ字の曲線。このアプリは簡便式で計算しており、正常成人で飽和度 50% になる分圧は約 26 mmHg とされる。',
+      see: ['severinghaus1979', 'collins2015']
+    },
+
+    /* ---- 補助循環 ---- */
+    {
+      term: '体外式膜型人工肺', en: 'extracorporeal membrane oxygenation', abbr: 'ECMO',
+      text: '体外で血液に酸素を加えて戻す装置。静脈から脱血して動脈へ返す方式では左室の後負荷が増え、左室の働きが落ちることが、動物の実験で繰り返し示されている（ブタ：Ostadal 2018）。',
+      see: ['sakamoto2015', 'ostadal2018']
+    },
+    {
+      term: '左室補助人工心臓', en: 'left ventricular assist device', abbr: 'LVAD',
+      text: '左室から血液を抜いて大動脈へ送る装置。左室の負担を直接減らすので、圧容積面積が大きく下がる。',
+      see: ['kakino2017', 'kawashima2011', 'burkhoff2015']
+    },
+    {
+      term: '大動脈内バルーンパンピング', en: 'intra-aortic balloon pumping', abbr: 'IABP',
+      text: '下行大動脈のバルーンを拡張期に膨らませ、等容収縮のあいだにしぼませる補助。総説では心拍出量が 0.5〜1.0 L/分 増え、収縮期圧が最大で約 10% 下がるとされる。',
+      see: ['parissis2016', 'kawaguchi1999']
+    },
+
+    /* ---- 心エコーと測定 ---- */
+    {
+      term: '速度時間積分', en: 'velocity-time integral', abbr: 'VTI',
+      text: 'ドプラで測った血流速度を 1 拍ぶん時間で積分した長さ（cm）。流出路の断面積を掛けると 1 回拍出量になる。',
+      see: ['zoghbi2017']
+    },
+    {
+      term: 'E 波', en: 'early diastolic mitral inflow velocity', abbr: 'E',
+      text: '拡張早期に僧帽弁を通る血流の最高速度。左房と左室の圧の差と弛緩の速さを反映する。',
+      see: ['nagueh2025', 'nagueh1997']
+    },
+    {
+      term: 'e′（イー・プライム）', en: 'early diastolic mitral annular velocity', abbr: "e'",
+      text: '組織ドプラで測る僧帽弁輪の拡張早期の速度。2025 年版の指針では中隔側 6 cm/秒 以下、側壁側 7 cm/秒 以下を低下とする。',
+      see: ['nagueh2025']
+    },
+    {
+      term: '三尖弁逆流の最高流速', en: 'peak tricuspid regurgitation velocity', abbr: '',
+      text: '三尖弁逆流のジェットの最高速度。4 を掛けて 2 乗した値に右房圧を足すと肺動脈収縮期圧の推定になるが、侵襲的測定と 10 mmHg 以上ずれる例が約半数ある。',
+      see: ['mukherjee2025', 'fisher2009']
+    },
+    {
+      term: '下大静脈径', en: 'inferior vena cava diameter', abbr: '',
+      text: '下大静脈の太さと呼吸性の虚脱から右房圧を段階的に推定する指標。陽圧換気中は確実には推定できないと指針が述べている。',
+      see: ['mukherjee2025']
+    },
+    {
+      term: '三尖弁輪収縮期移動距離', en: 'tricuspid annular plane systolic excursion', abbr: 'TAPSE',
+      text: '三尖弁輪が収縮期にどれだけ心尖へ動くかの距離。平均 24 mm で、17 mm 未満が異常とされる。右室の長軸方向の動きだけを見ている点に限界がある。',
+      see: ['lang2015', 'mukherjee2025', 'tello2019']
+    },
+    {
+      term: '右室面積変化率', en: 'right ventricular fractional area change', abbr: 'FAC',
+      text: '右室の拡張末期と収縮末期の面積の差を拡張末期の面積で割った割合。平均 49%、35% 未満が異常とされる。',
+      see: ['lang2015', 'mukherjee2025']
+    },
+    {
+      term: '平均圧較差', en: 'mean pressure gradient', abbr: '',
+      text: '弁の前後の圧の差を、通過しているあいだで平均した値。高度の大動脈弁狭窄は最高流速 4 m/秒 以上または平均圧較差 40 mmHg 以上とされ、圧較差は流量にも左右される。',
+      see: ['baumgartner2017', 'otto2020']
+    },
+    {
+      term: '逆流量', en: 'regurgitant volume', abbr: '',
+      text: '1 拍のあいだに弁を逆向きに通った血液の量。高度の僧帽弁逆流・大動脈弁逆流は 60 mL 以上、高度の三尖弁逆流は 45 mL 以上が目安とされる。',
+      see: ['zoghbi2017', 'otto2020']
+    },
+    {
+      term: '熱希釈法', en: 'thermodilution', abbr: '',
+      text: '冷たい液体を注入して温度の変化から心拍出量を測る方法。三尖弁逆流があると低く出ることがある。',
+      see: ['cigarroa1989']
+    },
+    {
+      term: '平均動脈圧', en: 'mean arterial pressure', abbr: 'MAP',
+      text: '1 拍のあいだで平均した動脈圧。カフの値から「拡張期圧 ＋ 脈圧 ÷ 3」で推定すると、波形の積分値より 5 mmHg ほど低く出る傾向がある。',
+      see: ['grillo2020', 'sessler2019']
+    },
+    {
+      term: '動脈コンプライアンス', en: 'total arterial compliance', abbr: '',
+      text: '大動脈を含む動脈系の伸びやすさ（mL/mmHg）。1 回拍出量を脈圧で割った値が近似になる。',
+      see: ['chemla1998']
+    },
+    {
+      term: '脈圧', en: 'pulse pressure', abbr: 'PP',
+      text: '収縮期血圧と拡張期血圧の差。1 回拍出量が多いほど、動脈コンプライアンスが小さいほど大きくなる。',
+      see: ['chemla1998']
+    },
+    {
+      term: '心拍出量', en: 'cardiac output', abbr: 'CO',
+      text: '1 分間に心臓が送り出す血液量（L/分）。右心カテーテルの基準範囲は 4〜8 L/分 とされる。非侵襲の測定器は誤差率が大きい。',
+      see: ['humbert2022', 'joosten2017']
+    },
+    {
+      term: '心係数', en: 'cardiac index', abbr: 'CI',
+      text: '心拍出量を体表面積で割った値（L/分/m²）。基準範囲は 2.5〜4.0 とされる。',
+      see: ['humbert2022']
+    },
+    {
+      term: '敗血症性ショック', en: 'septic shock', abbr: '',
+      text: '感染により血管が広がり、輸液だけでは血圧が保てなくなった状態。昇圧薬を使うときの平均動脈圧の初期目標は 65 mmHg とされている。',
+      see: ['evans2021', 'persichini2012']
+    },
+    {
+      term: '術中低血圧', en: 'intraoperative hypotension', abbr: '',
+      text: '手術中に血圧が下がること。平均動脈圧 60〜70 mmHg 未満が、心筋障害・急性腎障害・死亡と関連すると合意声明が述べている。',
+      see: ['sessler2019']
+    }
+  ];
+});

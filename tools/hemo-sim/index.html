@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>循環シミュレーター</title>
-<meta name="claude:search" content="麻酔科の講義で使う教育用の循環シミュレーターです。心臓と血管のモデルを動かしながら、圧容量ループや圧の波形、循環平衡の図で、前負荷・後負荷・収縮性・血液量・換気の影響を見られます。つまみや病態のボタンで条件を変え、状態を記録して重ね描きで比べられます。ふだんのバイタルや心エコーの数値から、その状態に近いモデルを作ることもできます。治療を決める道具ではありません。">
+<meta name="claude:search" content="麻酔科の講義で使う、教育用の循環シミュレーターです。心臓と血管のモデルを動かしながら、圧容量ループ・圧の波形・循環平衡の図で、前負荷・後負荷・収縮性・血液量・換気の影響を見られます。病態や介入のボタン、つまみ、ふだんのバイタルや心エコーの数値から状態を作り、記録して重ね描きで比べられます。白地に細い目盛りの計器のような画面に、最大 4 枚の図と、モニターのような数値の帯が並びます。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600&family=B612+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -26,42 +26,43 @@
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5v10M13 5v10"/></svg>
         <span class="label">一時停止</span>
       </button>
-      <div class="segmented" role="group" aria-label="速度">
-        <button class="btn" type="button" data-speed="0.25">×0.25</button>
-        <button class="btn" type="button" data-speed="0.5">×0.5</button>
-        <button class="btn" type="button" data-speed="1" aria-pressed="true">×1</button>
-        <button class="btn" type="button" data-speed="2">×2</button>
-        <button class="btn" type="button" data-speed="4">×4</button>
-      </div>
-      <button class="btn" id="btnBeat" type="button">1 拍進める</button>
-      <button class="btn" id="btnSettle" type="button">落ち着くまで進める</button>
-      <span class="state" id="busy" hidden aria-live="polite"></span>
+      <label class="select-wrap wide-only" title="速度">
+        <span class="sr-only">速度</span>
+        <select id="speedSel" class="select">
+          <option value="0.25">×0.25</option>
+          <option value="0.5">×0.5</option>
+          <option value="1">×1</option>
+          <option value="2">×2</option>
+          <option value="4">×4</option>
+        </select>
+      </label>
+      <button class="btn wide-only" id="btnBeat" type="button">1 拍進める</button>
+      <button class="btn wide-only progress" id="btnSettle" type="button"><span class="label">落ち着くまで進める</span></button>
+      <span class="sr-only" id="busy" aria-live="polite"></span>
+    </div>
+
+    <div class="group wide-only" role="group" aria-label="記録">
+      <button class="btn" id="btnSnap" type="button">記録</button>
+      <span id="snapSlots" class="snap-slots"></span>
+      <button class="btn" id="btnCompare" type="button">比較</button>
     </div>
 
     <div class="spacer"></div>
 
-    <div class="group" role="group" aria-label="記録">
-      <button class="btn" id="btnSnap" type="button">記録</button>
-      <button class="btn" id="btnCompare" type="button">比較</button>
-      <span id="snapChips" class="group"></span>
-    </div>
-
-    <span class="sep" aria-hidden="true"></span>
-
-    <div class="group" role="group" aria-label="表示の設定">
-      <div class="segmented" role="group" aria-label="図の枚数">
-        <button class="btn" type="button" data-layout-btn="1">1 枚</button>
-        <button class="btn" type="button" data-layout-btn="2">2 枚</button>
-        <button class="btn" type="button" data-layout-btn="4" aria-pressed="true">4 枚</button>
+    <div class="group" role="group" aria-label="表示">
+      <span class="mini-lab wide-only" aria-hidden="true">図</span>
+      <div class="segmented wide-only" role="group" aria-label="図の枚数">
+        <button class="btn" type="button" data-layout-btn="1" aria-label="図を 1 枚">1</button>
+        <button class="btn" type="button" data-layout-btn="2" aria-label="図を 2 枚">2</button>
+        <button class="btn" type="button" data-layout-btn="4" aria-label="図を 4 枚" aria-pressed="true">4</button>
       </div>
-      <div class="segmented" role="group" aria-label="配色">
-        <button class="btn" type="button" data-theme-btn="auto" aria-pressed="true">自動</button>
-        <button class="btn" type="button" data-theme-btn="light">明</button>
-        <button class="btn" type="button" data-theme-btn="dark">暗</button>
+      <button class="btn wide-only" id="btnReset" type="button">基準に戻す</button>
+      <div class="menu-anchor">
+        <button class="btn" id="btnMore" type="button" aria-expanded="false" aria-controls="moreMenu">その他
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
+        </button>
+        <div class="menu" id="moreMenu" hidden></div>
       </div>
-      <button class="btn" id="btnReset" type="button">基準に戻す</button>
-      <button class="btn" id="btnHelp" type="button">使い方</button>
-      <button class="btn" id="btnGlossary" type="button">用語</button>
     </div>
   </header>
 
@@ -72,9 +73,11 @@
   <div class="work">
     <main class="stage">
       <div class="stage-bar" id="mobileNav" hidden>
-        <button class="btn small" id="mobilePrev" type="button">前の図</button>
-        <span class="hint num" id="mobileLabel">1 / 4</span>
-        <button class="btn small" id="mobileNext" type="button">次の図</button>
+        <button class="btn small" id="mobilePrev" type="button" aria-label="前の図">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>前の図</button>
+        <span class="hint" id="mobileLabel" aria-live="polite">1 / 4</span>
+        <button class="btn small" id="mobileNext" type="button" aria-label="次の図">次の図
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>
       </div>
       <div class="panels" id="panels" data-layout="4"></div>
     </main>
@@ -92,7 +95,7 @@
       <button class="btn small" type="button" data-drawer-tab="compare" aria-pressed="false">記録の比較</button>
       <button class="btn small" type="button" data-drawer-tab="internal" aria-pressed="false">内部の値</button>
       <span class="spacer"></span>
-      <span class="hint" style="font-size:12px;color:var(--ink-3)">教育用のモデルです。治療を決める道具ではありません。</span>
+      <span class="disclaimer">教育用のモデルです。治療を決める道具ではありません。</span>
     </div>
     <div class="drawer-body" id="drawerBody"></div>
   </section>
@@ -104,6 +107,11 @@
 <script src="sim.js"></script>
 <script src="js/plot-kit.js"></script>
 <script src="js/app.js"></script>
+<script src="js/app-engine.js"></script>
+<script src="js/app-data.js"></script>
+<script src="js/app-shell.js"></script>
+<script src="js/app-panels.js"></script>
+<script src="js/app-controls.js"></script>
 <script src="js/views/lv-loop.js"></script>
 <script src="js/views/waves.js"></script>
 <script src="js/views/placeholder.js"></script>

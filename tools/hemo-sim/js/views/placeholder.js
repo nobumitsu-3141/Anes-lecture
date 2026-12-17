@@ -1,6 +1,6 @@
 /* まだ無い図の代わりに出す、控えめな「準備中」の図
  *
- * 図の担当が本物を実装したら、同じ id で登録し、この登録は消す。
+ * placeholder: true を付けて登録してあるので、本物を同じ id で登録すれば、読み込みの順に関係なく本物に置き換わる。
  * 「酸素の需給」は、Canvas を持たない DOM の図の手本も兼ねている。
  */
 (function () {
@@ -31,6 +31,7 @@
       name: spec.name,
       group: spec.group,
       kind: 'canvas',
+      placeholder: true,
       reading: {
         simple: 'この図はこれから入ります。' + spec.what + 'を描く予定です。',
         precise: '図の担当が実装します。軸の取り方と線の意味は、実装のときにここへ書き込みます。'
@@ -51,10 +52,23 @@
         p.line([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]],
           { color: th.line, dash: [6, 5], lw: 1 });
         p.unclip();
-        p.note((spec.x.min + spec.x.max) / 2, (spec.y.min + spec.y.max) / 2,
-          '準備中', { anchor: 'above', color: th.ink3, size: env.fs * 1.2 });
-        p.note((spec.x.min + spec.x.max) / 2, (spec.y.min + spec.y.max) / 2,
-          spec.what, { anchor: 'below', color: th.ink3, size: env.fs * 0.9 });
+        // 「準備中」と、描く予定のもの（枠の幅で折り返す。軸の名前に重ならない）
+        var cx = (p.x0 + p.x1) / 2, cy = (p.y0 + p.y1) / 2, maxW = (p.x1 - p.x0) * 0.8, size = env.fs * 0.9;
+        ctx.save();
+        ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = th.ink3;
+        ctx.font = '600 ' + (env.fs * 1.2) + 'px ' + p.FONT_UI;
+        ctx.fillText('準備中', cx, cy - size * 0.4);
+        ctx.font = size + 'px ' + p.FONT_UI;
+        var lines = [], line = '';
+        Array.prototype.forEach.call(spec.what, function (ch) {
+          // 句読点と閉じ括弧は行の頭に置かない
+          if (ctx.measureText(line + ch).width > maxW && line && '、。）」'.indexOf(ch) < 0) { lines.push(line); line = ch.trim(); }
+          else line += ch;
+        });
+        if (line) lines.push(line);
+        lines.forEach(function (t, i) { ctx.fillText(t, cx, cy + size * (1.3 + i * 1.4)); });
+        ctx.restore();
         p.done();
       }
     });
@@ -66,6 +80,7 @@
     name: '酸素の需給',
     group: '全体',
     kind: 'dom',
+    placeholder: true,
     reading: {
       simple: '体に届く酸素の量（運搬量）と、体が使う量（消費量）を並べた表です。'
         + '届く量が減ると、体は取り出す割合（摂取率）を上げて間に合わせます。',

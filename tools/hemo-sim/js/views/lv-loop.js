@@ -1,95 +1,93 @@
 /* 図：心室の圧容量ループ（左室・右室）
  *
  * 約束の手本その 1。図は「いまの状態」を読むだけで、状態は書き換えない。
+ * 読むのは store.beat のそろえた名前（lvV・lvP・edv・esv・esp・edp・lvRel など）だけ。
  * 詳しい約束は docs/UI.md。
  */
 (function () {
   'use strict';
   var App = window.HemoApp;
 
-  // 軸の目盛りは、はみ出したときだけ広げる（毎コマ跳ねないように）
-  var scale = { lv: { v: 200, p: 150 }, rv: { v: 250, p: 50 } };
-  function grow(s, key, need, step) { if (need > s[key]) s[key] = Math.ceil(need / step) * step; }
+  function loopPoints(V, P) {
+    var pts = [];
+    for (var j = 0; j < V.length; j++) pts.push([V[j], P[j]]);
+    return pts;
+  }
 
   function draw(ctx, env) {
     var b = env.beat;
     if (!b) return;
     var left = env.opts.side !== 'rv';
-    var e = env.effective, th = env.theme, S = left ? scale.lv : scale.rv;
-
+    var th = env.theme, plot = env.plot, st = env.pointer;
     var Vs = left ? b.lvV : b.rvV, Ps = left ? b.lvP : b.rvP;
     var edv = left ? b.edv : b.rvEdv, esv = left ? b.esv : b.rvEsv;
     var esp = left ? b.esp : b.rvEsp, edp = left ? b.edp : null;
-    var ees = left ? e.eesLv : e.eesRv, v0 = left ? e.v0Lv : e.v0Rv;
-    var ea = left ? e.aLv : e.aRv, eb = (left ? e.bLv * e.stiffLv : e.bRv * e.stiffRv);
+    var rel = left ? b.lvRel : b.rvRel;
     var off = b.pit + b.pperi;                  // 胸腔内圧と心膜の圧のぶんだけ持ち上がる
     var col = left ? th.lv : th.rv;
+    var showRel = env.opts.relations !== false && rel;
 
-    var peak = 0, i;
+    // 軸の上限：広げるのはすぐ、縮めるのはゆっくり（図ごと・パネルごとに持つ）
+    var peak = 0, vmax = edv, i;
     for (i = 0; i < Ps.length; i++) if (Ps[i] > peak) peak = Ps[i];
-    grow(S, 'v', edv * 1.15, 50);
-    grow(S, 'p', peak * 1.15, left ? 50 : 20);
-    env.snapshots.forEach(function (s) {
-      grow(S, 'v', (left ? s.beat.edv : s.beat.rvEdv) * 1.15, 50);
-    });
+    env.snapshots.forEach(function (s) { vmax = Math.max(vmax, (left ? s.beat.edv : s.beat.rvEdv) || 0); });
+    var key = left ? 'lv' : 'rv';
+    var Sv = plot.autoMax(st, key + 'V', vmax * 1.15, 50, left ? 150 : 150);
+    var Sp = plot.autoMax(st, key + 'P', peak * 1.15, left ? 50 : 20, left ? 100 : 40);
 
     var legend = [{ text: 'いまの拍', color: col, lw: env.lw * 1.6 }];
     env.snapshots.forEach(function (s, k) {
-      legend.push({ text: '記録 ' + s.name, color: th.snaps[k], dash: [6, 4] });
+      legend.push({ text: '記録 ' + s.name, color: th.snaps[k], dash: plot.SNAP_DASH[k], lw: env.lw * 1.1 });
     });
-    if (env.opts.relations !== false) {
-      legend.push({ text: '収縮末期の圧容量関係', color: th.aux, dash: [8, 5] });
-      legend.push({ text: '拡張期の圧容量関係', color: th.aux, dash: [2, 4] });
-      legend.push({ text: '実効動脈エラスタンス', color: th.la, lw: env.lw });
+    if (showRel) {
+      legend.push({ text: '圧容量関係（収縮末期・拡張期）', color: th.aux, lw: env.lw * 0.8 });
+      legend.push({ text: '実効動脈エラスタンス', color: th.ink2, lw: env.lw * 0.8 });
     }
     if (env.opts.work) legend.push({ text: '1 拍の仕事量', color: col, fill: true });
 
-    var p = env.plot.plot(ctx, {
+    var p = plot.plot(ctx, {
       w: env.w, h: env.h, theme: th, fs: env.fs, lw: env.lw,
-      x: { min: 0, max: S.v, label: (left ? '左室' : '右室') + 'の容量（mL）' },
-      y: { min: 0, max: S.p, label: '圧（mmHg）' },
+      x: { min: 0, max: Sv, label: (left ? '左室' : '右室') + 'の容量（mL）' },
+      y: { min: 0, max: Sp, label: '圧（mmHg）' },
       legend: legend
     });
     if (!p) return;
     p.clip();
 
     // 仕事量（ループの内側）
-    if (env.opts.work && Vs.length > 2) {
-      var poly = [];
-      for (i = 0; i < Vs.length; i++) poly.push([Vs[i], Ps[i]]);
-      p.area(poly, { color: col, alpha: 0.12 });
-    }
+    if (env.opts.work && Vs.length > 2) p.area(loopPoints(Vs, Ps), { color: col, alpha: 0.12 });
 
-    if (env.opts.relations !== false) {
-      // 拡張期の圧容量関係
-      var dia = [], n = 70, vv, pp;
+    var endESP = null, endEDP = null;
+    if (showRel) {
+      // 拡張期の圧容量関係（細い実線の曲線）
+      var dia = [], n = 70, vv;
       for (i = 0; i <= n; i++) {
-        vv = v0 + (S.v - v0) * i / n;
-        pp = ea * (Math.exp(eb * (vv - v0)) - 1) + off;
-        dia.push([vv, pp]);
+        vv = rel.v0 + (Sv - rel.v0) * i / n;
+        dia.push([vv, rel.a * (Math.exp(rel.b * (vv - rel.v0)) - 1) + off]);
       }
-      p.line(dia, { color: th.aux, dash: [2, 4], lw: env.lw * 0.8 });
-      // 収縮末期の圧容量関係
-      p.line([[v0, off], [v0 + (S.p - off) / ees, S.p]], { color: th.aux, dash: [8, 5], lw: env.lw * 0.9 });
+      p.line(dia, { color: th.aux, lw: env.lw * 0.8 });
+      // 収縮末期の圧容量関係（細い実線の直線）
+      var vTop = rel.v0 + (Sp - off) / rel.ees;
+      p.line([[rel.v0, off], [vTop, Sp]], { color: th.aux, lw: env.lw * 0.8 });
+      endESP = [Math.min(vTop, Sv * 0.98), Math.min(Sp, off + rel.ees * (Sv * 0.98 - rel.v0))];
+      for (i = dia.length - 1; i >= 0; i--) if (dia[i][1] < Sp * 0.95) { endEDP = dia[i]; break; }
       // 実効動脈エラスタンスの線（拡張末期容量から収縮末期の点へ）
-      p.line([[edv, 0], [esv, esp]], { color: th.la, lw: env.lw });
+      p.line([[edv, 0], [esv, esp]], { color: th.ink2, lw: env.lw * 0.8 });
     }
 
-    // 記録のループ
+    // 記録のループ（線種と色で区別し、端に A・B・C の文字を添える）
+    var snapLabels = [];
     env.snapshots.forEach(function (s, k) {
       var sv = left ? s.beat.lvV : s.beat.rvV, sp = left ? s.beat.lvP : s.beat.rvP;
       if (!sv || !sv.length) return;
-      var pts = [];
-      for (var j = 0; j < sv.length; j++) pts.push([sv[j], sp[j]]);
-      p.line(pts, { color: th.snaps[k], dash: [6, 4], lw: env.lw * 0.95, close: true });
+      p.line(loopPoints(sv, sp), { color: th.snaps[k], dash: plot.SNAP_DASH[k], lw: env.lw * 1.1, close: true });
+      snapLabels.push({ v: left ? s.beat.edv : s.beat.rvEdv, pr: left ? s.beat.edp : 0, name: s.name, color: th.snaps[k] });
     });
 
     // いまのループ
-    var cur = [];
-    for (i = 0; i < Vs.length; i++) cur.push([Vs[i], Ps[i]]);
-    p.line(cur, { color: col, lw: env.lw * 1.6, close: true });
+    p.line(loopPoints(Vs, Ps), { color: col, lw: env.lw * 1.6, close: true });
 
-    // 弁が開く・閉じるあたりの印（収縮末期と拡張末期）
+    // 収縮末期（丸）と拡張末期（四角）の印
     p.dot(esv, esp, { color: th.eq, r: env.lw * 1.7 });
     if (edp != null) p.dot(edv, edp, { color: th.eq, r: env.lw * 1.7, shape: 'square' });
 
@@ -98,17 +96,32 @@
       var idx = left ? env.now.I.LV : env.now.I.RV;
       p.dot(env.now.V[idx], env.now.P[idx], { color: col, r: env.lw * 2.4 });
     }
-
     p.unclip();
 
-    // 注記（重ならない位置に置く）
+    // 注記（重ならない位置に置く。日本語を含むので本文の書体で）
     p.note(esv, esp, '収縮末期', { color: th.ink2, box: true });
     if (edp != null) p.note(edv, edp, '拡張末期', { color: th.ink2, box: true });
+    snapLabels.forEach(function (s) {
+      p.note(s.v, s.pr || 0, s.name, { color: s.color, weight: 600, box: true });
+    });
+    // 凡例を右の列に回せないほど狭いときは、線のそばに名前を直接書く
+    if (showRel && p.legendDropped) {
+      if (endESP) p.note(endESP[0], endESP[1], '収縮末期の関係', { color: th.ink3, size: env.fs * 0.8, anchor: 'left' });
+      if (endEDP) p.note(endEDP[0], endEDP[1], '拡張期の関係', { color: th.ink3, size: env.fs * 0.8, anchor: 'left' });
+    }
     if (left) {
-      p.note(S.v * 0.97, S.p * 0.97, '駆出率 ' + (b.ef * 100).toFixed(0) + '％　1 回拍出量 ' + b.sv.toFixed(0) + ' mL',
-        { anchor: 'left', color: th.ink2, mono: true, box: true });
+      p.note(Sv * 0.97, Sp * 0.97, '駆出率 ' + (b.ef * 100).toFixed(0) + '%　1 回拍出量 ' + b.sv.toFixed(0) + ' mL',
+        { anchor: 'left', color: th.ink2, box: true });
     }
     p.done();
+  }
+
+  function describe(env) {
+    var b = env.beat;
+    if (!b) return '';
+    return env.opts.side === 'rv'
+      ? '右室。拡張末期容量 ' + b.rvEdv.toFixed(0) + ' mL、収縮末期容量 ' + b.rvEsv.toFixed(0) + ' mL'
+      : '左室。拡張末期容量 ' + b.edv.toFixed(0) + ' mL、収縮末期容量 ' + b.esv.toFixed(0) + ' mL、駆出率 ' + (b.ef * 100).toFixed(0) + '%';
   }
 
   App.registerView({
@@ -117,8 +130,8 @@
     group: '心室',
     kind: 'canvas',
     controls: [
-      { id: 'side', type: 'segment', value: 'lv', options: [{ value: 'lv', label: '左心系' }, { value: 'rv', label: '右心系' }] },
-      { id: 'relations', type: 'toggle', label: '関係の線', value: true },
+      { id: 'side', type: 'segment', label: '心室', value: 'lv', options: [{ value: 'lv', label: '左心系' }, { value: 'rv', label: '右心系' }] },
+      { id: 'relations', type: 'toggle', label: '圧容量関係', value: true },
       { id: 'work', type: 'toggle', label: '仕事量', value: false }
     ],
     reading: {
@@ -131,9 +144,10 @@
       axes: [
         { name: '横軸', text: '心室の容量（mL）。0 は心室が空の状態です。' },
         { name: '縦軸', text: '心室の圧（mmHg）。大気圧を 0 とした値です。' },
-        { name: '印', text: '丸が収縮末期、四角が拡張末期です。' }
+        { name: '線と印', text: '太い実線がいまの拍、記録 A は破線、B は一点鎖線、C は点線です。細い灰色の線が圧容量関係、細い濃い線が実効動脈エラスタンス。丸が収縮末期、四角が拡張末期です。' }
       ]
     },
+    describe: describe,
     draw: draw
   });
 })();

@@ -1,0 +1,476 @@
+/* 循環シミュレーター 第 2 版：計算に触る薄い層（engine）
+ *
+ * sim の形を知っているのは、このファイルだけ。計算を差し替えるときは、ここだけを直す。
+ * 画面（app-shell.js・app-controls.js）と図（js/views/*.js）は、store.beat・store.eq などの
+ * そろえた名前（docs/UI.md 6 章）だけを読む。
+ *
+ * 使う計算（docs/ARCHITECTURE.md）：
+ *   HemoSim（js/sim.js）       1 ミリ秒刻みで進める本体
+ *   HemoEq（js/equilibrium.js） 静脈還流平面・平衡点・統合心拍出量曲線
+ *   HemoO2（js/oxygen.js）      酸素の需給
+ *   js/worker.js                曲線の掃引を別スレッドで（使えなければ画面側で 1 点ずつ）
+ * 外の計算のモジュールを探す場所は、ここの EXT の 1 か所だけにする。
+ */
+(function () {
+  'use strict';
+  var ui = window.HemoApp._ui, store = ui.store, u = ui.util;
+  var DT = 0.001;            // 計算の刻み（秒）。大きな時間もこの刻みで進める
+  var WAVE_EVERY = 5;        // 波形は 5 ステップ（5 ミリ秒）ごとに記録する
+  var TRAIL_MAX = 120;       // 平衡点の道筋に残す周期の数
+  var SBV_FLOOR = 450;       // 負荷血液量がこれを下回る掃引の点は求めない（js/equilibrium.js の SBV_FLOOR と同じ値）
+  var POINT_TIMEOUT = 6000;  // Worker が 1 点にこれ以上かかったら、無応答として画面側の計算に切り替える（ミリ秒）
+
+  // 外の計算のモジュール（読み込まれていなければ null）
+  var EXT = {
+    sim: function () { return window.HemoSim || null; },
+    eq: function () { return (window.HemoEq && window.HemoEq.sweep) ? window.HemoEq : null; },
+    o2: function () { return (window.HemoO2 && window.HemoO2.compute) ? window.HemoO2 : null; }
+  };
+
+  function now() { return (window.performance || Date).now(); }
+  // 手が空いたときに 1 つ実行する（無ければ次のタスクで）
+  function idle(fn) {
+    if (window.requestIdleCallback) window.requestIdleCallback(fn, { timeout: 250 });
+    else setTimeout(fn, 0);
+  }
+  // 素のオブジェクトの写し（配列・型付き配列・入れ子も写す。関数はそのまま持つ）
+  function copyDeep(x) {
+    if (x == null || typeof x !== 'object') return x;
+    if (ArrayBuffer.isView(x)) return Array.prototype.slice.call(x);
+    if (Array.isArray(x)) return x.map(copyDeep);
+    var o = {}, k;
+    for (k in x) o[k] = copyDeep(x[k]);
+    return o;
+  }
+  function fin(v) { return typeof v === 'number' && isFinite(v); }
+
+  var engine = {
+    Sim: null,
+    Eq: null,
+    defaults: null,
+    stepCarry: 0,        // 1 ミリ秒に満たない残りの時間（次のコマに持ち越す）
+    stepCount: 0,
+    beatSeen: 0,
+    cycleSeen: 0,
+    curveJob: 0,
+    worker: undefined,   // undefined：まだ試していない、null：使えない
+    lastStep: { ms: 0, steps: 0 },
+
+    start: function () {
+      this.Sim = EXT.sim();
+      this.Eq = EXT.eq();
+      if (!this.Sim) throw new Error('計算（js/sim.js）が読み込まれていません');
+      this.defaults = this.Sim.DEFAULTS;
+      store.sim = new this.Sim();
+      store.eq = {
+        point: null, surface: null,
+        curve: { points: [], pending: true, ms: 0, stamp: 0 },
+        guyton: null, trail: [], measured: null
+      };
+      store.cycle = null; store.vent = null; store.o2 = null;
+      store.sim.settle(40, DT);
+      this.sync(true);
+      this.advance(6);     // 波形の記録を満たしてから開く（空の殻で開かない）
+    },
+
+    params: function () { return store.sim.p; },
+    effective: function () { return store.sim.e; },
+    mods: function () { return store.sim.mods; },
+    has: function (key) { return Object.prototype.hasOwnProperty.call(store.sim.p, key); },
+    defaultOf: function (key) { return this.defaults[key]; },
+
+    set: function (key, value) {
+      store.sim.set(key, value);
+      store.scenario.adjusted = true;
+    },
+    setMod: function (name, mod) { store.sim.setMod(name, mod); },
+
+    // 画面の単位で書いた値を、計算の内部の単位に直す（つまみの定義の k を使う）。計算に無いキーは捨てる。
+    toInternal: function (set) {
+      var out = {}, k, conv = ui.data ? ui.data.knobK : function () { return 1; };
+      for (k in set) {
+        if (!this.has(k)) continue;
+        var v = set[k];
+        out[k] = typeof v === 'number' ? v / conv(k) : v;
+      }
+      return out;
+    },
+
+    // 病態：すべて基準に戻してから、その病態の値を当てる（値は画面の単位）。反射の設定は残す。
+    applyPreset: function (set, name) {
+      var p = store.sim.p, k, keepReflex = p.reflex, s = this.toInternal(set || {});
+      for (k in this.defaults) p[k] = this.defaults[k];
+      for (k in s) p[k] = s[k];
+      p.reflex = keepReflex;
+      store.sim.mods = {};
+      store.scenario.base = name || '正常';
+      store.scenario.adjusted = false;
+      store.marks.push({ beat: store.sim.beatCount, text: name || '基準' });
+    },
+
+    resetAll: function () { this.applyPreset({}, '正常'); store.sim.p.reflex = 0; },
+
+    // 「数値から始める」の結果をそのまま当てる（値は計算の内部の単位）
+    applyParams: function (params, name) {
+      var p = store.sim.p, k;
+      for (k in params) if (Object.prototype.hasOwnProperty.call(p, k)) p[k] = params[k];
+      store.scenario.base = name || '入力した数値に合わせた状態';
+      store.scenario.adjusted = false;
+      store.marks.push({ beat: store.sim.beatCount, text: store.scenario.base });
+    },
+
+    /* 時間を進める。1 ミリ秒刻みで sim.advance を呼ぶ（端数は次に持ち越す）。
+     * 波形の記録もここで行う。拍が変わったら true。 */
+    advance: function (seconds) {
+      var sim = store.sim, self = this, t0 = now();
+      var total = seconds + this.stepCarry, n = Math.floor(total / DT + 1e-9);
+      this.stepCarry = Math.max(0, total - n * DT);
+      if (n > 0) {
+        sim.advance(n * DT, DT, function () {
+          if (++self.stepCount >= WAVE_EVERY) { self.stepCount = 0; self.record(); }
+        });
+      }
+      this.lastStep = { ms: now() - t0, steps: n };
+      if (sim.fault) this.onFault(sim.fault);
+      var beat = sim.beatCount !== this.beatSeen;
+      if (beat) this.sync(sim.cycleCount !== this.cycleSeen);
+      return beat;
+    },
+
+    // 非数などで拍を捨てたとき：理由を store.fault に残し、画面の下に短く知らせる（続けて出たときは間を置く）
+    onFault: function (why) {
+      store.sim.fault = null;
+      store.fault = { reason: String(why), beat: store.sim.beatCount, at: Date.now() };
+      var t = now();
+      if (!this.faultToastAt || t - this.faultToastAt > 8000) {
+        this.faultToastAt = t;
+        if (ui.shell) ui.shell.toast('計算が不安定になったため、直前の拍に戻しました（' + store.fault.reason + '）。条件を少し戻してください。');
+      }
+      store.emit('fault');
+    },
+
+    record: function () {
+      var sim = store.sim, w = store.waves, P = sim.P, I = this.Sim.IDX, i = w.i;
+      w.t[i] = sim.t;
+      w.pas[i] = P[I.AS]; w.plv[i] = P[I.LV]; w.pla[i] = P[I.LA];
+      w.pap[i] = P[I.AP]; w.prv[i] = P[I.RV]; w.pra[i] = P[I.RA];
+      w.pit[i] = sim.pit;
+      w.paw[i] = fin(sim.paw) ? sim.paw : NaN;     // 気道内圧（cmH₂O）
+      w.i = (i + 1) % w.N;
+      if (w.n < w.N) w.n++;
+    },
+
+    // 圧容量関係（図が sim の内部の名前を読まなくて済むように、ここで beat に載せる）
+    relations: function () {
+      var e = store.sim.e;
+      return {
+        lv: { ees: e.eesLv, v0: e.v0Lv, a: e.aLv, b: e.bLv * (e.stiffLv || 1) },
+        rv: { ees: e.eesRv, v0: e.v0Rv, a: e.aRv, b: e.bRv * (e.stiffRv || 1) }
+      };
+    },
+
+    /* 拍の集計を、画面と図が使う形にそろえる。周期が変わっていれば（newCycle）、
+     * 周期平均・換気・循環平衡も更新する。 */
+    sync: function (newCycle) {
+      var sim = store.sim, m = sim.lastBeat;
+      if (!m) return;                     // 最初の 1 拍が終わるまでは何もない
+      this.beatSeen = sim.beatCount;
+      if (newCycle || !store.cycle) this.syncCycle();
+
+      var e = sim.e, rel = this.relations(), b = {}, k;
+      // docs/ARCHITECTURE.md 1.4 の項目を同じ名前で全部載せる（wave・valveT なども）
+      for (k in m) b[k] = m[k];
+      // docs/UI.md 6 章の名前（重なるものはこちらの意味を優先する）
+      b.co = m.coNative; b.flow = m.flow; b.sv = m.svTotal;
+      b.lap = m.pla; b.papSys = m.pasys; b.papDia = m.padia; b.papMean = m.pam;
+      b.lvV = m.lvV || (m.wave && m.wave.vLv); b.lvP = m.lvP || (m.wave && m.wave.pLv);
+      b.rvV = m.rvV || (m.wave && m.wave.vRv); b.rvP = m.rvP || (m.wave && m.wave.pRv);
+      b.lvRel = rel.lv; b.rvRel = rel.rv;
+      b.vent = e.vent; b.beatIndex = sim.beatCount;
+      if (!fin(b.cpp)) b.cpp = m.dbp - m.edp;   // 冠灌流圧の目安（大動脈拡張期圧 − 左室拡張末期圧）
+
+      this.syncOxygen();
+      var o = store.o2;
+      b.cao2 = o.cao2; b.do2 = o.do2; b.vo2 = o.vo2; b.er = o.er; b.svo2 = o.svo2;
+      store.beat = b;
+
+      store.history.push({
+        i: sim.beatCount, map: b.map, sbp: b.sbp, dbp: b.dbp, co: b.co,
+        cvp: b.cvp, lap: b.lap, pmsf: b.pmsfSys, hr: b.hr, sv: b.sv, do2: b.do2, svo2: b.svo2,
+        ppv: b.ppv, pit: b.pit
+      });
+      if (store.history.length > 900) store.history.splice(0, store.history.length - 900);
+    },
+
+    // 周期平均（sim.cycle）・換気（sim.vent）・循環平衡（store.eq）
+    syncCycle: function () {
+      var sim = store.sim, Eq = this.Eq, eq = store.eq;
+      this.cycleSeen = sim.cycleCount;
+      if (!sim.cycle) return;
+      store.cycle = copyDeep(sim.cycle);
+      store.vent = sim.vent ? copyDeep(sim.vent) : null;
+      if (Eq) {
+        try {
+          eq.point = Eq.point(sim);
+          eq.surface = Eq.surface(sim);
+          eq.guyton = Eq.guyton2d(sim);
+        } catch (err) {
+          if (window.console) console.warn('[eq] ' + (err && err.message || err));
+        }
+        if (eq.point && fin(eq.point.rap) && fin(eq.point.co)) {
+          eq.trail.push({ rap: eq.point.rap, lap: eq.point.lap, co: eq.point.co, beat: sim.beatCount });
+          if (eq.trail.length > TRAIL_MAX) eq.trail.splice(0, eq.trail.length - TRAIL_MAX);
+        }
+      }
+      this.watchReflex();
+    },
+
+    // 酸素の需給：HemoO2.compute(全身への流量, 入力) に入力を足したもの（store.o2）
+    oxygenInput: function () {
+      return store.oxyInput || (store.oxyInput = { hb: 14, sao2: 98, vo2: 250 });
+    },
+    syncOxygen: function () {
+      var o = this.oxygenInput(), O2 = EXT.o2();
+      var flow = store.cycle && fin(store.cycle.flow) ? store.cycle.flow : (store.sim.lastBeat ? store.sim.lastBeat.flow : 0);
+      var r = null;
+      if (O2) {
+        try { r = O2.compute(flow, { hb: o.hb, sao2: o.sao2, vo2: o.vo2 }); } catch (err) { r = null; }
+      }
+      if (!r) {
+        // 酸素の計算が無いとき：Fick の式だけの仮の値
+        var cao2 = 1.34 * o.hb * (o.sao2 / 100), do2 = flow * cao2 * 10;
+        var er = do2 > 0 ? u.clamp(o.vo2 / do2, 0, 1) : 1;
+        r = { cao2: cao2, do2: do2, vo2: o.vo2, vo2Demand: o.vo2, er: er, svo2: u.clamp((o.sao2 / 100) * (1 - er) * 100, 0, 100), flow: flow, provisional: true };
+      }
+      r.hb = o.hb; r.sao2 = o.sao2; r.vo2Demand = r.vo2Demand != null ? r.vo2Demand : o.vo2;
+      r.input = { hb: o.hb, sao2: o.sao2, vo2: o.vo2 };
+      store.o2 = r;
+    },
+    // 酸素の入力を変えたとき（拍を待たずに数値を合わせる）
+    setOxygen: function (key, value) {
+      this.oxygenInput()[key] = value;
+      this.syncOxygen();
+      var b = store.beat, o = store.o2;
+      if (b) { b.cao2 = o.cao2; b.do2 = o.do2; b.vo2 = o.vo2; b.er = o.er; b.svo2 = o.svo2; }
+    },
+
+    // 落ち着くまで進める（画面を固めないよう、1 コマ 12 ミリ秒までに小分けにする）
+    settleChunks: function (onDone) {
+      var self = this, target = 25, done = 0, label = '落ち着くまで進めています';
+      this.settleBusy = { label: label, ratio: 0, kind: 'settle' };
+      this.syncBusy();
+      function chunk() {
+        var t0 = now();
+        while (done < target && now() - t0 < 12) { self.advance(0.5); done++; }
+        self.settleBusy = done < target ? { label: label, ratio: done / target, kind: 'settle' } : null;
+        self.syncBusy();
+        if (done < target) requestAnimationFrame(chunk);
+        else if (onDone) onDone();
+      }
+      requestAnimationFrame(chunk);
+    },
+    settling: function () { return !!this.settleBusy; },
+
+    // store.busy：落ち着くまで進めている最中はそちら、そうでなければ曲線の計算
+    syncBusy: function () {
+      var c = store.eq && store.eq.curve;
+      store.busy = this.settleBusy || (c && c.pending && this.curveRun
+        ? { label: '統合心拍出量曲線を計算しています', ratio: this.curveRun.done / Math.max(1, this.curveRun.n), kind: 'curve' }
+        : null);
+      store.emit('busy');
+    },
+
+    stepBeat: function () {
+      var sim = store.sim, start = sim.beatCount, guard = 0;
+      while (sim.beatCount === start && guard++ < 6000) this.advance(DT);
+      this.advance(DT);
+    },
+
+    // 記録（スナップショット）に残す中身（docs/UI.md 8 章）
+    capture: function () {
+      var b = store.beat, c = copyDeep(b), eq = store.eq, cur = eq.curve;
+      // lvV などは wave の配列を指す別名。写したあとも同じ配列を指すようにする
+      if (c.wave) { c.lvV = c.wave.vLv; c.lvP = c.wave.pLv; c.rvV = c.wave.vRv; c.rvP = c.wave.pRv; }
+      var p = {}, sp = store.sim.p, k;
+      for (k in sp) p[k] = sp[k];
+      return {
+        beat: c, params: p,
+        eq: {
+          point: copyDeep(eq.point), surface: eq.surface, guyton: eq.guyton,
+          curve: cur && !cur.pending && cur.points.length ? { points: copyDeep(cur.points) } : null
+        },
+        cycle: copyDeep(store.cycle), o2: copyDeep(store.o2), vent: copyDeep(store.vent)
+      };
+    },
+
+    /* ---- 統合心拍出量曲線 ----
+     * 画面を止めないよう、別スレッド（js/worker.js）か、1 点ずつ手の空いたときに計算する。
+     * どちらの経路でも、同じ snapshot から HemoEq.sweep(snapshot, { deltas: [1 つ] }) を点ごとに呼ぶので、
+     * 結果は完全に同じになる（点の数も値も）。
+     * つまみを続けて動かしたときは、手が止まってから delay ミリ秒後に 1 回だけ計算する（古い依頼は id で捨てる）。
+     * 計算し直しているあいだ store.eq.curve.pending が true で、points は前の曲線のまま。 */
+    requestCurve: function (delay) {
+      var self = this, cur = store.eq.curve;
+      if (!cur.pending) { cur.pending = true; store.curveInfo.pending = true; store.emit('curve'); }
+      if (this.curveTimer) clearTimeout(this.curveTimer);
+      this.curveTimer = null;
+      if (delay > 0) this.curveTimer = setTimeout(function () { self.curveTimer = null; self.startCurve(); }, delay);
+      else this.startCurve();
+    },
+
+    startCurve: function () {
+      var self = this, Eq = this.Eq, sim = store.sim, job = ++this.curveJob, t0 = now();
+      var info = store.curveInfo;
+      if (!Eq) { this.finishCurve(job, null, '曲線を求める計算（js/equilibrium.js）が読み込まれていません', t0); return; }
+      var snap = sim.snapshot(), e = sim.e;
+      var deltas = (Eq.DEFAULT_DELTAS || [-1400, -1100, -800, -550, -350, -180, 0, 200, 450, 750, 1150, 1800]).filter(function (d) {
+        return d === 0 || e.tbv + d - e.vu >= SBV_FLOOR;
+      });
+      var run = this.curveRun = { job: job, n: deltas.length, done: 0, results: new Array(deltas.length), compute: 0, maxBlock: 0, via: {}, s: sim.s };
+      info.pending = true;
+      this.syncBusy();
+
+      function next(i) {
+        if (job !== self.curveJob) return;                // あとの依頼が来ていたら打ち切る
+        if (i >= deltas.length) { self.finishCurve(job, run, null, t0); return; }
+        if (self.useWorker()) self.pointOnWorker(job, i, snap, deltas[i], function (res, err) { took(i, res, err, 'worker'); });
+        else idle(function () { self.pointOnMain(job, i, snap, deltas[i], function (res, err) { took(i, res, err, 'main'); }); });
+      }
+      function took(i, res, err, via) {
+        if (job !== self.curveJob) return;
+        if (err) { self.finishCurve(job, null, err, t0); return; }
+        run.results[i] = res.points || [];
+        run.compute += res.ms || 0;
+        run.via[via] = (run.via[via] || 0) + 1;
+        run.done = i + 1;
+        self.syncBusy();
+        next(i + 1);
+      }
+      next(0);
+    },
+
+    // 画面側で 1 点（Worker が使えないとき）
+    pointOnMain: function (job, i, snap, d, cb) {
+      if (job !== this.curveJob) return;
+      var t0 = now(), r;
+      try { r = this.Eq.sweep(snap, { deltas: [d] }); } catch (err) { cb(null, String(err && err.message || err)); return; }
+      var ms = now() - t0;
+      if (this.curveRun && this.curveRun.job === job) this.curveRun.maxBlock = Math.max(this.curveRun.maxBlock, ms);
+      cb({ points: r.points, ms: r.ms != null ? r.ms : ms });
+    },
+
+    // Worker で 1 点。応答が来なければ、Worker を捨てて画面側で同じ点を計算する。
+    pointOnWorker: function (job, i, snap, d, cb) {
+      var self = this, w = this.worker, id = job + ':' + i, settled = false;
+      function fallback() {
+        if (settled) return;
+        settled = true;
+        self.dropWorker(w);
+        idle(function () { self.pointOnMain(job, i, snap, d, cb); });
+      }
+      var timer = setTimeout(fallback, POINT_TIMEOUT);
+      w.onmessage = function (ev) {
+        var m = ev.data || {};
+        if (m.id !== id || settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (m.ok) cb({ points: m.points, ms: m.ms });
+        else cb(null, m.error || '曲線の計算に失敗しました');
+      };
+      w.onerror = function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); clearTimeout(timer); fallback(); };
+      try { w.postMessage({ type: 'sweep', id: id, snapshot: snap, opts: { deltas: [d] } }); }
+      catch (err) { clearTimeout(timer); fallback(); }
+    },
+
+    finishCurve: function (job, run, err, t0) {
+      if (job !== this.curveJob) return;
+      var info = store.curveInfo, eq = store.eq, cur = eq.curve;
+      this.curveRun = null;
+      var points = [];
+      if (run) run.results.forEach(function (list) { (list || []).forEach(function (p) { if (p) points.push(p); }); });
+      points.sort(function (a, b) { return a.dv - b.dv; });
+      info.pending = false;
+      info.wall = Math.round(now() - t0);
+      if (err || !points.length) {
+        info.error = err ? String(err) : '曲線の点が得られませんでした';
+        cur.pending = false;
+        if (window.console) console.warn('[curve] ' + info.error);
+      } else {
+        info.error = null;
+        info.ms = Math.round(run.compute);
+        info.via = run.via.worker && !run.via.main ? 'worker' : (run.via.main && !run.via.worker ? 'main' : 'worker+main');
+        info.maxBlock = Math.round(run.maxBlock);
+        info.stamp++;
+        eq.curve = { points: points, pending: false, ms: info.ms, stamp: info.stamp, via: info.via };
+        store.curve = points.map(normPoint).sort(function (a, b) { return a.rap - b.rap; });
+        this.curveAt = now();
+        this.curveS = run.s;
+        // 計算し直しの最中に記録したものには、届いた時点で入れる
+        store.snapshots.forEach(function (s) {
+          if (s.curveJob === job) {
+            s.curve = store.curve.slice();
+            if (s.eq) s.eq.curve = { points: copyDeep(points) };
+            s.curveJob = null;
+          }
+        });
+      }
+      this.syncBusy();
+      store.emit('curve');
+      ui.draw(true);
+    },
+
+    // 反射が入っていると「いま効いている値」が動き続けるので、反射の出力が動いたら曲線を求め直す
+    watchReflex: function () {
+      var sim = store.sim;
+      if (!sim.p.reflex || store.eq.curve.pending || this.curveS == null) return;
+      if (Math.abs(sim.s - this.curveS) > 0.03 && now() - (this.curveAt || 0) > 3000) this.requestCurve(0);
+    },
+
+    useWorker: function () {
+      if (this.worker !== undefined) return !!this.worker;
+      this.worker = null;
+      if (!window.Worker || location.protocol === 'file:') return false;   // file:// では Worker を作れない
+      try { this.worker = new Worker('js/worker.js'); } catch (err) { this.worker = null; }
+      return !!this.worker;
+    },
+    dropWorker: function (w) {
+      try { if (w) w.terminate(); } catch (err) { /* 止められなくても先へ進む */ }
+      if (this.worker === w) this.worker = null;
+    },
+
+    // 瞬間の値（ループを回る点など。docs/UI.md 2 章と CONTRACT の 1 章）
+    now: function () {
+      var sim = store.sim, I = this.Sim.IDX;
+      return {
+        t: sim.t, V: sim.V, P: sim.P, I: I, pit: sim.pit, pperi: sim.pperi,
+        Q: sim.Q, VL: sim.VL, paw: sim.paw, palv: sim.palv, ev: sim.ev, ea: sim.ea,
+        tc: sim.tc, T: sim.T, tResp: sim.tResp, rapEff: sim.rapEff, vsept: sim.vsept
+      };
+    },
+
+    // 内部の値のタブに出すもの
+    internals: function () {
+      var sim = store.sim, I = this.Sim.IDX, V = sim.V, e = sim.e;
+      return {
+        volumes: [
+          ['左室', V[I.LV]], ['左房', V[I.LA]], ['右室', V[I.RV]], ['右房', V[I.RA]],
+          ['体動脈', V[I.AS]], ['体静脈（負荷分）', V[I.VS]], ['肺動脈', V[I.AP]], ['肺静脈', V[I.VP]]
+        ],
+        vu: e.vu, tbv: e.tbv, reflex: sim.s, hr: e.hr, eesLv: e.eesLv, svr: e.ras * 1333,
+        residual: store.eq.surface ? store.eq.surface.residual : NaN,
+        W: store.eq.surface ? store.eq.surface.W : NaN,
+        volLeak: sim.volLeak
+      };
+    }
+  };
+
+  function normPoint(p) {
+    var o = {}, k;
+    for (k in p) o[k] = p[k];
+    if (o.co == null) o.co = o.flow;
+    if (o.flow == null) o.flow = o.co;
+    return o;
+  }
+
+  ui.engine = engine;
+})();

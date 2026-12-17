@@ -22,7 +22,7 @@
     paper: '--paper', ink: '--ink', ink2: '--ink-2', ink3: '--ink-3',
     grid: '--line-soft', axis: '--line-strong', line: '--line',
     accent: '--accent', good: '--good', caution: '--caution', danger: '--danger',
-    lv: '--s-lv', la: '--s-la', rv: '--s-rv', ra: '--s-ra',
+    lv: '--s-lv', lv2: '--s-lv-2', la: '--s-la', rv: '--s-rv', rv2: '--s-rv-2', ra: '--s-ra',
     vr: '--s-vr', co: '--s-co', eq: '--s-eq', aux: '--s-aux', air: '--s-air',
     snapA: '--s-a', snapB: '--s-b', snapC: '--s-c'
   };
@@ -40,11 +40,28 @@
       paper: '#FFFFFF', ink: '#101922', ink2: '#3C4A58', ink3: '#5C6B7A',
       grid: '#DFE5EC', axis: '#7A8794', line: '#C5CFDA',
       accent: '#005F96', good: '#00795C', caution: '#8A5A00', danger: '#A8470B',
-      lv: '#D55E00', la: '#B07400', rv: '#0072B2', ra: '#3C97CE',
+      lv: '#D55E00', lv2: '#A8360A', la: '#C98500', rv: '#0072B2', rv2: '#004E7A', ra: '#3C97CE',
       vr: '#009E73', co: '#D55E00', eq: '#101922', aux: '#5C6B7A', air: '#6A5A88',
-      snapA: '#CC79A7', snapB: '#6E7B88', snapC: '#2F3B47',
-      snaps: ['#CC79A7', '#6E7B88', '#2F3B47']
+      snapA: '#CC79A7', snapB: '#5E8C31', snapC: '#2F3B47',
+      snaps: ['#CC79A7', '#5E8C31', '#2F3B47']
     };
+  }
+
+  // 記録 A・B・C の線種（色だけに頼らない）：A 破線、B 一点鎖線、C 点線
+  var SNAP_DASH = [[7, 4], [11, 3, 2, 3], [2, 3]];
+
+  /* ---------- 軸の上限の自動調整 ----------
+   * 広げるのはすぐ。縮めるのは、必要な値が今の上限の 75% 未満の状態が 1.5 秒続いてから（毎コマ跳ねないように）。
+   * state は図ごと・パネルごとの入れ物（env.pointer）を渡す。 */
+  function autoMax(state, key, need, step, floor) {
+    var target = Math.max(floor || step, Math.ceil(need / step) * step);
+    var cur = state[key], t = (typeof performance !== 'undefined' ? performance : Date).now();
+    if (!(cur > 0) || target > cur) { state[key] = target; state[key + '_low'] = 0; return target; }
+    if (target < cur * 0.75) {
+      if (!state[key + '_low']) state[key + '_low'] = t;
+      else if (t - state[key + '_low'] > 1500) { state[key] = target; state[key + '_low'] = 0; }
+    } else state[key + '_low'] = 0;
+    return state[key];
   }
 
   /* ---------- Canvas の下ごしらえ ---------- */
@@ -78,6 +95,14 @@
     return s.toFixed(d);
   }
 
+  // 幅に入らない文字列を省略記号で切る
+  function fitText(ctx, text, maxW) {
+    if (ctx.measureText(text).width <= maxW) return text;
+    var t = text;
+    while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+    return t + '…';
+  }
+
   /* ---------- 図の本体 ---------- */
 
   /* plot(ctx, spec) で図を 1 枚作る。
@@ -88,6 +113,7 @@
    *   lw          基準の線の太さ（px）
    *   x, y        { min, max, label, step?, fmt?, zero?, grid? }
    *   legend      [{ text, color, dash?, lw?, marker?('dot'|'square'|'none'), fill? }]
+ *   legendPos   'auto'（既定。背が低く横に広いときは右の列）| 'top' | 'side'
    *   title       図の中に出す小さな見出し（省略可）
    *   padRight    右側に余分に空ける幅（省略可）
    */
@@ -101,7 +127,8 @@
     ctx.fillStyle = th.paper;
     ctx.fillRect(0, 0, W, H);
 
-    // 凡例を上の帯に折り返して並べる（線と重ならないように、図の外に置く）
+    // 凡例は図の外に置く。ふつうは上の帯に折り返して並べる。
+    // 背が低く横に広い図（講義のプロジェクターで 4 枚並べたときなど）では、右の列に縦に並べて、図の高さを守る。
     var legend = (spec.legend || []).filter(function (it) { return it && it.text; });
     var lf = fs * 0.92, rowH = fs * 1.5, keyW = fs * 2.0, gapW = fs * 1.5;
     ctx.font = lf + 'px ' + FONT_UI;
@@ -109,7 +136,7 @@
     var mR = fs * 1.2 + (spec.padRight || 0);
     var mB = fs * (xa.label ? 3.0 : 1.8);
     var avail = Math.max(40, W - mL - mR);
-    var rows = [[]], x = 0, i;
+    var rows = [[]], x = 0, i, side = null;
     for (i = 0; i < legend.length; i++) {
       var it = legend[i];
       it._w = keyW + fs * 0.5 + ctx.measureText(it.text).width + gapW;
@@ -117,20 +144,38 @@
       it._x = x; rows[rows.length - 1].push(it); x += it._w;
     }
     var legH = legend.length ? rows.length * rowH + fs * 0.3 : 0;
-    var mT = fs * (spec.title ? 2.0 : 0.9) + legH;
+    var topH = fs * (spec.title ? 2.0 : 0.9);
+    if (legend.length > 1 && spec.legendPos !== 'top' && W > 300
+        && (spec.legendPos === 'side' || legH > (H - topH - mB) * 0.3)) {
+      // 右の列：文字を少し小さくし、入りきらない長さは省略記号で切る
+      var sf = fs * 0.84, sRow = sf * 1.45, sKey = fs * 1.6;
+      ctx.font = sf + 'px ' + FONT_UI;
+      var maxT = 0;
+      for (i = 0; i < legend.length; i++) maxT = Math.max(maxT, ctx.measureText(legend[i].text).width);
+      var colW = Math.min(sKey + sf * 0.5 + maxT + sf * 0.6, W * 0.34);
+      var maxRows = Math.max(1, Math.floor((H - topH - mB) / sRow));
+      side = { f: sf, row: sRow, key: sKey, w: colW, items: legend.slice(0, maxRows) };
+      if (legend.length > maxRows) side.items[maxRows - 1] = { text: '…ほか ' + (legend.length - maxRows + 1), color: th.ink3, marker: 'none' };
+      mR += colW + fs * 0.6;
+      legH = 0; rows = [[]];
+    }
+    var mT = topH + legH;
 
     var x0 = mL, x1 = W - mR, y1 = mT, y0 = H - mB;
-    // 狭いときは、凡例 → 軸の名前の順に落として、図そのものは描けるようにする
+    // それでも狭いときは、凡例 → 軸の名前の順に落として、図そのものは描けるようにする
     if (y0 - y1 < 56 && (legend.length || spec.title)) {
       ctx.restore();
       var s1 = {}; for (var kk in spec) s1[kk] = spec[kk];
       s1.legend = []; s1.title = null;
-      return plot(ctx, s1);
+      var r1 = plot(ctx, s1);
+      if (r1) r1.legendDropped = legend.length > 0;
+      return r1;
     }
     if ((y0 - y1 < 40 || x1 - x0 < 90) && (xa.label || ya.label)) {
       ctx.restore();
       var s2 = {}; for (var kk2 in spec) s2[kk2] = spec[kk2];
       s2.legend = []; s2.title = null;
+      s2.legendDropped = legend.length > 0;
       s2.x = { min: xa.min, max: xa.max, step: xa.step, fmt: xa.fmt, grid: xa.grid, zero: xa.zero };
       s2.y = { min: ya.min, max: ya.max, step: ya.step, fmt: ya.fmt, grid: ya.grid, zero: ya.zero };
       return plot(ctx, s2);
@@ -179,6 +224,28 @@
       }
     }
 
+    // 右の列の凡例
+    if (side) {
+      ctx.font = side.f + 'px ' + FONT_UI;
+      var sx = x1 + fs * 0.9;
+      for (i = 0; i < side.items.length; i++) {
+        var S = side.items[i], sy = y1 + (i + 0.5) * side.row;
+        ctx.strokeStyle = S.color; ctx.fillStyle = S.color;
+        ctx.lineWidth = S.lw || lw;
+        ctx.setLineDash(S.dash || []);
+        if (S.marker === 'dot') { ctx.beginPath(); ctx.arc(sx + side.key / 2, sy, side.f * 0.36, 0, 6.2832); ctx.fill(); }
+        else if (S.marker === 'square' || S.fill) {
+          ctx.globalAlpha = S.fill ? 0.3 : 1;
+          ctx.fillRect(sx, sy - side.f * 0.32, side.key, side.f * 0.64);
+          ctx.globalAlpha = 1;
+          if (S.fill) ctx.strokeRect(sx, sy - side.f * 0.32, side.key, side.f * 0.64);
+        } else if (S.marker !== 'none') { ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + side.key, sy); ctx.stroke(); }
+        ctx.setLineDash([]);
+        ctx.fillStyle = th.ink2;
+        ctx.fillText(fitText(ctx, S.text, side.w - side.key - side.f * 0.5), sx + (S.marker === 'none' ? 0 : side.key + side.f * 0.5), sy);
+      }
+    }
+
     // 方眼紙のような目盛り線
     var xs = xa.step || niceStep(xmax - xmin, Math.max(2, Math.floor((x1 - x0) / (fs * 5.2))));
     var ys = ya.step || niceStep(ymax - ymin, Math.max(2, Math.floor((y0 - y1) / (fs * 3.0))));
@@ -186,9 +253,14 @@
     var fmtY = ya.fmt || function (v) { return fmtNum(v, ys); };
     var v;
     ctx.lineWidth = 1;
-    ctx.font = (fs * 0.88) + 'px ' + FONT_NUM;
     ctx.fillStyle = th.ink3;
+    // 目盛りの数字は B612 Mono。ただし小数点を含む軸は本文の書体にする（B612 Mono は小数点の後ろが空いて「5. 0」に見える）
+    function tickFont(fmt, lo, step) {
+      var probe = String(fmt(Math.ceil(lo / step - 1e-9) * step + step));
+      return (fs * 0.88) + 'px ' + (probe.indexOf('.') >= 0 ? FONT_UI : FONT_NUM);
+    }
     if (xa.grid !== false) {
+      ctx.font = tickFont(fmtX, xmin, xs);
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       for (v = Math.ceil(xmin / xs - 1e-9) * xs; v <= xmax + 1e-9; v += xs) {
         ctx.strokeStyle = (Math.abs(v) < xs * 1e-6 && xa.zero !== false) ? th.axis : th.grid;
@@ -197,6 +269,7 @@
       }
     }
     if (ya.grid !== false) {
+      ctx.font = tickFont(fmtY, ymin, ys);
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       for (v = Math.ceil(ymin / ys - 1e-9) * ys; v <= ymax + 1e-9; v += ys) {
         ctx.strokeStyle = (Math.abs(v) < ys * 1e-6 && ya.zero !== false) ? th.axis : th.grid;
@@ -230,6 +303,7 @@
     var placed = [];     // 置いた注記の四角（重なりを避けるため）
     var p = {
       ctx: ctx, th: th, fs: fs, lw: lw,
+      legendSide: !!side, legendDropped: !!spec.legendDropped,
       x0: x0, x1: x1, y0: y0, y1: y1,
       xmin: xmin, xmax: xmax, ymin: ymin, ymax: ymax,
       X: X, Y: Y, invX: invX, invY: invY,
@@ -425,6 +499,8 @@
     fit: fit,
     readTheme: readTheme,
     paperTheme: paperTheme,
+    autoMax: autoMax,
+    SNAP_DASH: SNAP_DASH,
     niceStep: niceStep,
     fmtNum: fmtNum,
     FONT_UI: FONT_UI,
