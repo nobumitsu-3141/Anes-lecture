@@ -683,9 +683,14 @@ body.solo .stage { padding: var(--sp-3) var(--sp-4); }
   }
 }
 @media (max-width: 599px) {
-  :root { --fs-num: 20px; --sp-4: 12px; }
-  .topbar { padding: var(--sp-2) var(--sp-3); gap: var(--sp-1) var(--sp-2); }
-  .topbar .group { flex-wrap: wrap; }
+  :root { --fs-num: 19px; --sp-4: 12px; }
+  .topbar { padding: 6px var(--sp-3); gap: 4px 6px; }
+  .topbar .group { flex-wrap: wrap; gap: 4px; }
+  .topbar .btn { min-height: 28px; font-size: var(--fs-2); padding: 0 var(--sp-2); }
+  .topbar .sep, .topbar .spacer { display: none; }
+  .brand h1 { font-size: var(--fs-4); }
+  .tile { padding: 2px var(--sp-3) 4px; }
+  .tile-diff { min-height: 0; }
   .brand .state { max-width: 100%; }
   /* 図は上に固定し、操作は下にスクロール */
   .stage {
