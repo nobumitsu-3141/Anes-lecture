@@ -467,11 +467,10 @@ function operations(page, errors) {
     .then(function (hit) { check(!!hit, '同じ見出しをもう一度押したことが図に届く（' + hit + '）'); })
     // 数値から始める
     .then(function () { return page.click('#tab-measure'); })
-    .then(function () { return page.click('#tabpanel-measure .pills .btn:first-child'); })
-    .then(function () { return page.click('#tabpanel-measure .btn:not(.small)'); })
-    .then(function () { return page.waitForTimeout(200); })
-    .then(function () { return page.$$eval('#measureOut details', function (n) { return n.length; }); })
-    .then(function (n) { check(n >= 2, '数値から推定した量と、その求め方が出る（' + n + ' 件）'); })
+    .then(function () { return page.click('#tabpanel-measure [data-pt-sample]'); })
+    .then(function () { return page.waitForTimeout(500); })
+    .then(function () { return page.$$eval('#ptDerived details.anno', function (n) { return n.length; }); })
+    .then(function (n) { check(n >= 2, '数値から直接求めた量と、その求め方が出る（' + n + ' 件。合わせ込みは test/e2e.js で確かめる）'); })
     // 酸素（つまみを動かすと、数値の帯の混合静脈血酸素飽和度も変わる）
     .then(function () { return page.click('#tab-oxygen'); })
     .then(function () { return page.$$eval('#oxyNumbers tr', function (n) { return n.length; }); })
@@ -548,9 +547,22 @@ function operations(page, errors) {
         if (d) d.open = true;
       });
     })
-    .then(function () { return page.click('#knob-reflex .btn:nth-child(2)'); })
-    .then(function () { return page.evaluate('window.__hemo.engine.params().reflex'); })
-    .then(function (v) { check(v === 0.35, '反射を 3 段階（切・弱い・入）で選べる（' + v + '）'); })
+    // 反射のつまみは、内容（js/content/knobs.js）しだいで 3 段階の切り替えか、利得の連続のつまみになる
+    .then(function () { return page.evaluate("document.getElementById('knob-reflex').tagName"); })
+    .then(function (tag) {
+      if (tag !== 'INPUT') {
+        return page.click('#knob-reflex .btn:nth-child(2)')
+          .then(function () { return page.evaluate('window.__hemo.engine.params().reflex'); })
+          .then(function (v) { check(v === 0.35, '反射を 3 段階（切・弱い・入）で選べる（' + v + '）'); });
+      }
+      return page.evaluate(function () {
+        var r = document.getElementById('knob-reflex');
+        r.value = '0.35';
+        r.dispatchEvent(new Event('input', { bubbles: true }));
+        r.dispatchEvent(new Event('change', { bubbles: true }));
+        return window.__hemo.engine.params().reflex;
+      }).then(function (v) { check(Math.abs(v - 0.35) < 1e-9, '反射の利得をつまみで変えられる（' + v + '）'); });
+    })
     // 波形の「呼吸」（気道内圧と胸腔内圧。単位が違うので軸を分ける）
     .then(function () { return page.selectOption('#panel-view-0', 'waves'); })
     .then(function () { return page.click('#panels .panel:first-child .panel-head .segmented .btn:nth-child(3)'); })

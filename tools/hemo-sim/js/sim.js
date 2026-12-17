@@ -39,7 +39,7 @@
     // 肺循環
     rap: 0.055,        // 肺細動脈の抵抗（肺気量の影響を受ける前の値）
     rcp: 0.02, rvp: 0.015, cap: 4.2, cvp: 12,
-    // 心腔：ees 収縮末期エラスタンス, v0 無負荷容量, a・b 拡張期の圧容量関係 P = a(exp(b(V−v0))−1)
+    // 心腔：ees 収縮末期エラスタンス, v0 無負荷容量, a・b 拡張期の圧容積関係 P = a(exp(b(V−v0))−1)
     // eesLv・eesRv は「心室全体の収縮末期エラスタンス」（相手の心室の圧を一定にしたときの、
     // その心室の収縮末期圧容積関係の傾き）。ループから読める傾きと同じ意味で、
     // 画面のつまみもこの意味で使う。中隔のばねの模型が使う自由壁の値は
@@ -133,7 +133,7 @@
   var DT_MAX = 0.002;  // 1 回の内部ステップの上限（秒）
   var DT_MIN = 2e-6;   // 細分の下限（秒）。これより細かくはしない。
   var PMAX = 1e4;      // 圧の上限（mmHg）。これを超えたら「生理学的にありえない」とみなす
-  // 受動的な圧容量関係 a(exp(bx)−1) の上限（mmHg）。これを超えると接線（直線）に切り替える。
+  // 受動的な圧容積関係 a(exp(bx)−1) の上限（mmHg）。これを超えると接線（直線）に切り替える。
   // 指数のまま伸ばすと、心腔に 170 mL 入っただけで数百 mmHg になり、
   // 刻みをどれだけ細かくしても計算が破綻する（モデルの仮定として頭打ちにする）。
   var PSOFT = 150;     // 心腔の受動圧
@@ -148,7 +148,7 @@
    * （lab/pass2b/af.js で実測）。 */
   var AF_CYCLE_BEATS = 24;
 
-  /* 受動的な圧容量関係 a(exp(b·x)−1)（mmHg）。
+  /* 受動的な圧容積関係 a(exp(b·x)−1)（mmHg）。
    * soft（既定 PSOFT）を超えるところでは、その点の接線（直線）に切り替えて
    * 圧が指数的に発散しないようにする。値も傾きも soft の点でつながる。 */
   function passP(a, b, x, soft) {
@@ -504,7 +504,7 @@
   }
 
   // 心室の経壁圧（mmHg）。act 収縮の活性、ees 収縮末期エラスタンス、
-  // v0 無負荷容量、a・b 拡張期の圧容量関係 P ＝ a(exp(b(V−v0))−1)
+  // v0 無負荷容量、a・b 拡張期の圧容積関係 P ＝ a(exp(b(V−v0))−1)
   function ventP(v, act, ees, v0, a, b) {
     var x = v - v0;
     return act * ees * x + passP((1 - act) * a, b, x, PSOFT);
@@ -842,7 +842,7 @@
     m.gated = this._gateStep; m.vMin = this._vMinStep;
     m.assistLimited = this._assistStep;
     if (this._assistStep) this._warn('補助循環が設定した流量まで流れていません（脱血側が空に近い＝吸い付き）');
-    // 収縮末期の位置エネルギー（ループの左側の三角）と圧容量面積
+    // 収縮末期の位置エネルギー（ループの左側の三角）と圧容積面積
     var x = Math.max(m.esv - e.v0Lv, 0), bb = e.bLv * e.stiffLv;
     var pe = (m.esp - m.pit - m.pperi) * x / 2 - e.aLv * ((expc(bb * x) - 1) / bb - x);
     m.pe = Math.max(pe, 0);
@@ -1411,13 +1411,13 @@
    * モデルの式どおりに解く（第 1 版の F16・独立検証 F8）：
    *   体循環の血管 V ＝ C·P（胸腔の外）
    *   肺の血管     V ＝ C·(P − 胸腔内圧)
-   *   心腔         経壁圧 ＝ P − 胸腔内圧 − 心嚢内圧 で、受動の圧容量関係から容量を逆に解く
+   *   心腔         経壁圧 ＝ P − 胸腔内圧 − 心嚢内圧 で、受動の圧容積関係から容量を逆に解く
    *   心嚢内圧は 4 心腔の容量 ＋ 心嚢液で決まるので、内側で繰り返して解く
    * 返すのは**絶対圧**。胸腔内圧（PEEP・自発呼吸）と心膜・心嚢液を含む。 */
   Sim.prototype.meanFillingPressure = function () {
     var e = this.e, sbv = this.totalVolume(), pit = this.pit;
     var periBase = 1 - Math.exp(-e.periV0 / e.periPhi);
-    // 経壁圧 t のときの心腔の容量（受動の圧容量関係 P ＝ a(exp(b(V−v0))−1) の逆）
+    // 経壁圧 t のときの心腔の容量（受動の圧容積関係 P ＝ a(exp(b(V−v0))−1) の逆）
     function chVol(t, v0, a, b) {
       var x = t / a + 1;
       if (!(x > 1e-9)) x = 1e-9;

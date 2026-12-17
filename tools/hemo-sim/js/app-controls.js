@@ -517,6 +517,7 @@
 
   function interCard(it) {
     var card = el('div', 'card');
+    card.dataset.inter = it.id;
     card.dataset.search = (it.name || '') + ' ' + (it.summary || '') + ' ' + (it.group || '');
     var head = el('div', 'card-head');
     var btn = el('button', 'btn card-pick', it.name);
@@ -663,6 +664,38 @@
     syncActive();
   }
 
+  // ページの持ち越し（新しい版に置き換わったとき）に渡す画面の状態。素の JSON。
+  function getState() {
+    var S = state.scenario;
+    return {
+      presetId: state.presetId, level: state.level,
+      modLevel: JSON.parse(JSON.stringify(state.modLevel || {})),
+      bolus: JSON.parse(JSON.stringify(state.bolus || {})),
+      scenario: (S && S.running && S.sc) ? { id: S.sc.id, step: S.step, touched: !!S.touched } : null
+    };
+  }
+  // 持ち越した状態を戻す（計算の状態は app.js が先に戻している）。内容に無い id は捨てる。
+  function setState(o) {
+    if (!o || typeof o !== 'object') return;
+    var presets = ui.data.presets() || [], scs = ui.data.scenarios() || [];
+    state.presetId = presets.some(function (p) { return p.id === o.presetId; }) ? o.presetId : null;
+    state.level = fin(o.level) ? o.level : 0;
+    state.modLevel = (o.modLevel && typeof o.modLevel === 'object') ? o.modLevel : {};
+    state.bolus = (o.bolus && typeof o.bolus === 'object') ? o.bolus : {};
+    state.scenario = null;
+    if (o.scenario && o.scenario.id) {
+      var sc = scs.filter(function (x) { return x.id === o.scenario.id; })[0];
+      if (sc) {
+        var step = clamp(fin(o.scenario.step) ? o.scenario.step : -1, -1, (sc.steps || []).length - 1);
+        state.scenario = { sc: sc, step: step, running: true, touched: !!o.scenario.touched, before: null, after: null, shown: false };
+      }
+    }
+    syncPresetUi();
+    syncInterUi();
+    syncActive();
+    renderCases();
+  }
+
   /* ============================================================
      3. 症例でたどる（HemoContent.scenarios から作る）
      ============================================================ */
@@ -700,6 +733,7 @@
       if (sc.intro) card.appendChild(el('p', 'card-sum', sc.intro));
       var b = el('button', 'btn primary', 'この症例を始める');
       b.type = 'button';
+      b.dataset.caseStart = sc.id;
       b.onclick = function () { startCase(sc); };
       card.appendChild(b);
       host.appendChild(card);
@@ -805,6 +839,7 @@
     title.appendChild(el('span', 'case-min', S.step < 0 ? 'はじめ' : (S.step + 1) + ' / ' + n));
     bar.appendChild(title);
     var quit = el('button', 'btn small quiet', 'やめる');
+    quit.dataset.act = 'quit';
     quit.type = 'button';
     quit.onclick = function () { state.scenario = null; renderCases(); };
     var again = el('button', 'btn small quiet', '最初から');
@@ -847,6 +882,7 @@
     if (S.step < 0) {
       if (sc.intro) host.appendChild(el('p', 'case-say', sc.intro));
       var go = el('button', 'btn primary', '最初の段へ');
+      go.dataset.act = 'first';
       go.type = 'button';
       go.onclick = function () { gotoStep(0); };
       host.appendChild(go);
@@ -865,6 +901,7 @@
     }
     if (!S.shown) {
       var b = el('button', 'btn primary', '変化を見る');
+      b.dataset.act = 'show';
       b.type = 'button';
       b.onclick = function () { runStep(); };
       card.appendChild(b);
@@ -877,11 +914,13 @@
 
     var nav = el('div', 'case-nav');
     var prev = el('button', 'btn small', '前へ');
+    prev.dataset.act = 'prev';
     prev.type = 'button';
     prev.disabled = S.step <= 0;
     prev.onclick = function () { gotoStep(S.step - 1); };
     nav.appendChild(prev);
     var next = el('button', 'btn' + (S.shown ? ' primary' : ''), S.step >= n - 1 ? 'まとめへ' : '次へ');
+    next.dataset.act = 'next';
     next.type = 'button';
     next.onclick = function () { if (S.step >= n - 1) finishCase(); else gotoStep(S.step + 1); };
     nav.appendChild(next);
@@ -976,264 +1015,6 @@
   }
 
   /* ============================================================
-     4. 数値から始める（推定の計算は js/patient.js。無いあいだは直接計算できる分だけ）
-     ============================================================ */
-
-  var measureInputs = {}, measureChoice = {};
-
-  function buildMeasure(host) {
-    var d = ui.data;
-    host.appendChild(el('p', 'note',
-      'ふだんのバイタルや心エコーの数値を入れると、その状態に近いモデルを作ります。入れた項目だけを使います。'
-      + '非侵襲の項目だけでも動きます。同じ量に侵襲的な測定があるときは、そちらを優先します。'));
-    var s0 = el('section', 'ctl-section');
-    s0.appendChild(el('h3', 'section-title', '見本の数値'));
-    var samp = el('div', 'pills');
-    var SAMP = d.samples();
-    Object.keys(SAMP).forEach(function (name) {
-      var b = el('button', 'btn small', name);
-      b.type = 'button';
-      b.onclick = function () {
-        var s = SAMP[name], k;
-        clearMeasure();
-        for (k in s) {
-          if (measureInputs[k]) measureInputs[k].value = String(s[k]);
-          else if (measureChoice['_' + k]) setChoice(k, s[k]);
-        }
-        toast(name + ' の見本を入れました。');
-      };
-      samp.appendChild(b);
-    });
-    s0.appendChild(samp);
-    host.appendChild(s0);
-
-    d.measure().forEach(function (g) {
-      var det = el('details', 'knob-group');
-      det.open = !!g.open;
-      det.appendChild(el('summary', null, g.group));
-      var inner = el('div', 'inner');
-      g.items.forEach(function (it) { inner.appendChild(buildField(it)); });
-      det.appendChild(inner);
-      host.appendChild(det);
-    });
-
-    var run = el('button', 'btn primary', 'この数値に合わせる');
-    run.type = 'button';
-    run.id = 'btnFit';
-    run.onclick = runFit;
-    host.appendChild(run);
-    var out = el('div', 'ctl-out');
-    out.id = 'measureOut';
-    out.setAttribute('aria-live', 'polite');
-    host.appendChild(out);
-    host.appendChild(el('p', 'note caution',
-      '教育用の推定です。多くの仮定があり、個々の患者では大きく外れることがあります。治療の判断には使わないでください。'
-      + '入力した数値は保存しません。'));
-  }
-
-  function setChoice(key, value) {
-    var seg = measureChoice['_' + key];
-    if (!seg) return;
-    measureChoice[key] = (value === '' || value == null) ? undefined : value;
-    Array.prototype.forEach.call(seg.children, function (x) {
-      x.setAttribute('aria-pressed', String(measureChoice[key] != null && x.dataset.v === String(value)));
-    });
-  }
-
-  function buildField(it) {
-    var id = 'measure-' + it.key;
-    if (it.type === 'choice' || it.type === 'select') {
-      var row = el('div', 'field choice');
-      row.appendChild(el('span', 'lab', it.lab));
-      var opts = (it.options || []).filter(function (o) { return o.value !== '' && o.value != null; });
-      var seg = segmented(it.lab, opts, function (o, b) {
-        var on = measureChoice[it.key] !== o.value;
-        measureChoice[it.key] = on ? o.value : undefined;
-        Array.prototype.forEach.call(seg.children, function (x) { x.setAttribute('aria-pressed', String(on && x === b)); });
-      });
-      seg.id = id;
-      measureChoice['_' + it.key] = seg;
-      row.appendChild(seg);
-      if (it.hint || it.how) row.appendChild(el('div', 'desc', it.hint || it.how));
-      return row;
-    }
-    var row2 = el('div', 'field');
-    var lab = el('label', null, it.lab);
-    lab.htmlFor = id;
-    row2.appendChild(lab);
-    var inp = el('input');
-    inp.type = 'number';
-    inp.id = id;
-    inp.step = 'any';
-    inp.inputMode = 'decimal';
-    inp.setAttribute('aria-label', it.lab + (it.unit ? '（' + it.unit + '）' : ''));
-    row2.appendChild(inp);
-    row2.appendChild(el('span', 'unit', it.unit || ''));
-    if (it.hint || it.how) row2.appendChild(el('div', 'desc', it.hint || it.how));
-    measureInputs[it.key] = inp;
-    return row2;
-  }
-
-  function clearMeasure() {
-    var k;
-    store.eq.measured = null;
-    for (k in measureInputs) measureInputs[k].value = '';
-    for (k in measureChoice) {
-      if (k.charAt(0) === '_') Array.prototype.forEach.call(measureChoice[k].children, function (x) { x.setAttribute('aria-pressed', 'false'); });
-      else measureChoice[k] = undefined;
-    }
-  }
-
-  function measureValues() {
-    var v = {}, k;
-    for (k in measureInputs) {
-      var s = measureInputs[k].value;
-      if (s !== '' && isFinite(parseFloat(s))) v[k] = parseFloat(s);
-    }
-    for (k in measureChoice) if (k.charAt(0) !== '_' && measureChoice[k] != null) v[k] = measureChoice[k];
-    return v;
-  }
-
-  // 入力から直接計算できる量（本来は js/patient.js の derive が返す）
-  function deriveLocal(v) {
-    var out = [];
-    function add(o) { out.push(o); }
-    var map = v.artMap;
-    if (map == null && v.artSbp != null && v.artDbp != null) map = v.artDbp + (v.artSbp - v.artDbp) / 3;
-    if (map == null && v.sbpCuff != null && v.dbpCuff != null) map = v.dbpCuff + (v.sbpCuff - v.dbpCuff) / 3;
-    if (map != null) {
-      add({ key: 'map', name: '平均動脈圧', value: map, unit: 'mmHg',
-        method: v.artMap != null ? '動脈ラインの実測値' : '拡張期血圧 ＋ 脈圧 ÷ 3',
-        inputsUsed: v.artMap != null ? ['動脈ラインの平均圧'] : ['収縮期血圧', '拡張期血圧'],
-        assumptions: v.artMap != null ? [] : ['心拍数がおおむね正常であること'],
-        reliability: v.artMap != null ? '高' : '中', sourceIds: [] });
-    }
-    if (v.lvotD != null && v.lvotVti != null) {
-      var sv = Math.PI * Math.pow(v.lvotD / 10 / 2, 2) * v.lvotVti;
-      add({ key: 'sv', name: '1 回拍出量', value: sv, unit: 'mL', method: '左室流出路の断面積 × 速度時間積分',
-        inputsUsed: ['左室流出路の径', '左室流出路の速度時間積分'],
-        assumptions: ['流出路の断面が円であること', '計測の角度のずれが小さいこと'], reliability: '中', sourceIds: [] });
-      if (v.hr != null) {
-        add({ key: 'co', name: '心拍出量', value: sv * v.hr / 1000, unit: 'L/分', method: '1 回拍出量 × 心拍数',
-          inputsUsed: ['1 回拍出量（推定）', '心拍数'], assumptions: [], reliability: '中', sourceIds: [] });
-      }
-    } else if (v.lvedv != null && v.lvesv != null) {
-      add({ key: 'sv', name: '1 回拍出量', value: v.lvedv - v.lvesv, unit: 'mL', method: '左室の拡張末期容量 − 収縮末期容量',
-        inputsUsed: ['左室の拡張末期容量', '左室の収縮末期容量'], assumptions: ['弁の逆流がないこと'], reliability: '中', sourceIds: [] });
-    }
-    if (v.coTd != null) {
-      add({ key: 'co', name: '心拍出量', value: v.coTd, unit: 'L/分', method: '熱希釈法の実測値',
-        inputsUsed: ['熱希釈法の心拍出量'], assumptions: [], reliability: '高', sourceIds: [] });
-    }
-    if (v.cvp != null) {
-      add({ key: 'rap', name: '右房圧', value: v.cvp, unit: 'mmHg', method: '中心静脈圧の実測値',
-        inputsUsed: ['中心静脈圧'], assumptions: ['基準点が正しく取られていること'], reliability: '高', sourceIds: [] });
-    }
-    if (v.sbpCuff != null) {
-      add({ key: 'esp', name: '収縮末期圧', value: 0.9 * v.sbpCuff, unit: 'mmHg', method: '0.9 × 収縮期血圧',
-        inputsUsed: ['収縮期血圧'], assumptions: ['係数 0.9 はモデルの仮定'], reliability: '中', sourceIds: [] });
-    }
-    return out;
-  }
-
-  function setMeasuredPoint(v, derived) {
-    var co = v.tdCo != null ? v.tdCo : v.coTd;
-    if (co == null) derived.forEach(function (d) { if (d.key === 'co' && co == null) co = d.value; });
-    var lap = v.pcwp != null ? v.pcwp : (v.pawp != null ? v.pawp : v.lap);
-    var rap = v.cvp;
-    store.eq.measured = (rap != null && lap != null && co != null && isFinite(co))
-      ? { rap: rap, lap: lap, co: co } : null;
-    ui.draw(true);
-  }
-
-  function runFit() {
-    var v = measureValues(), out = $('measureOut');
-    clear(out);
-    if (!Object.keys(v).length) { out.appendChild(el('p', 'note caution', '数値がまだ入っていません。')); return; }
-    var derived = deriveLocal(v), notes = [];
-    if (window.Patient && window.Patient.derive) {
-      try {
-        var r = window.Patient.derive(v);
-        if (r && r.items && r.items.length) { derived = r.items; notes = r.warnings || []; }
-        else if (Array.isArray(r) && r.length) derived = r;
-      } catch (e) { /* 失敗したら直接計算の分だけ */ }
-    }
-    setMeasuredPoint(v, derived);
-    notes.forEach(function (w) { out.appendChild(el('p', 'note caution', typeof w === 'string' ? w : (w.text || w.message || ''))); });
-    out.appendChild(el('h3', 'section-title', '入力から直接求めた量（開くと求め方が出ます）'));
-    derived.forEach(function (d) {
-      var det = el('details', 'knob-group');
-      det.appendChild(el('summary', null,
-        (d.name || d.label) + '：' + (typeof d.value === 'number' ? d.value.toFixed(Math.abs(d.value) < 10 ? 2 : 1) : d.value)
-        + (d.unit ? ' ' + d.unit : '') + '（確かさ ' + (d.reliability || '不明') + '）'));
-      var inner = el('div', 'inner');
-      var dl = el('dl');
-      function one(x) {
-        if (x == null) return '';
-        if (typeof x === 'object') return (x.label || x.name || '') + (x.value != null ? ' ' + x.value + (x.unit ? ' ' + x.unit : '') : '');
-        return String(x);
-      }
-      function pair(k, val) {
-        if (!val || (val.length === 0)) return;
-        dl.appendChild(el('dt', null, k));
-        dl.appendChild(el('dd', null, Array.isArray(val) ? val.map(one).join('、') : one(val)));
-      }
-      pair('式・求め方', d.formula || d.method);
-      pair('使った入力', d.inputsUsed);
-      pair('仮定', d.assumptions);
-      pair('確かさ', d.reliability);
-      pair('確かさの根拠', d.reliabilityWhy);
-      var src = (d.sources && d.sources.length) ? d.sources : d.sourceIds;
-      pair('出典', (src && src.length) ? src : '未記入');
-      inner.appendChild(dl);
-      det.appendChild(inner);
-      out.appendChild(det);
-    });
-    if (!(window.Patient && window.Patient.fit)) {
-      out.appendChild(el('p', 'note',
-        'モデルのパラメータを数値に合わせ込む計算（js/patient.js）はこれから入ります。'
-        + '入ったあとは、ここに「入力した値｜モデルの再現値｜差」の対照表と、推定したパラメータごとの求め方の注釈が出ます。'));
-      return;
-    }
-    var res;
-    try { res = window.Patient.fit(v, {}); } catch (e) {
-      out.appendChild(el('p', 'note caution', '合わせ込みに失敗しました：' + e.message));
-      return;
-    }
-    renderFitResult(out, res);
-  }
-
-  function renderFitResult(out, res) {
-    var tbl = el('table', 'grid');
-    tbl.appendChild(el('caption', null, '入力した値とモデルの再現値'));
-    var thead = el('thead'), trh = el('tr');
-    ['項目', '入力', 'モデル', '差'].forEach(function (h, i) { trh.appendChild(el('th', i ? 'num' : null, h)); });
-    thead.appendChild(trh); tbl.appendChild(thead);
-    var tb = el('tbody');
-    (res.targets || []).forEach(function (t) {
-      var tr = el('tr');
-      tr.appendChild(el('td', null, (t.name || t.label) + (t.unit ? '（' + t.unit + '）' : '')));
-      tr.appendChild(el('td', 'num', f(t.target, 1)));
-      tr.appendChild(el('td', 'num', f(t.reproduced, 1)));
-      tr.appendChild(el('td', 'num', f(t.reproduced - t.target, 1)));
-      tb.appendChild(tr);
-    });
-    tbl.appendChild(tb);
-    out.appendChild(tbl);
-    (res.warnings || []).forEach(function (w) { out.appendChild(el('p', 'note caution', typeof w === 'string' ? w : (w.text || ''))); });
-    var apply = el('button', 'btn primary', 'この状態で始める');
-    apply.type = 'button';
-    apply.onclick = function () {
-      engine().applyParams(res.params, '入力した数値に合わせた状態');
-      if (res.o2) engine().applyOxygen(res.o2);
-      resetUiState();
-      syncKnobs(); ui.shell.syncTopbar(); onParamChange(null);
-      toast('入力した数値に合わせた状態にしました。');
-    };
-    out.appendChild(apply);
-  }
-
-  /* ============================================================
      5. 酸素
      ============================================================ */
 
@@ -1320,7 +1101,7 @@
     { id: 'knobs', label: 'つまみ', build: buildKnobs },
     { id: 'presets', label: '病態と介入', build: buildPresets },
     { id: 'cases', label: '症例', title: '症例でたどる', build: buildCases },
-    { id: 'measure', label: '数値から始める', build: buildMeasure },
+    { id: 'measure', label: '数値から始める', build: function (h) { ui.patient.build(h); } },
     { id: 'oxygen', label: '酸素', build: buildOxygen }
   ];
 
@@ -1358,7 +1139,11 @@
     syncActive();
   }
 
+  var currentTabId = 'knobs';
+  function currentTab() { return currentTabId; }
   function selectControlTab(id) {
+    if (!controlTabs.some(function (t) { return t.id === id; })) return;
+    currentTabId = id;
     controlTabs.forEach(function (t) {
       var b = $('tab-' + t.id);
       b.setAttribute('aria-selected', String(t.id === id));
@@ -1372,6 +1157,7 @@
     buildControls: buildControls, selectControlTab: selectControlTab,
     syncKnobs: syncKnobs, onParamChange: onParamChange, renderOxyNumbers: renderOxyNumbers,
     syncActive: syncActive, resetUiState: resetUiState, mark: mark,
-    keyLabel: keyLabel, keyUnit: keyUnit, showView: showView, sourceLinks: sourceLinks
+    keyLabel: keyLabel, keyUnit: keyUnit, showView: showView, sourceLinks: sourceLinks, applyLayout: applyLayout,
+    getState: getState, setState: setState, currentTab: currentTab
   };
 })();

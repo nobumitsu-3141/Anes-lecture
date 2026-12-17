@@ -18,6 +18,7 @@
   var WAVE_EVERY = 5;        // 波形は 5 ステップ（5 ミリ秒）ごとに記録する
   var TRAIL_MAX = 120;       // 平衡点の道筋に残す周期の数
   var SBV_FLOOR = 450;       // 負荷血液量がこれを下回る掃引の点は求めない（js/equilibrium.js の SBV_FLOOR と同じ値）
+  var CHUNK_MS = 30;         // 画面側で曲線を計算するとき、1 回に進める時間の目安（ミリ秒）
   var POINT_TIMEOUT = 6000;  // Worker が 1 点にこれ以上かかったら、無応答として画面側の計算に切り替える（ミリ秒）
 
   // 外の計算のモジュール（読み込まれていなければ null）
@@ -73,6 +74,39 @@
       this.advance(6);     // 波形の記録を満たしてから開く（空の殻で開かない）
     },
 
+    /* ページの持ち越し（docs/UI.md「状態の持ち越し」）。計算の状態を素の JSON で渡す・戻す。
+     * 「数値から始める」の入力と入力の点（store.eq.measured）は入れない。 */
+    capturePlain: function () {
+      var sp = store.sim.p, p = {}, k;
+      for (k in sp) {
+        var v = sp[k];
+        if ((typeof v === 'number' && isFinite(v)) || typeof v === 'string' || typeof v === 'boolean') p[k] = v;
+      }
+      var mods = {};
+      try { mods = JSON.parse(JSON.stringify(store.sim.mods || {})); } catch (err) { mods = {}; }
+      var o = this.oxygenInput();
+      return { p: p, mods: mods, o2: { hb: o.hb, sao2: o.sao2, vo2: o.vo2 },
+        base: store.scenario.base, adjusted: !!store.scenario.adjusted };
+    },
+    restorePlain: function (d) {
+      if (!d || typeof d !== 'object' || !d.p || typeof d.p !== 'object') return false;
+      var p = store.sim.p, k;
+      for (k in d.p) {
+        if (!Object.prototype.hasOwnProperty.call(p, k)) continue;
+        var v = d.p[k];
+        if (typeof v === typeof p[k] && (typeof v !== 'number' || isFinite(v))) p[k] = v;
+      }
+      store.sim.mods = {};
+      if (d.mods && typeof d.mods === 'object') for (k in d.mods) if (d.mods[k]) store.sim.setMod(k, d.mods[k]);
+      if (d.o2) this.applyOxygen(d.o2);
+      if (typeof d.base === 'string') store.scenario.base = d.base;
+      store.scenario.adjusted = !!d.adjusted;
+      store.sim.settle(40, DT);
+      this.sync(true);
+      this.advance(6);
+      return true;
+    },
+
     params: function () { return store.sim.p; },
     effective: function () { return store.sim.e; },
     mods: function () { return store.sim.mods; },
@@ -106,6 +140,8 @@
       store.scenario.base = name || '正常';
       store.scenario.adjusted = false;
       store.marks.push({ beat: store.sim.beatCount, text: name || '基準' });
+      store.eq.measured = null;          // 「数値から始める」の入力の点は、別の状態にしたら消す
+      store.emit('preset');
     },
 
     /* 内容（js/content/presets.js・scenarios.js）の値は、約束では計算の内部の単位（sim.p のキー）。
@@ -138,6 +174,8 @@
       store.scenario.base = name || '正常';
       store.scenario.adjusted = false;
       store.marks.push({ beat: store.sim.beatCount, text: name || '基準' });
+      store.eq.measured = null;          // 「数値から始める」の入力の点は、別の状態にしたら消す
+      store.emit('preset');
     },
 
     // 酸素の入力：{ hb: 12 }（そのまま）か { add: { hb: 1 } }（足す）
@@ -209,8 +247,11 @@
     },
 
     // 「数値から始める」の結果をそのまま当てる（値は計算の内部の単位）
+    // 合わせ込みは介入なし・基準からの状態で行うので、基準に戻し、介入を外してから当てる。
     applyParams: function (params, name) {
       var p = store.sim.p, k;
+      for (k in this.defaults) p[k] = this.defaults[k];
+      store.sim.mods = {};
       for (k in params) if (Object.prototype.hasOwnProperty.call(p, k)) p[k] = params[k];
       store.scenario.base = name || '入力した数値に合わせた状態';
       store.scenario.adjusted = false;
@@ -418,8 +459,8 @@
 
     /* ---- 統合心拍出量曲線 ----
      * 画面を止めないよう、別スレッド（js/worker.js）か、1 点ずつ手の空いたときに計算する。
-     * どちらの経路でも、同じ snapshot から HemoEq.sweep(snapshot, { deltas: [1 つ] }) を点ごとに呼ぶので、
-     * 結果は完全に同じになる（点の数も値も）。
+     * どちらの経路でも、同じ snapshot から 1 点ずつ計算する（Worker は HemoEq.sweep(snapshot, { deltas: [1 つ] })、
+     * 画面側は同じ計算を HemoEq.sweepSteps で 30 ミリ秒前後に小分けしたもの）ので、結果は同じになる（点の数も値も）。
      * つまみを続けて動かしたときは、手が止まってから delay ミリ秒後に 1 回だけ計算する（古い依頼は id で捨てる）。
      * 計算し直しているあいだ store.eq.curve.pending が true で、points は前の曲線のまま。 */
     requestCurve: function (delay) {
@@ -463,13 +504,29 @@
     },
 
     // 画面側で 1 点（Worker が使えないとき）
+    /* HemoEq.sweepSteps があれば、1 点を 30 ミリ秒前後の小分けで進める（1 回の停止を 30〜35 ミリ秒に抑える）。
+     * 1 点ずつ同じ snapshot から始めるので、結果は Worker の経路（sweep を 1 点ずつ）と同じになる。 */
     pointOnMain: function (job, i, snap, d, cb) {
       if (job !== this.curveJob) return;
-      var t0 = now(), r;
-      try { r = this.Eq.sweep(snap, { deltas: [d] }); } catch (err) { cb(null, String(err && err.message || err)); return; }
-      var ms = now() - t0;
-      if (this.curveRun && this.curveRun.job === job) this.curveRun.maxBlock = Math.max(this.curveRun.maxBlock, ms);
-      cb({ points: r.points, ms: r.ms != null ? r.ms : ms });
+      var self = this, Eq = this.Eq, it, r, t0 = now();
+      function block(ms) { if (self.curveRun && self.curveRun.job === job) self.curveRun.maxBlock = Math.max(self.curveRun.maxBlock, ms); }
+      if (typeof Eq.sweepSteps !== 'function') {
+        try { r = Eq.sweep(snap, { deltas: [d] }); } catch (err) { cb(null, String(err && err.message || err)); return; }
+        block(now() - t0);
+        cb({ points: r.points, ms: r.ms != null ? r.ms : now() - t0 });
+        return;
+      }
+      try { it = Eq.sweepSteps(snap, { deltas: [d], chunkMs: CHUNK_MS }); } catch (err) { cb(null, String(err && err.message || err)); return; }
+      block(now() - t0);
+      function step() {
+        if (job !== self.curveJob) return;
+        var t1 = now();
+        try { it.next(); } catch (err) { cb(null, String(err && err.message || err)); return; }
+        block(now() - t1);
+        if (!it.done) { idle(step); return; }
+        cb({ points: it.points, ms: it.ms != null ? it.ms : now() - t0 });
+      }
+      idle(step);
     },
 
     // Worker で 1 点。応答が来なければ、Worker を捨てて画面側で同じ点を計算する。

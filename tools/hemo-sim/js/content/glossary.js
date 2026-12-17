@@ -138,6 +138,11 @@
       see: ['sunagawa1983', 'chantler2008']
     },
     {
+      term: '圧容積ループ', en: 'pressure-volume loop', abbr: 'PV ループ',
+      text: '1 拍のあいだの心室の圧と容量を、縦軸と横軸に取って描いた閉じた輪。四隅が、僧帽弁の閉鎖・大動脈弁の開放・大動脈弁の閉鎖・僧帽弁の開放にあたる。「圧容量ループ」とも呼ばれるが、このアプリでは「圧容積」で統一している。',
+      see: ['sunagawa1983', 'chantler2008']
+    },
+    {
       term: '圧容積面積', en: 'pressure-volume area', abbr: 'PVA',
       text: '圧容積ループと収縮末期・拡張末期の関係で囲まれる面積で、1 拍で使う力学的エネルギーにあたる。1 拍あたりの心筋酸素消費量と直線関係にある。',
       see: ['suga1979', 'khalafbeigui1979', 'takaoka1993']

@@ -17,7 +17,7 @@
   var dialogStack = [];
   function openDialog(opts) {
     var scrim = el('div', 'scrim');
-    var box = el('div', 'dialog');
+    var box = el('div', 'dialog' + (opts.cls ? ' ' + opts.cls : ''));
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
     box.setAttribute('aria-label', opts.title || '');
@@ -65,8 +65,8 @@
   var toastTimer = null;
   function toast(text) {
     var t = $('toast');
-    t.textContent = text;
     t.hidden = false;
+    t.textContent = text;
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.hidden = true; }, 3600);
   }
@@ -477,7 +477,8 @@
   function menuBtn(host, label, fn, keepOpen) {
     var b = el('button', 'btn menu-item', label);
     b.type = 'button';
-    b.onclick = function () { if (!keepOpen) toggleMenu(false); fn(b); };
+    // メニューは閉じると中のボタンが消えるので、先に「その他」へフォーカスを戻す（ダイアログを閉じたらそこへ戻る）
+    b.onclick = function () { if (!keepOpen) { toggleMenu(false); $('btnMore').focus(); } fn(b); };
     host.appendChild(b);
     return b;
   }
@@ -546,6 +547,20 @@
       defList(body, ui.data.howto().map(function (t) {
         return Array.isArray(t) ? t : [t.title, t.text];
       }));
+      body.appendChild(el('h3', null, 'キーボードの近道'));
+      body.appendChild(el('p', null, '入力欄やボタンにフォーカスがあるときは、その部品の操作が優先されます（近道は働きません）。'));
+      var t = el('table', 'grid keys'), tb = el('tbody');
+      SHORTCUTS.forEach(function (k) {
+        var tr = el('tr');
+        var th = el('th', null);
+        th.scope = 'row';
+        k.keys.forEach(function (x, i) { if (i) th.appendChild(document.createTextNode(' ')); th.appendChild(el('kbd', null, x)); });
+        tr.appendChild(th);
+        tr.appendChild(el('td', null, k.text));
+        tb.appendChild(tr);
+      });
+      t.appendChild(tb);
+      body.appendChild(t);
       body.appendChild(el('p', 'note', ui.data.notice()));
     } });
   }
@@ -903,6 +918,17 @@
     return false;
   }
 
+  /* ページ全体の近道。入力欄・ボタン・図（キー操作を持つ canvas）にフォーカスがあるときは横取りしない。
+   * 「使い方」のダイアログに同じ表を出す。 */
+  var SHORTCUTS = [
+    { keys: ['Space'], text: '再生・一時停止' },
+    { keys: ['.'], text: '1 拍進める' },
+    { keys: ['S'], text: '落ち着くまで進める' },
+    { keys: ['R'], text: 'いまの状態を記録する（A・B・C の順に。3 つを超えると古いものから置き換え）' },
+    { keys: ['1', '2', '4'], text: '図の枚数（1 枚・2 枚・4 枚）' },
+    { keys: ['?'], text: '使い方（この表）' },
+    { keys: ['Esc'], text: 'ダイアログ・メニュー・大きく表示を閉じる' }
+  ];
   function wireGlobal() {
     document.addEventListener('keydown', function (ev) {
       if (dialogStack.length) return;
@@ -913,8 +939,13 @@
       }
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
       if (isInteractive(ev.target)) return;
-      if (ev.key === ' ') { ev.preventDefault(); ui.api.play(!store.running); ui.draw(true); }
-      else if (ev.key === '.') { ev.preventDefault(); ui.api.stepBeat(); }
+      var k = ev.key;
+      if (k === ' ') { ev.preventDefault(); ui.api.play(!store.running); ui.draw(true); }
+      else if (k === '.') { ev.preventDefault(); ui.api.stepBeat(); }
+      else if (k === 's' || k === 'S') { ev.preventDefault(); settle(function () { toast('落ち着くまで進めました。'); }); }
+      else if (k === 'r' || k === 'R') { ev.preventDefault(); takeSnapshot(); }
+      else if (k === '1' || k === '2' || k === '4') { ev.preventDefault(); ui.panels.setLayout(parseInt(k, 10)); }
+      else if (k === '?') { ev.preventDefault(); openHelp(); }
     });
     document.addEventListener('pointerdown', function (ev) {
       if (menuOpen && !$('moreMenu').contains(ev.target) && ev.target !== $('btnMore') && !$('btnMore').contains(ev.target)) toggleMenu(false);

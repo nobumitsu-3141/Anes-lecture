@@ -203,13 +203,13 @@ module.exports = function (t, u) {
   t.ok((ovOn.lastBeat.rvEdv - baseOn.lastBeat.rvEdv) > (ovOff.lastBeat.rvEdv - baseOff.lastBeat.rvEdv),
     '右室の拡大は中隔ありのほうが大きい（' + (ovOn.lastBeat.rvEdv - baseOn.lastBeat.rvEdv).toFixed(1) +
     ' 対 ' + (ovOff.lastBeat.rvEdv - baseOff.lastBeat.rvEdv).toFixed(1) + ' mL）');
-  // 同じ左室容量に対する拡張末期圧が高くなる（左室の拡張期の圧容量関係が上へ寄る）
+  // 同じ左室容量に対する拡張末期圧が高くなる（左室の拡張期の圧容積関係が上へ寄る）
   var eOn = ovOn.e, slope = ventE(ovOff.lastBeat.edv - eOn.v0Lv + eOn.v0Lv, 0, eOn.eesLvFw, eOn.v0Lv, eOn.aLv, eOn.bLv);
   var edpOffAt = ovOff.lastBeat.edp + slope * (ovOn.lastBeat.edv - ovOff.lastBeat.edv);
   t.log('左室容量をそろえたときの拡張末期圧：中隔あり ' + ovOn.lastBeat.edp.toFixed(2) +
     ' 対 中隔なし ' + edpOffAt.toFixed(2) + ' mmHg');
   t.ok(ovOn.lastBeat.edp > edpOffAt + 0.1,
-    '同じ左室容量なら中隔ありのほうが拡張末期圧が高い（圧容量関係が上へ寄る）');
+    '同じ左室容量なら中隔ありのほうが拡張末期圧が高い（圧容積関係が上へ寄る）');
   t.ok(ovOn.lastBeat.pam < 41,
     '平均肺動脈圧が 40 mmHg を大きく超えない（' + ovOn.lastBeat.pam.toFixed(1) + ' mmHg）');
 
@@ -269,6 +269,6 @@ module.exports = function (t, u) {
   var lv6off = st({ eesLv: D.eesLv * 0.3, lvad: 6, septOn: 0 });
   t.ok(lv6.lastBeat.vsept.ed < 0, '左室脱血 6 L/分で Vs が左室側（負）になる（' + lv6.lastBeat.vsept.ed.toFixed(2) + ' mL）');
   t.ok(lv6.lastBeat.rvEdp < lv6off.lastBeat.rvEdp + 1e-9,
-    '中隔が左へ寄ると、同じ条件での右室拡張末期圧が中隔なしより高くならない（右室の圧容量関係が動く：' +
+    '中隔が左へ寄ると、同じ条件での右室拡張末期圧が中隔なしより高くならない（右室の圧容積関係が動く：' +
     lv6.lastBeat.rvEdp.toFixed(2) + ' 対 ' + lv6off.lastBeat.rvEdp.toFixed(2) + ' mmHg）');
 };

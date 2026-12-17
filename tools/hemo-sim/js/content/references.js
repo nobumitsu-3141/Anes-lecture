@@ -1083,6 +1083,157 @@
       url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11415443/',
       level: '本文',
       supports: '全身麻酔の導入後に酸素消費量が覚醒時より約 2 割下がったこと（探索的研究、11 例）。'
+    },
+    /* ---------------- 推定の式（「数値から始める」と共通。id は js/patient.js と同じ） ---------------- */
+    {
+      id: 'mosteller1987',
+      authors: 'Mosteller RD',
+      year: 1987,
+      title: 'Simplified calculation of body-surface area',
+      journal: 'N Engl J Med 1987;317:1098（原著は未確認。式は Int J Pediatr Adolesc Med 2021 の本文で確認）',
+      url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8356100',
+      level: '二次',
+      supports: '体表面積 ＝ √(身長 cm × 体重 kg ÷ 3600)'
+    },
+    {
+      id: 'dubois1916',
+      authors: 'Du Bois D, Du Bois EF',
+      year: 1916,
+      title: 'A formula to estimate the approximate surface area if height and weight be known',
+      journal: 'Arch Intern Med 1916（原著は未確認。公開論文 3 本の表で係数が一致）',
+      url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12691230/',
+      level: '二次',
+      supports: '体表面積 ＝ 0.007184 × 体重^0.425 × 身長^0.725'
+    },
+    {
+      id: 'nadler1962',
+      authors: 'Nadler SB, Hidalgo JU, Bloch T',
+      year: 1962,
+      title: 'Prediction of blood volume in normal human adults',
+      journal: 'Surgery 1962;51:224-232（原著は未確認。公開論文 3 本で係数が一致）',
+      url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC13818159/',
+      level: '二次',
+      supports: '循環血液量の目安（男女別の式）。肥満の補正がなく、現代の集団で最大 15% 過小という指摘（J Clin Apher 2025）'
+    },
+    {
+      id: 'oberholzer2024',
+      authors: 'Oberholzer L ほか',
+      year: 2024,
+      title: 'Determinants and reference values for blood volume and total hemoglobin mass in women and men',
+      journal: 'Am J Hematol 2024;99:88-98',
+      url: 'https://doi.org/10.1002/ajh.27162',
+      level: '本文',
+      supports: 'Nadler の式は、一酸化炭素の再呼吸法で測った循環血液量を 15.6% 低く見積もった'
+    },
+    {
+      id: 'narang2014',
+      authors: 'Narang N ほか',
+      year: 2014,
+      title: 'Inaccuracy of estimated resting oxygen uptake in the clinical setting',
+      journal: 'Circulation 2014;129(2):203-210（抄録）',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/24077170/',
+      level: '抄録',
+      supports: '実測 241 ± 57 mL/分（成人 535 人）。推定式は 25% を超えるずれが 17〜25% の人で起きた'
+    },
+    {
+      id: 'razminia2004',
+      authors: 'Razminia M ほか',
+      year: 2004,
+      title: 'Validation of a new formula for mean arterial pressure calculation',
+      journal: 'Catheter Cardiovasc Interv 2004;63:419-425',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/15558774/',
+      level: '抄録',
+      supports: '平均動脈圧 ＝ 拡張期 ＋ (0.33 ＋ 0.0012 × 心拍数) × 脈圧（12 人）'
+    },
+    {
+      id: 'nibp2026',
+      authors: 'Schwartz J ほか',
+      year: 2026,
+      title: 'Reliability of noninvasive blood pressure monitoring during atrial fibrillation ablation under general anesthesia',
+      journal: 'J Cardiothorac Vasc Anesth 2026',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/41904065/',
+      level: '抄録',
+      supports: 'カフは収縮期を平均 3.5 mmHg 過小、拡張期・平均を 2.3・1.4 mmHg 過大。収縮期の個人内 SD 12.3 mmHg'
+    },
+    {
+      id: 'long2026',
+      authors: 'Long E ほか',
+      year: 2026,
+      title: 'Artificial intelligence-enabled non-invasive quantification of left ventricular end-systolic pressure: an in silico analysis',
+      journal: 'BMC Cardiovasc Disord 2026;26（シミュレーションで作った成人 3837 人の値での検証）',
+      url: 'https://doi.org/10.1186/s12872-026-06358-8',
+      level: '二次',
+      supports: '上腕の血圧だけの式（0.9 × 収縮期血圧など）は、シミュレーション上の侵襲的な収縮末期圧と r ＝ 0.91、誤差の二乗平均 5.39 mmHg、平均のずれ −4.01 mmHg、一致限界 −11.1〜3.06 mmHg。ずれの向きは年齢で変わる'
+    },
+    {
+      id: 'chenpoly',
+      authors: '公開論文 3〜4 本（J Cardiovasc Dev Dis 2024、Front Cardiovasc Med 2022 ほか）',
+      year: 2024,
+      title: 'Chen 2001 の正規化エラスタンスの推定式と 7 次多項式の係数',
+      journal: 'J Cardiovasc Dev Dis 2024',
+      url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11122267/',
+      level: '二次',
+      supports: 'ENd(est) と ENd(avg) の係数（原著本文は未確認）。駆出前時間 5 ミリ秒の違いで最大 9% 変わる'
+    },
+    {
+      id: 'starling1993',
+      authors: 'Starling MR',
+      year: 1993,
+      title: 'Left ventricular-arterial coupling relations in the normal human heart',
+      journal: 'Am Heart J 1993;125:1659-1666',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/8498308/',
+      level: '抄録',
+      supports: '正常の心臓で Ees/Ea ≒ 1.62'
+    },
+    {
+      id: 'ommen2000',
+      authors: 'Ommen SR ほか',
+      year: 2000,
+      title: 'Clinical utility of Doppler echocardiography and tissue Doppler imaging in the estimation of left ventricular filling pressures',
+      journal: 'Circulation 2000;102:1788-1794',
+      url: 'https://doi.org/10.1161/01.cir.102.15.1788',
+      level: '抄録',
+      supports: 'E/e′ ＜ 8 は正常、＞ 15 は上昇、8〜15 は個人差が大きい（100 人）'
+    },
+    {
+      id: 'magnino2017',
+      authors: 'Magnino C ほか',
+      year: 2017,
+      title: 'Inaccuracy of right atrial pressure estimates through inferior vena cava indices',
+      journal: 'Am J Cardiol 2017;120:1667-1673',
+      url: 'https://doi.org/10.1016/j.amjcard.2017.07.069',
+      level: '抄録',
+      supports: '6 通りの方式のどれも精度が低く、一致率は平均 34%'
+    },
+    {
+      id: 'dabestani1987',
+      authors: 'Dabestani A ほか',
+      year: 1987,
+      title: 'Evaluation of pulmonary artery pressure and resistance by pulsed Doppler echocardiography',
+      journal: 'Am J Cardiol 1987;59:662-668',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/3825910/',
+      level: '抄録',
+      supports: '加速時間 120 ミリ秒以下で 平均肺動脈圧 ＝ 90 − 0.62 × 加速時間（推定の標準誤差 8.3 mmHg）'
+    },
+    {
+      id: 'abbas2003',
+      authors: 'Abbas AE ほか',
+      year: 2003,
+      title: 'A simple method for noninvasive estimation of pulmonary vascular resistance',
+      journal: 'J Am Coll Cardiol 2003;41:1021-1027',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/12651052/',
+      level: '抄録',
+      supports: '肺血管抵抗（Wood 単位）＝ 三尖弁逆流速度 ÷ 右室流出路の速度時間積分 × 10 ＋ 0.16（44 人、一致限界 0 ± 0.41）。8 Wood 単位を超えると信頼できない（ASE 2025）'
+    },
+    {
+      id: 'efick2025',
+      authors: 'Palanques-Tost E ほか',
+      year: 2025,
+      title: 'Cardiac output estimation in the intensive care unit',
+      journal: 'JACC Adv 2025',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/40286350/',
+      level: '抄録',
+      supports: '酸素消費量を仮定する Fick 法（推定 Fick）は、平均絶対誤差率 30%'
     }
   ];
 });

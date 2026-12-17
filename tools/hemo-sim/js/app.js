@@ -1,12 +1,13 @@
 /* 循環シミュレーター 第 2 版：画面の中心（状態・図の登録・外への約束・描画の繰り返し・起動）
  *
- * 画面の制御は 6 つのファイルに分けてある（読み込みの順もこのとおり）。
+ * 画面の制御は 7 つのファイルに分けてある（読み込みの順もこのとおり）。
  *   js/app.js           この文書。状態（store）、図の登録、HemoApp（外への約束）、描画の繰り返し、起動
  *   js/app-engine.js    計算に触る薄い層（engine）。sim の形を知っているのはここだけ
  *   js/app-data.js      定義のデータ（つまみ・病態・介入・数値の帯・すべての数値の表・入力の枠）
  *   js/app-shell.js     画面の殻（ダイアログ、報せ、メニュー、書き出し、配色と好み、数値の帯、上の帯、引き出し、キー）
  *   js/app-panels.js    図の舞台（パネル、図に渡す env、ポインター・キー操作の受け渡し、毎コマの描画）
- *   js/app-controls.js  操作の欄の中身（つまみ、病態と介入、症例、数値から始める、酸素）
+ *   js/app-controls.js  操作の欄の中身（つまみ、病態と介入、症例、酸素）
+ *   js/app-patient.js   操作の欄の「数値から始める」（入力・求め方の注釈・合わせ込み・結果）
  * ファイルどうしは HemoApp._ui（内部用。図のモジュールからは使わない）でつながる。
  *
  * 約束の詳細は docs/UI.md。
@@ -102,7 +103,8 @@
     data: null,        // js/app-data.js が入れる
     shell: null,       // js/app-shell.js が入れる
     panels: null,      // js/app-panels.js が入れる
-    controls: null     // js/app-controls.js が入れる
+    controls: null,    // js/app-controls.js が入れる
+    patient: null      // js/app-patient.js が入れる
   };
 
   /* ---------- 4. 外へ出す約束（図モジュールと内容のモジュールが使う） ---------- */
@@ -171,16 +173,46 @@
 
   /* ---------- 6. はじまり ---------- */
 
-  function boot() {
+  /* ページの持ち越し：ページが新しい版に置き換わると、開いている人の画面は読み込み直される。
+   * window.claude.hot があれば、いまの状態（つまみ・介入・病態と段階・酸素の入力・図の並び・症例の位置）を
+   * 素の JSON で渡し、読み込み直したあとに戻す。無い環境（file:// など）では何もしない。
+   * 「数値から始める」の入力した数値は入れない（保存しない約束）。 */
+  function captureState() {
+    var st = {};
+    try {
+      st = {
+        v: 1,
+        engine: ui.engine.capturePlain(),
+        prefs: { layout: store.prefs.layout, panels: store.prefs.panels.slice(), lecture: !!store.prefs.lecture },
+        controls: ui.controls.getState ? ui.controls.getState() : null,
+        tab: ui.controls.currentTab ? ui.controls.currentTab() : null,
+        running: !!store.running,
+        mobilePanel: store.mobilePanel
+      };
+    } catch (e) { st = {}; }
+    return st;
+  }
+
+  function boot(data) {
     var sh = ui.shell, ct = ui.controls;
+    data = (data && typeof data === 'object' && data.v === 1) ? data : null;
     sh.loadPrefs();
+    if (data && data.prefs) {
+      if ([1, 2, 4].indexOf(data.prefs.layout) >= 0) store.prefs.layout = data.prefs.layout;
+      if (Array.isArray(data.prefs.panels)) store.prefs.panels = data.prefs.panels.filter(function (x) { return typeof x === 'string'; }).slice(0, 4);
+    }
     sh.initTheme();
     ui.engine.start();
+    if (data && data.engine) { try { ui.engine.restorePlain(data.engine); } catch (e) { /* 戻せなければ基準のまま */ } }
+    if (data && typeof data.running === 'boolean') store.running = data.running;
+    if (data && typeof data.mobilePanel === 'number') store.mobilePanel = data.mobilePanel;
     ui.booted = true;
 
     sh.buildReadout();
     sh.buildTopbar();
     ct.buildControls();
+    if (data && data.controls && ct.setState) { try { ct.setState(data.controls); } catch (e) { /* 無視 */ } }
+    if (data && data.tab && ct.selectControlTab) { try { ct.selectControlTab(data.tab); } catch (e) { /* 無視 */ } }
     ui.panels.buildPanels();
     sh.syncTheme();
     sh.afterBeat();
@@ -194,6 +226,24 @@
     window.__hemo = api;     // 自動テストと確認用
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else setTimeout(boot, 0);
+  var started = false;
+  function start(data) {
+    if (started) return;
+    started = true;
+    boot(data);
+  }
+  function begin() {
+    var hot = window.claude && window.claude.hot;
+    if (hot && typeof hot.snapshot === 'function') {
+      try { hot.snapshot(captureState); } catch (e) { /* 持ち越しは無くても動く */ }
+    }
+    if (hot && typeof hot.ready === 'function') {
+      try { hot.ready(start); } catch (e) { start({}); }
+      setTimeout(function () { start({}); }, 3000);     // 返事が来なければ、基準の状態で始める
+    } else start((hot && hot.data) || {});
+  }
+  ui.captureState = captureState;
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', begin);
+  else setTimeout(begin, 0);
 })();

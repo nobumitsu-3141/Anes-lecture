@@ -2,7 +2,7 @@
  *
  * つまみ・病態・介入・症例は js/content/*.js（HemoContent）を正とし、ここにはその読み出しと、
  * 内容が読み込めなかったときの控えだけを置く。
- * 数値の帯・「すべての数値」の表・「数値から始める」の入力の枠・使い方の文言もここにある。
+ * 数値の帯・「すべての数値」の表・使い方の文言もここにある。
  *
  * 形は docs/UI.md 10 章と /tmp/…/CONTRACT_CONTENT.md の 2〜5 章。
  * つまみの値の単位は「画面の単位」（つまみに出る単位）。内部の単位への換算は engine が k で行う。
@@ -442,80 +442,10 @@
     ] }
   ];
 
-  /* ============================================================
-     6. 「数値から始める」の入力の枠（js/patient.js があればそちらを正とする）
-     ============================================================ */
-
-  var MEASURE = [
-    { group: '体格', items: [
-      { key: 'height', lab: '身長', unit: 'cm', how: '記録の値で構いません。' },
-      { key: 'weight', lab: '体重', unit: 'kg', how: '記録の値で構いません。' },
-      { key: 'sex', lab: '性別', type: 'choice', options: [{ value: 'M', label: '男性' }, { value: 'F', label: '女性' }] },
-      { key: 'age', lab: '年齢', unit: '歳' }
-    ] },
-    { group: 'バイタル（非侵襲）', open: true, items: [
-      { key: 'hr', lab: '心拍数', unit: '/分', how: 'モニターの値。' },
-      { key: 'sbpCuff', lab: '収縮期血圧（カフ）', unit: 'mmHg' },
-      { key: 'dbpCuff', lab: '拡張期血圧（カフ）', unit: 'mmHg' },
-      { key: 'spo2', lab: '経皮的酸素飽和度', unit: '%' },
-      { key: 'hb', lab: 'ヘモグロビン', unit: 'g/dL' }
-    ] },
-    { group: '心エコー（経胸壁・経食道）', open: true, items: [
-      { key: 'lvedv', lab: '左室の拡張末期容量', unit: 'mL', how: '心尖部二方向・ディスク法など。' },
-      { key: 'lvesv', lab: '左室の収縮末期容量', unit: 'mL' },
-      { key: 'ef', lab: '左室駆出率', unit: '%', how: '容量が分かるときは容量を優先します。' },
-      { key: 'lvotD', lab: '左室流出路の径', unit: 'mm' },
-      { key: 'lvotVti', lab: '左室流出路の速度時間積分', unit: 'cm' },
-      { key: 'eWave', lab: '僧帽弁流入の E 波', unit: 'cm/秒' },
-      { key: 'ePrime', lab: 'e′（中隔と側壁の平均）', unit: 'cm/秒' },
-      { key: 'trVmax', lab: '三尖弁逆流の最高流速', unit: 'm/秒' },
-      { key: 'ivcD', lab: '下大静脈の径', unit: 'mm' },
-      { key: 'ivcCollapse', lab: '下大静脈の呼吸性変動', unit: '%' }
-    ] },
-    { group: '侵襲的な測定', items: [
-      { key: 'artSbp', lab: '動脈ラインの収縮期圧', unit: 'mmHg' },
-      { key: 'artDbp', lab: '動脈ラインの拡張期圧', unit: 'mmHg' },
-      { key: 'artMap', lab: '動脈ラインの平均圧', unit: 'mmHg' },
-      { key: 'cvp', lab: '中心静脈圧', unit: 'mmHg' },
-      { key: 'papMean', lab: '肺動脈圧（平均）', unit: 'mmHg' },
-      { key: 'pawp', lab: '肺動脈楔入圧', unit: 'mmHg' },
-      { key: 'coTd', lab: '熱希釈法の心拍出量', unit: 'L/分' },
-      { key: 'svo2', lab: '混合静脈血酸素飽和度', unit: '%' }
-    ] },
-    { group: '換気', items: [
-      { key: 'vent', lab: '呼吸', type: 'choice', options: [{ value: 'spont', label: '自発呼吸' }, { value: 'ppv', label: '陽圧換気' }] },
-      { key: 'peepCm', lab: '呼気終末陽圧（PEEP）', unit: 'cmH₂O' },
-      { key: 'vt', lab: '1 回換気量', unit: 'mL' },
-      { key: 'rr', lab: '呼吸数', unit: '/分' },
-      { key: 'pplat', lab: 'プラトー圧', unit: 'cmH₂O' }
-    ] }
-  ];
-
-  var SAMPLES = {
-    '正常': { hr: 70, sbpCuff: 118, dbpCuff: 72, spo2: 98, hb: 14, lvedv: 130, lvesv: 52, lvotD: 21, lvotVti: 20, trVmax: 2.2, ivcD: 17, ivcCollapse: 60 },
-    '左心不全': { hr: 92, sbpCuff: 102, dbpCuff: 68, spo2: 94, hb: 12.5, lvedv: 220, lvesv: 160, lvotD: 21, lvotVti: 13, eWave: 95, ePrime: 5, trVmax: 3.1, ivcD: 23, ivcCollapse: 20 },
-    '出血': { hr: 118, sbpCuff: 92, dbpCuff: 62, spo2: 99, hb: 8.5, lvedv: 78, lvesv: 24, lvotD: 21, lvotVti: 13, ivcD: 9, ivcCollapse: 85 },
-    '敗血症': { hr: 112, sbpCuff: 86, dbpCuff: 44, spo2: 95, hb: 10, lvedv: 150, lvesv: 60, lvotD: 21, lvotVti: 22, ivcD: 14, ivcCollapse: 45, svo2: 75 }
-  };
-
-  function measure() {
-    var P = window.Patient;
-    return (P && P.fields && P.fields.length) ? P.fields : MEASURE;
-  }
-  function samples() {
-    var P = window.Patient, out = {};
-    if (P && P.samples && P.samples.length) {
-      P.samples.forEach(function (s) { out[s.name || s.id] = s.inputs || {}; });
-      return out;
-    }
-    return SAMPLES;
-  }
-
   ui.data = {
     knobs: knobs, oxygenKnobs: oxygenKnobs, knobsFromContent: knobsFromContent, knobK: knobK,
     presets: presets, interventions: interventions, scenarios: scenarios,
     TILES: TILES, ALL_ROWS: ALL_ROWS, ppvValue: ppvValue,
-    MEASURE: MEASURE, SAMPLES: SAMPLES, measure: measure, samples: samples,
     glossary: glossary, term: term, readings: readings, howto: howto,
     limitsText: limitsText, notice: notice, references: references, reference: reference
   };

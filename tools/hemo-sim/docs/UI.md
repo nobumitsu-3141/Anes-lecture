@@ -15,7 +15,8 @@ js/app-engine.js   計算に触る薄い層（engine）。sim の形を知って
 js/app-data.js     内容（js/content/*.js）の読み出しと控え、数値の帯・すべての数値の表・入力の枠
 js/app-shell.js    画面の殻（ダイアログ、報せ、その他のメニュー、画像で保存、配色と好み、数値の帯、上の帯、引き出し、ページ全体のキー）
 js/app-panels.js   図の舞台（パネル、env、ポインター・キー操作の受け渡し、毎コマの描画）
-js/app-controls.js 操作の欄の中身（つまみ、病態と介入、症例、数値から始める、酸素）
+js/app-controls.js 操作の欄の中身（つまみ、病態と介入、症例、酸素）
+js/app-patient.js  操作の欄の「数値から始める」（11 章）
 js/views/*.js      図のモジュール（1 ファイル 1 図。HemoApp.registerView で登録）
 js/content/*.js    文言と内容（病態・介入・症例・用語・読み方・出典）
 ```
@@ -26,9 +27,8 @@ js/content/*.js    文言と内容（病態・介入・症例・用語・読み�
 js/sim.js → js/equilibrium.js → js/oxygen.js → js/patient.js
 → js/content/references.js → glossary.js → help.js → knobs.js → presets.js → interventions.js → scenarios.js
 → js/plot-kit.js → js/proj3d.js
-→ js/app.js → app-engine.js → app-data.js → app-shell.js → app-panels.js → app-controls.js
+→ js/app.js → app-engine.js → app-data.js → app-shell.js → app-panels.js → app-controls.js → app-patient.js
 → js/views/lv-loop.js → waves.js → eq3d.js → guyton2d.js → wiggers.js → schematic.js → oxygen.js → trends.js
-→ js/views/placeholder.js（最後。先に本物が登録されていれば、同じ id の「準備中」は無視される）
 ```
 `app-*.js` どうしは `HemoApp._ui`（内部用）でつながる。図と内容のモジュールは `_ui` を使わず、4 章の `HemoApp` の操作だけを使う。
 計算を第 2 版に差し替える担当が直すのは、原則として `app-engine.js` だけ（`store.beat` の名前は変えない）。
@@ -58,8 +58,8 @@ HemoApp.registerView({
 ```
 
 戻り値はない。同じ `id` を二重に登録しても、あとの登録は無視される。
-`js/views/placeholder.js` には「準備中」の図が `placeholder: true` 付きで登録してある（いまは 8 つとも本物が入ったので、どれも使われない）。
-本物を同じ `id` で登録すると、**読み込みの順に関係なく本物に置き換わる**（`placeholder.js` より前でも後でもよい。`placeholder.js` を書き換える必要はない）。
+`placeholder: true` 付きで登録した図（「準備中」）は、本物を同じ `id` で登録すると**読み込みの順に関係なく本物に置き換わる**
+（8 つの図がすべて本物になったので、`js/views/placeholder.js` は第 2 部の仕上げで削除した。仕組みは残してある）。
 画面の組み立てのあとに登録しても、パネルの選択肢と表示が自動で更新される。
 
 ほかに書けるもの：
@@ -237,8 +237,20 @@ pointer: {
 
 ### ページ全体のキー
 
-スペース（再生と一時停止）とピリオド（1 拍進める）は、**操作できる要素にフォーカスが無いときだけ**効く。
+近道は、**操作できる要素にフォーカスが無いときだけ**効く（`app-shell.js` の `SHORTCUTS`。「使い方」のダイアログに同じ表が出る）。
+
+| キー | 動作 |
+|---|---|
+| Space | 再生と一時停止 |
+| `.` | 1 拍進める |
+| S | 落ち着くまで進める |
+| R | 記録 |
+| 1・2・4 | 図の枚数 |
+| ? | 使い方 |
+
 ボタン・タブ・折りたたみの見出し・入力欄・フォーカスできる図にフォーカスがあるときは、その部品の動作が優先される。Esc はダイアログ・メニュー・大きく表示を閉じる。
+ダイアログ（`openDialog`）はフォーカスを中に閉じ込め、Esc で閉じ、開く前にフォーカスがあった所に戻す。知らせ（toast）は `role="status" aria-live="polite"`。
+`prefers-reduced-motion` では CSS の動きを止め、図は粒子・回転のアニメーションを止める（各図が判定する）。
 
 ## 5. 「この図の読み方」と、図ごとの小さな操作
 
@@ -519,25 +531,58 @@ p.done();                                                   // 必ず最後に�
 `cycle.ppvValid`・`ppvReason`、`cycle.vsept`、`vent.trapped`、`sim.meanFillingPressure()`（拍の集計に `pmcf` として載せる）、
 `HemoO2.compute(..., { dptiSpti })` の `subendo`。
 
-## 11. 「数値から始める」との約束
+## 11. 「数値から始める」との約束（js/app-patient.js）
 
-操作の欄のタブ「数値から始める」は、入力の枠（体格・バイタル・心エコー・侵襲的な測定・換気）と、
-結果の出し方だけを持っている。推定の計算は `js/patient.js`（別の担当）に任せる。
+操作の欄のタブ「数値から始める」は `js/app-patient.js`（`ui.patient`）が作る。推定と合わせ込みの計算は `js/patient.js`。
+形の約束は CONTRACT_CONTENT.md の 6 章。
 
-- `window.Patient.derive(inputs)` があれば、それを呼んで「入力から直接求めた量」を出す。
-  各項目は `{ key, name, value, unit, method, formula, inputsUsed, assumptions, reliability, sourceIds }`。
-  画面は、1 行を開くと **求め方の注釈**（式・使った入力・仮定・確かさ・出典）が出る形で表示する。
-- `window.Patient.fit(inputs, opts)` があれば、`{ params, targets, reproduced, residuals, notes, warnings }` を受け取り、
-  「入力｜モデル｜差」の対照表と警告を出し、「この状態で始める」で `HemoApp.applyParams(params, 名前)` を呼ぶ。
-  `targets` の各要素は `{ name, unit, target, reproduced }`。
-- `Patient` がまだ無いあいだは、式で直接求められる分（平均動脈圧、1 回拍出量、心拍出量、右房圧、収縮末期圧）だけを、
-  同じ注釈の形で出す。**出典の欄は「未記入」と出る。内容の担当が出典を入れるまで、確かめた事実として扱わない。**
-- 入力の枠は `app-data.js` の `MEASURE`。選択肢の項目（性別 `sex`：`'M'`・`'F'`、呼吸 `vent`：`'spont'`・`'ppv'`）は切り替えのボタンで、値は `js/patient.js` の入力の欄と同じ文字列。
-- 入力した数値は保存しない。氏名などの欄は作らない。
-- 中心静脈圧・肺動脈楔入圧・心拍出量の 3 つがそろったら、その点を `store.eq.measured`（`{ rap, lap, co }`）に入れる。
-  循環平衡の図は、モデルの平衡点と並べて「入力した測定値」を描ける。そろわないとき・入力を消したときは `null`。
+- **入力の欄**は `Patient.fields` から作る（まとまりごとに折りたたみ。最初の 2 つが開いている）。数値の欄は `type="text" inputmode="decimal"`
+  で、全角の数字も読む。範囲（`min`〜`max`）は欄の中の薄い字で案内し、範囲外・数でない値は欄の横に理由を出して**渡さない**。
+  選ぶ欄は `<select>`（値は `options[].value` の文字列）。まとまりの見出しに、入れた項目の数が出る。
+- **見本**は `Patient.samples` のボタン。押すと入力を入れ替え、値のあるまとまりを開き、見本の説明（`note`）を出す。「入力を消す」で全部消す。
+- **入力から直接求めた量**：入力のたび（220 ミリ秒待って）`Patient.derive(inputs)` を呼び、`items` を 1 行ずつ `<details class="anno">` で出す。
+  見出しに 名前・値・確かさの札（高・中・低）・入力の種類（侵襲・非侵襲・推定）・「ほかの求め方 n」・警告の札。
+  確かさが低い行は左に濃い灰の線、`warn` のある行は朱の線と淡い朱の地（**開かなくても分かる**）。
+  開くと、警告・やり方（method）・式（formula）・使った入力・仮定・確かさと理由・ありうる幅（range）・
+  ほかの求め方（alternatives：名前・値・やり方・出典）・出典（`ui.data.reference(id)` のリンクと確認の段階の札）。
+  `warnings` は一覧の上に、`警告` は朱、`注意` は黄土の帯で出す。
+- **合わせ込み**（「この数値に合わせる」）：
+  - `http(s)` では `new Worker('js/patient-worker.js')` に `{ type:'fit', id, inputs }` を送る。`progress` で進み具合、`fit` で結果。
+    置き換えた依頼の返事（`replaced: true`）と、古い id の返事は捨てる。12 秒なにも届かない・`onerror` のときは Worker を捨て、
+    同じ入力を画面側で計算し直す。
+  - `file://`・Worker が無い・失敗したときは `Patient.fitJob(inputs, { signal, onProgress })` を `setTimeout(…, 0)` で回す。
+    1 回に `step()` を 14 ミリ秒ぶんまとめて呼ぶ（1 歩は 50 ミリ秒以下）。どちらの経路でも画面は止まらない。
+  - 「やめる」で中止（Worker には `cancel`、画面側は `signal.aborted`）。計算中は `store.busy` に進み具合を入れる（上の帯の進み具合の表示）。
+  - 自動テスト用に `HemoApp._ui.patient.setForceJob(true)` で画面側の経路に固定できる。`mode()` が `'worker'` か `'job'` を返す。
+- **結果**：判定（許容幅に入ったか）・合った項目の数・所要時間・反復の回数・計算した経路、**注意書き（治療の判断には使わない。必ず結果のそばに出す）**、
+  対照表（項目｜入力｜モデル｜差｜印。`fitted: false` の行は「比較のみ」のまとまりに分け、印は横棒）、「この状態で始める」「結果を大きく表示」、
+  警告、合わせたパラメータ（`notes`。上と同じ注釈の行）、基準値のままにした項目（`assumed`。「仮定」の札）。
+  「結果を大きく表示」は幅の広いダイアログ（`openDialog({ cls: 'wide' })`）に、入力の種類・許容の列も足した 18px の表を出す（講義で映す用）。
+  入力を変えると、結果は薄くなり「この結果は前の入力のもの」と出る。
+- **この状態で始める**：`engine.applyParams(res.params, res.stateName)`（基準に戻し、介入を外してから当てる）、`engine.applyOxygen(res.o2)`、
+  `store.eq.measured = res.measured`（`{ rap, lap, co, estimated }`。`estimated` に挙がった項目はモデルの値で補ったもの）。
+  反射は `params` のまま（切）。目標（`mapSet`・`reflexSet`）は合わせた平均動脈圧。そのあと「落ち着くまで進める」。
+  「入力の点が見える図の並びにする」で `eq3d・lv-loop・waves・oxygen` の 4 枚にする。
+  病態を当てる・基準に戻すと（engine が `store.emit('preset')`）、入力の点と「適用中」の表示は消える。
+- 入力した数値は保存しない（localStorage にも、12 章の持ち越しにも入れない）。氏名などの欄は作らない。
 
-## 12. 守ること
+## 12. 状態の持ち越し（ページが新しい版に置き換わったとき）
+
+公開先でページが新しい版に置き換わると、開いている人の画面は読み込み直される。`js/app.js` の `begin()` が次の形で受け渡す。
+
+```js
+window.claude?.hot?.snapshot(() => state);       // 読み込み直す前に呼ばれる。素の JSON を返す
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+```
+
+- `state` は `{ v: 1, engine: { p, mods, o2, base, adjusted }, prefs: { layout, panels, lecture }, controls: { presetId, level, modLevel, bolus, scenario: { id, step, touched } }, tab, running, mobilePanel }`。
+  `engine.capturePlain()`・`engine.restorePlain()`、`controls.getState()`・`controls.setState()` が作り・戻す。
+  `p` は計算のつまみ（数・文字列・真偽だけ）。`base` は上の帯の状態の名前。
+- 戻すとき、計算に無いキー・型の違う値・内容に無い病態や症例の id は捨てる。戻したあと 40 拍落ち着かせてから画面を組み立てる。
+- `ready` の返事が 3 秒来なければ、基準の状態で始める（あとから届いた返事は無視）。`window.claude` が無い環境（`file://`）では何もしない。
+- 「数値から始める」の入力と入力の点（`store.eq.measured`）は入れない。見た目の好み（配色・速度・図の並び）は、これまでどおり localStorage（try/catch）。
+
+## 13. 守ること
 
 - 絵文字は使わない。アイコンは単純な線画の SVG。
 - 図の中の文字は日本語。略語は使わないか、初出でフルスペルと日本語を添える

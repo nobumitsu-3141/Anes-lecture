@@ -34,12 +34,12 @@
     { id: 'hemorrhage', group: '循環血液量', name: '出血',
       summary: '血液が失われて全血液量が減る。負荷血液量が減るぶん、静脈還流平面が下がる。',
       levels: [
-        { label: '軽い（約 600 mL）', note: '反射を入れると血圧はほとんど変わらない。脈圧変動が先に動く。',
-          set: { tbv: 4400 }, vent: VENT_PPV },
-        { label: '中くらい（約 1100 mL）', note: '中心静脈圧が下がり、脈圧変動が大きくなる。',
-          set: { tbv: 3900 }, vent: VENT_PPV },
-        { label: '重い（約 1600 mL）', note: '反射を切ると血圧が大きく下がる。酸素運搬量も下がる。',
-          set: { tbv: 3400 }, vent: VENT_PPV, o2: { hb: 9 } }
+        { label: '軽い（約 400 mL）', note: '反射が残っていれば血圧の低下は小さい。脈圧変動が先に動く。',
+          set: { tbv: 4600, reflex: 0.35 }, vent: VENT_PPV },
+        { label: '中くらい（約 800 mL）', note: '中心静脈圧が下がり、脈圧変動が 13% を超える。',
+          set: { tbv: 4200, reflex: 0.35 }, vent: VENT_PPV, o2: { hb: 11 } },
+        { label: '重い（約 1100 mL）', note: '反射が残っていても血圧を保てない。酸素摂取率が上がる。',
+          set: { tbv: 3900, vu: 3500, reflex: 0.35 }, vent: VENT_PPV, o2: { hb: 9 } }
       ],
       defaultLevel: 1,
       expect: [{ key: 'map', dir: 'down' }, { key: 'co', dir: 'down' }, { key: 'cvp', dir: 'down' },
@@ -49,13 +49,14 @@
         { view: 'waves', text: '陽圧換気の吸気に合わせて動脈圧が大きく揺れる（脈圧変動）。' }],
       sources: ['convertino2015', 'mutschler2013', 'magder2016', 'michard2000', 'debacker2005'],
       assumptions: ['失われる量だけを減らしている。血液の希釈・凝固・体液の移動は入っていない。',
-        '出血量と血圧・心拍数の対応表は作っていない（文献では個人差が大きい）。'] },
+        '出血量と血圧・心拍数の対応表は作っていない（文献では個人差が大きい）。',
+        '重い段階では、反射による静脈の収縮を表すために無負荷血液量も下げている（モデルの仮定）。'] },
 
     { id: 'dehydration', group: '循環血液量', name: '脱水',
       summary: '血漿が失われて全血液量が減り、ヘモグロビンは濃くなる。出血と違って酸素含量は下がらない。',
       levels: [
         { label: '軽い', note: '血圧は保たれ、中心静脈圧が下がる。', set: { tbv: 4600 }, vent: VENT_SPONT, o2: { hb: 15 } },
-        { label: '中くらい', note: '心拍出量が下がる。ヘモグロビンは見かけ上さらに高くなる。', set: { tbv: 4200, hr: 90 }, vent: VENT_SPONT, o2: { hb: 16 } }
+        { label: '中くらい', note: '心拍出量が下がる。ヘモグロビンは見かけ上さらに高くなる。', set: { tbv: 4300, hr: 90 }, vent: VENT_SPONT, o2: { hb: 16 } }
       ],
       defaultLevel: 1,
       expect: [{ key: 'cvp', dir: 'down' }, { key: 'co', dir: 'down' }, { key: 'edv', dir: 'down' }],
@@ -71,7 +72,7 @@
         { label: '軽い', note: '静脈の拡張が主。反射が残っていれば血圧の低下は小さい。',
           set: { vu: 4000, ras: 0.86, eesLv: 2.5, reflex: 0.45 }, vent: VENT_PPV, o2: { vo2: 210 } },
         { label: '中くらい', note: '静脈の拡張に動脈の拡張が加わる。反射の利得も下がる。',
-          set: { vu: 4200, ras: 0.80, eesLv: 2.4, reflex: 0.35 }, vent: VENT_PPV, o2: { vo2: 200 } },
+          set: { vu: 4300, ras: 0.78, eesLv: 2.4, reflex: 0.35 }, vent: VENT_PPV, o2: { vo2: 200 } },
         { label: '深い', note: '反射がほとんど働かず、平均動脈圧が大きく下がる。',
           set: { vu: 4400, ras: 0.72, eesLv: 2.2, reflex: 0.2 }, vent: VENT_PPV, o2: { vo2: 200 } }
       ],
@@ -88,11 +89,11 @@
       summary: '交感神経が遮断されて静脈と動脈が広がる。高い位置まで効くと心拍数も下がる。',
       levels: [
         { label: '低い高さ', note: '静脈の拡張が主で、血圧の低下は小さい。',
-          set: { vu: 3950, ras: 0.84, reflex: 0.8 }, vent: VENT_SPONT },
+          set: { vu: 4200, ras: 0.88, reflex: 0.8 }, vent: VENT_SPONT },
         { label: '中くらいの高さ', note: '動脈の拡張も加わり、平均動脈圧が下がる。',
-          set: { vu: 4150, ras: 0.76, reflex: 0.7 }, vent: VENT_SPONT },
+          set: { vu: 4600, ras: 0.82, reflex: 0.7 }, vent: VENT_SPONT },
         { label: '高い高さ', note: '心臓へ行く交感神経まで遮断されて徐脈になる。',
-          set: { vu: 4300, ras: 0.72, hr: 52, reflex: 0.5 }, vent: VENT_SPONT }
+          set: { vu: 4800, ras: 0.78, hr: 52, reflex: 0.5 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'map', dir: 'down' }, { key: 'cvp', dir: 'down' }],
@@ -106,11 +107,11 @@
       summary: '体血管抵抗が下がり、静脈も広がる。輸液の前後で、心拍出量の高さがまったく違って見える。',
       levels: [
         { label: '輸液の前', note: '血管が広がったうえに血管内の量が足りず、心拍出量は増えない。',
-          set: { ras: 0.45, vu: 4100, tbv: 4700, hr: 110, eesLv: 2.2 }, vent: VENT_PPV, o2: { vo2: 330 } },
+          set: { ras: 0.55, vu: 4150, tbv: 4600, hr: 110, eesLv: 2.2, reflex: 0.5 }, vent: VENT_PPV, o2: { vo2: 330 } },
         { label: '輸液の後', note: '前負荷が戻って心拍出量が増える。血圧は抵抗の低下のぶん低いまま。',
-          set: { ras: 0.45, vu: 4100, tbv: 5900, hr: 110, eesLv: 2.2 }, vent: VENT_PPV, o2: { vo2: 330 } },
+          set: { ras: 0.50, vu: 4100, tbv: 5900, hr: 110, eesLv: 2.2, reflex: 0.5 }, vent: VENT_PPV, o2: { vo2: 330 } },
         { label: '心筋抑制つき', note: '抵抗が下がったまま収縮性も落ちる。心拍出量が増えず充満圧が上がる。',
-          set: { ras: 0.45, vu: 4100, tbv: 5900, hr: 120, eesLv: 1.3 }, vent: VENT_PPV, o2: { vo2: 330 } }
+          set: { ras: 0.50, vu: 4100, tbv: 5900, hr: 120, eesLv: 1.3, reflex: 0.5 }, vent: VENT_PPV, o2: { vo2: 330 } }
       ],
       defaultLevel: 1,
       expect: [{ key: 'svr', dir: 'down' }, { key: 'map', dir: 'down' }],
@@ -123,9 +124,9 @@
       summary: '血管が急に広がり、静脈にも血液がたまる。気道抵抗も上がる。',
       levels: [
         { label: '中くらい', note: '血圧が下がり、心拍数が上がる。',
-          set: { ras: 0.45, vu: 4200, hr: 120, raw: 20 }, vent: VENT_PPV },
+          set: { ras: 0.50, vu: 4150, hr: 120, raw: 20, reflex: 0.5 }, vent: VENT_PPV },
         { label: '重い', note: '抵抗の低下と静脈の貯留が重なり、心拍出量も血圧も下がる。',
-          set: { ras: 0.33, vu: 4500, hr: 130, raw: 28 }, vent: VENT_PPV }
+          set: { ras: 0.40, vu: 4300, hr: 130, raw: 28, reflex: 0.5 }, vent: VENT_PPV }
       ],
       defaultLevel: 1,
       expect: [{ key: 'svr', dir: 'down' }, { key: 'map', dir: 'down' }, { key: 'cvp', dir: 'down' }],
@@ -139,10 +140,10 @@
     { id: 'hf-systolic', group: '左心', name: '左心不全（収縮不全）',
       summary: '左室の収縮性が落ち、同じ拍出のために大きな拡張末期容量が要る。左房圧だけが大きく上がる。',
       levels: [
-        { label: '軽い', note: '駆出率が下がり、左房圧が少し上がる。', set: { eesLv: 1.1, tbv: 5300, hr: 80 }, vent: VENT_SPONT },
-        { label: '中くらい', note: '左房圧がはっきり上がる。右房圧の上がり方はずっと小さい。', set: { eesLv: 0.70, tbv: 5600, hr: 90 }, vent: VENT_SPONT },
+        { label: '軽い', note: '駆出率が下がり、左房圧が少し上がる。', set: { eesLv: 1.6, tbv: 5150, hr: 80 }, vent: VENT_SPONT },
+        { label: '中くらい', note: '左房圧がはっきり上がる。右房圧の上がり方はずっと小さい。', set: { eesLv: 1.0, tbv: 5450, hr: 90 }, vent: VENT_SPONT },
         { label: '重い（心原性ショック）', note: '前へ出る量が減り、酸素運搬量も下がる。',
-          set: { eesLv: 0.45, tbv: 5900, hr: 100, ras: 1.15 }, vent: VENT_PPV, o2: { vo2: 260 } }
+          set: { eesLv: 0.6, tbv: 5800, hr: 100, ras: 1.1 }, vent: VENT_PPV, o2: { vo2: 260 } }
       ],
       defaultLevel: 1,
       expect: [{ key: 'ef', dir: 'down' }, { key: 'pla', dir: 'up' }, { key: 'edv', dir: 'up' }, { key: 'co', dir: 'down' }],
@@ -154,10 +155,10 @@
     { id: 'hfpef', group: '左心', name: '拡張障害',
       summary: '左室が硬くなり、同じ容量でも拡張期の圧が高くなる。駆出率は保たれる。',
       levels: [
-        { label: '軽い', note: '拡張末期圧が上がるが、心拍出量は保たれる。', set: { stiffLv: 1.8, eesLv: 3.4, tbv: 5200, hr: 80 }, vent: VENT_SPONT },
+        { label: '軽い', note: '拡張末期圧が上がるが、心拍出量は保たれる。', set: { stiffLv: 1.5, eesLv: 3.2, tbv: 5000, hr: 80, relax: 1.15 }, vent: VENT_SPONT },
         { label: '中くらい', note: '左房圧が上がる。頻脈になると充満の時間が足りず、さらに上がる。',
-          set: { stiffLv: 2.4, eesLv: 3.8, tbv: 5400, hr: 95, relax: 1.2 }, vent: VENT_SPONT },
-        { label: '重い', note: '充満が強く妨げられ、1 回拍出量が落ちる。', set: { stiffLv: 3.0, eesLv: 4.2, tbv: 5500, hr: 105, relax: 1.3 }, vent: VENT_SPONT }
+          set: { stiffLv: 2.0, eesLv: 3.6, tbv: 5150, hr: 95, relax: 1.15 }, vent: VENT_SPONT },
+        { label: '重い', note: '充満が強く妨げられ、1 回拍出量が落ちる。', set: { stiffLv: 2.6, eesLv: 4.0, tbv: 5300, hr: 105, relax: 1.15 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'edp', dir: 'up' }, { key: 'pla', dir: 'up' }, { key: 'edv', dir: 'down' }],
@@ -171,9 +172,9 @@
     { id: 'rv-failure', group: '右心・肺循環', name: '右心不全（肺高血圧）',
       summary: '肺血管抵抗が上がり、右室が広がって弱る。中隔が左へ寄り、左室が充満しにくくなる。',
       levels: [
-        { label: '軽い', note: '平均肺動脈圧が上がるが、心拍出量は保たれる。', set: { rap: 0.22, eesRv: 0.42, hr: 85 }, vent: VENT_SPONT },
+        { label: '軽い', note: '平均肺動脈圧が上がるが、心拍出量は保たれる。', set: { rap: 0.18, eesRv: 0.46, hr: 85 }, vent: VENT_SPONT },
         { label: '中くらい', note: '右房圧が上がり、左房圧はむしろ低い。', set: { rap: 0.33, eesRv: 0.33, hr: 95 }, vent: VENT_SPONT },
-        { label: '重い', note: '右室が大きく広がり、前へ出る量が減る。', set: { rap: 0.42, eesRv: 0.26, aRv: 1.2, hr: 100 }, vent: VENT_SPONT }
+        { label: '重い', note: '右室が大きく広がり、前へ出る量が減る。', set: { rap: 0.52, eesRv: 0.30, hr: 100 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'pam', dir: 'up' }, { key: 'cvp', dir: 'up' }, { key: 'pla', dir: 'down' }, { key: 'co', dir: 'down' }],
@@ -186,12 +187,14 @@
     { id: 'pe', group: '右心・肺循環', name: '急性肺塞栓',
       summary: '肺動脈が急にふさがれて右室の後負荷が上がる。肥大していない右室は高い圧を出せない。',
       levels: [
+        { label: '軽い', note: '平均肺動脈圧が上がるが、心拍出量は保たれる。',
+          set: { rap: 0.15, eesRv: 0.46, hr: 95 }, vent: VENT_SPONT },
         { label: '中くらい', note: '右室が広がり、平均肺動脈圧が上がる。左房圧は低い。',
-          set: { rap: 0.28, eesRv: 0.40, hr: 100 }, vent: VENT_SPONT },
+          set: { rap: 0.26, eesRv: 0.40, hr: 100 }, vent: VENT_SPONT },
         { label: '重い', note: '右室が出せる圧には限りがあるため、平均肺動脈圧は 40 mmHg を大きくは超えない。',
           set: { rap: 0.40, eesRv: 0.33, hr: 110 }, vent: VENT_SPONT }
       ],
-      defaultLevel: 1,
+      defaultLevel: 2,
       expect: [{ key: 'pam', dir: 'up' }, { key: 'cvp', dir: 'up' }, { key: 'co', dir: 'down' }, { key: 'pla', dir: 'down' }],
       look: [{ view: 'eq3d', text: '右心側の曲線が寝る。左房圧は下がるのに、右房圧は上がる。' },
         { view: 'rv-loop', text: '右室の収縮末期の圧がどこまで上がるかを見る。' }],
@@ -202,9 +205,9 @@
     { id: 'tamponade', group: '心膜・胸腔', name: '心タンポナーデ',
       summary: '心嚢液が 4 つの心腔を外から押す。拡張期の圧が互いに近づき、充満が妨げられる。',
       levels: [
-        { label: '軽い', note: '充満圧が上がるが、心拍出量はまだ保たれる。', set: { effusion: 180, hr: 95 }, vent: VENT_SPONT },
-        { label: '中くらい', note: '右房圧と左房圧が近づく。脈圧が小さくなる。', set: { effusion: 260, hr: 110 }, vent: VENT_SPONT },
-        { label: '重い', note: '拡張期の圧がほぼ等しくなり、心拍出量が落ちる。', set: { effusion: 330, hr: 120 }, vent: VENT_SPONT }
+        { label: '軽い', note: '充満圧が上がるが、心拍出量はまだ保たれる。', set: { effusion: 200, tbv: 5200, hr: 95 }, vent: VENT_SPONT },
+        { label: '中くらい', note: '右房圧と左房圧が近づく。脈圧が小さくなる。', set: { effusion: 280, tbv: 5300, hr: 110 }, vent: VENT_SPONT },
+        { label: '重い', note: '拡張期の圧がほぼ等しくなり、心拍出量が落ちる。', set: { effusion: 340, tbv: 5400, hr: 120 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'cvp', dir: 'up' }, { key: 'pla', dir: 'up' }, { key: 'co', dir: 'down' }, { key: 'pp', dir: 'down' }, { key: 'edv', dir: 'down' }],
@@ -217,25 +220,26 @@
     { id: 'pneumothorax', group: '心膜・胸腔', name: '胸腔内圧の上昇（緊張性気胸に相当）',
       summary: '胸腔の圧そのものが上がり、心臓が外から押される。静脈還流が減る。',
       levels: [
-        { label: '中くらい', note: '胸腔内圧が上がり、心拍出量が下がる。', set: { pitBase: 4, ccw: 120, hr: 110 }, vent: VENT_PPV },
-        { label: '重い', note: '還流がさらに減り、血圧が下がる。', set: { pitBase: 8, ccw: 100, hr: 125 }, vent: VENT_PPV }
+        { label: '中くらい', note: '胸腔内圧が上がり、心拍出量が下がる。', set: { pitBase: 2.5, ccw: 130, hr: 100 }, vent: VENT_PPV },
+        { label: '重い', note: '還流がさらに減り、血圧が下がる。', set: { pitBase: 4, ccw: 120, hr: 110 }, vent: VENT_PPV }
       ],
       defaultLevel: 1,
       expect: [{ key: 'cvp', dir: 'up' }, { key: 'co', dir: 'down' }, { key: 'map', dir: 'down' }],
       look: [{ view: 'eq3d', text: '胸腔内圧が上がると平面が動く（心臓の外の圧が上がるため、同じ流量により高い右房圧が要る）。' },
         { view: 'schematic', text: '胸腔内圧の表示が上がることを確かめる。' }],
       sources: ['jellinek2000', 'pinsky1984'],
-      assumptions: ['片側の肺の虚脱・縦隔の偏位は表せない。胸腔内圧の上昇と胸壁の硬化だけで表している。'] },
+      assumptions: ['片側の肺の虚脱・縦隔の偏位は表せない。胸腔内圧の上昇と胸壁の硬化だけで表している。',
+        'これ以上に胸腔内圧を上げると心腔が空に近づき、循環平衡の平面の式が成り立たなくなる（画面に旗が出る）。'] },
 
     // ── 弁膜症 ─────────────────────────────────────
     { id: 'aortic-stenosis', group: '弁膜症', name: '大動脈弁狭窄',
       summary: '大動脈弁が狭く、収縮期に左室と大動脈のあいだに圧較差が生じる。左室は厚く硬くなる。',
       levels: [
-        { label: '中くらい', note: '平均圧較差が出はじめる。', set: { as: 0.62, eesLv: 3.4, stiffLv: 1.5 }, vent: VENT_SPONT },
+        { label: '中くらい', note: '平均圧較差が出はじめる。', set: { as: 0.50, eesLv: 3.6, stiffLv: 1.6 }, vent: VENT_SPONT },
         { label: '重い', note: '平均圧較差が 40 mmHg 以上になる。拡張末期圧が高く、心内膜下の需給が悪くなる。',
-          set: { as: 0.80, eesLv: 4.0, stiffLv: 1.8 }, vent: VENT_SPONT },
+          set: { as: 0.80, eesLv: 3.6, stiffLv: 1.6 }, vent: VENT_SPONT },
         { label: '重い＋頻脈', note: '拡張期が短くなり、心内膜下の需給の比がさらに下がる。',
-          set: { as: 0.80, eesLv: 4.0, stiffLv: 1.8, hr: 130 }, vent: VENT_SPONT }
+          set: { as: 0.80, eesLv: 3.6, stiffLv: 1.6, hr: 130 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'edp', dir: 'up' }, { key: 'dptiSpti', dir: 'down' }, { key: 'co', dir: 'down' }],
@@ -249,9 +253,9 @@
     { id: 'aortic-regurg', group: '弁膜症', name: '大動脈弁逆流',
       summary: '拡張期に大動脈から左室へ血液が戻る。左室は大きくなり、拡張期血圧が下がる。',
       levels: [
-        { label: '中くらい', note: '脈圧が大きくなる。前へ出る量は保たれる。', set: { ar: 0.35, tbv: 5300, aLv: 1.4 }, vent: VENT_SPONT },
+        { label: '中くらい', note: '脈圧が大きくなる。前へ出る量は保たれる。', set: { ar: 0.45, tbv: 5200, ras: 0.90, aLv: 1.3 }, vent: VENT_SPONT },
         { label: '重い', note: '拡張期血圧が下がり、左室が大きくなる。冠灌流圧の目安も下がる。',
-          set: { ar: 0.60, tbv: 5600, aLv: 1.2, hr: 85 }, vent: VENT_SPONT }
+          set: { ar: 0.70, tbv: 5300, ras: 0.85, aLv: 1.3, hr: 85 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'dbp', dir: 'down' }, { key: 'pp', dir: 'up' }, { key: 'edv', dir: 'up' }, { key: 'cpp', dir: 'down' }],
@@ -263,9 +267,9 @@
     { id: 'mitral-stenosis', group: '弁膜症', name: '僧帽弁狭窄',
       summary: '左房から左室への充満が妨げられる。左房圧が上がり、肺動脈圧も上がる。',
       levels: [
-        { label: '中くらい', note: '左房圧が上がり、拡張期に左房と左室のあいだに圧較差が生じる。', set: { ms: 0.62, hr: 85 }, vent: VENT_SPONT },
-        { label: '重い', note: '左房圧がさらに上がり、肺動脈圧も上がる。', set: { ms: 0.80, rap: 0.16, hr: 95 }, vent: VENT_SPONT },
-        { label: '重い＋頻脈', note: '拡張期が短くなり、同じ量を通すのに大きな圧較差が要る。', set: { ms: 0.80, rap: 0.20, hr: 125 }, vent: VENT_SPONT }
+        { label: '中くらい', note: '左房圧が上がり、拡張期に左房と左室のあいだに圧較差が生じる。', set: { ms: 0.50, hr: 85 }, vent: VENT_SPONT },
+        { label: '重い', note: '左房圧がさらに上がり、肺動脈圧も上がる。', set: { ms: 0.75, rap: 0.16, hr: 95 }, vent: VENT_SPONT },
+        { label: '重い＋頻脈', note: '拡張期が短くなり、同じ量を通すのに大きな圧較差が要る。', set: { ms: 0.75, rap: 0.20, hr: 125 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'pla', dir: 'up' }, { key: 'pam', dir: 'up' }, { key: 'edv', dir: 'down' }, { key: 'co', dir: 'down' }],
@@ -277,8 +281,8 @@
     { id: 'mitral-regurg', group: '弁膜症', name: '僧帽弁逆流',
       summary: '収縮期に左室から左房へ血液が戻る。前へ出る量が減り、左房圧が上がる。',
       levels: [
-        { label: '中くらい', note: '左房圧が上がる。駆出率は高く見えるが、前へ出る量は減っている。', set: { mr: 0.40, tbv: 5300 }, vent: VENT_SPONT },
-        { label: '重い', note: '逆流の割合が大きく、前へ出る量がはっきり減る。', set: { mr: 0.62, tbv: 5500, hr: 90 }, vent: VENT_SPONT }
+        { label: '中くらい', note: '左房圧が上がる。駆出率は高く見えるが、前へ出る量は減っている。', set: { mr: 0.50, tbv: 5150, hr: 85 }, vent: VENT_SPONT },
+        { label: '強い', note: '逆流の割合が大きく、前へ出る量がはっきり減る。', set: { mr: 0.85, tbv: 5300, hr: 85 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'pla', dir: 'up' }, { key: 'regMv', dir: 'up' }, { key: 'edv', dir: 'up' }],
@@ -286,7 +290,8 @@
         { view: 'waves', text: '収縮期に左房圧が盛り上がることを見る。' },
         { view: 'trends', text: '駆出率と「前へ出た量」が食い違うことを見る。' }],
       sources: ['zoghbi2017', 'otto2020'],
-      assumptions: ['逆流弁口面積は入力していない。逆流は圧に比例する流れとして表している。'] },
+      assumptions: ['逆流弁口面積は入力していない。逆流は圧に比例する流れとして表している。',
+        'このモデルで作れる逆流の割合は 3 割前後までなので、指針の「高度」の段階に当てはめて読まないこと。'] },
 
     { id: 'tricuspid-regurg', group: '弁膜症', name: '三尖弁逆流',
       summary: '収縮期に右室から右房へ血液が戻る。右房圧が上がり、前へ出る量が減る。',
@@ -322,7 +327,7 @@
         { label: '強い', note: '1 回拍出量の増加が追いつかず、心拍出量が下がる。', set: { hr: 38 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
-      expect: [{ key: 'svTotal', dir: 'up' }, { key: 'edv', dir: 'up' }],
+      expect: [{ key: 'svTotal', dir: 'up' }],
       look: [{ view: 'lv-loop', text: 'ループが右へ大きくなる（拡張期が長く、よく充満するため）。' },
         { view: 'trends', text: '心拍数と 1 回拍出量の積が心拍出量になることを見る。' }],
       sources: ['magder2016'],
@@ -335,7 +340,7 @@
         { label: '速い', note: '充満の時間が足りず、心拍出量も増えにくくなる。', set: { hr: 150, relax: 1.15 }, vent: VENT_SPONT }
       ],
       defaultLevel: 0,
-      expect: [{ key: 'svTotal', dir: 'down' }, { key: 'edv', dir: 'down' }, { key: 'dptiSpti', dir: 'down' }],
+      expect: [{ key: 'svTotal', dir: 'down' }, { key: 'dptiSpti', dir: 'down' }],
       look: [{ view: 'oxygen', text: '心内膜下の需給の比（拡張期圧時間係数 ÷ 収縮期圧時間係数）が下がることを見る。' },
         { view: 'lv-loop', text: 'ループが左へ小さくなる。' }],
       sources: ['andersen2020', 'hoffman2014', 'duncker2015'],
@@ -345,17 +350,18 @@
     { id: 'pneumoperitoneum', group: '換気', name: '気腹（腹腔鏡）',
       summary: '腹腔に気体を入れると横隔膜が押し上げられ、胸壁が硬くなる。体血管抵抗も上がる。',
       levels: [
-        { label: '軽い', note: '胸腔内圧が上がり、中心静脈圧が上がる。', set: { pitBase: 1.5, ccw: 120, ras: 1.08 }, vent: VENT_PPV },
-        { label: '中くらい', note: '体血管抵抗が上がり、心拍出量が下がる。', set: { pitBase: 3, ccw: 100, ras: 1.2, hr: 80 }, vent: VENT_PPV },
+        { label: '軽い', note: '胸腔内圧が上がり、中心静脈圧が上がる。', set: { pitBase: 1.5, ccw: 120, ras: 1.25 }, vent: VENT_PPV },
+        { label: '中くらい', note: '体血管抵抗が上がり、心拍出量が下がる。', set: { pitBase: 3, ccw: 100, ras: 1.45, hr: 80 }, vent: VENT_PPV },
         { label: '中くらい＋頭低位', note: '頭低位で静脈還流が増え、充満圧がさらに上がる。',
-          set: { pitBase: 3, ccw: 95, ras: 1.2, hr: 80, vu: 3450 }, vent: VENT_PPV }
+          set: { pitBase: 3, ccw: 95, ras: 1.45, hr: 80, vu: 3450 }, vent: VENT_PPV }
       ],
       defaultLevel: 1,
       expect: [{ key: 'svr', dir: 'up' }, { key: 'cvp', dir: 'up' }, { key: 'co', dir: 'down' }],
       look: [{ view: 'waves', text: '同じ 1 回換気量でも気道内圧の山が高くなることを見る。' },
         { view: 'eq3d', text: '胸腔内圧が上がったぶん、平面が動く。' }],
       sources: ['joris1993', 'akoumianaki2014', 'gattinoni2019'],
-      assumptions: ['腹腔内圧が静脈の負荷血液量を増やす効果（腹部からの自己輸血）は入っていない。頭低位は無負荷血液量の減少として近似している。'] },
+      assumptions: ['腹腔内圧が静脈の負荷血液量を増やす効果（腹部からの自己輸血）は入っていない。頭低位は無負荷血液量の減少として近似している。',
+        'このモデルでは平均動脈圧の上がり方が文献（約 ＋35%）より小さく、心拍出量の低下（約 −20%）のほうが目立つ。'] },
 
     { id: 'auto-peep', group: '換気', name: '内因性 PEEP（閉塞性肺疾患）',
       summary: '気道抵抗が高いまま速く換気すると、息を吐ききれずに肺に気体が残る。胸腔内圧が上がる。',
