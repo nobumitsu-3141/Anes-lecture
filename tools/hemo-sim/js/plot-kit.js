@@ -1,0 +1,418 @@
+/* plot-kit：2 次元の図の共通部品
+ *
+ * 図のモジュール（js/views/*.js）は、この部品だけで統一感のある図を描けるようにする。
+ * 枠と軸、方眼紙のような目盛り、凡例、線・塗り・点、重ならない注記、ホバーの読み取り、
+ * 高精細（devicePixelRatio）、テーマの色の受け取り、書き出し用の描き直しを受け持つ。
+ *
+ * 座標は「データの値」で渡す。画面の座標への変換は plot が持つ。
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.PlotKit = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var FONT_UI = '"IBM Plex Sans JP", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif';
+  var FONT_NUM = '"B612 Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+
+  /* ---------- 色 ---------- */
+
+  // CSS のトークンから図の色を読み取る。テーマが変わったら呼び直す。
+  var TOKENS = {
+    paper: '--paper', ink: '--ink', ink2: '--ink-2', ink3: '--ink-3',
+    grid: '--line-soft', axis: '--line-strong', line: '--line',
+    accent: '--accent', good: '--good', caution: '--caution', danger: '--danger',
+    lv: '--s-lv', la: '--s-la', rv: '--s-rv', ra: '--s-ra',
+    vr: '--s-vr', co: '--s-co', eq: '--s-eq', aux: '--s-aux', air: '--s-air',
+    snapA: '--s-a', snapB: '--s-b', snapC: '--s-c'
+  };
+
+  function readTheme(el) {
+    var cs = getComputedStyle(el || document.documentElement), c = {}, k;
+    for (k in TOKENS) c[k] = (cs.getPropertyValue(TOKENS[k]) || '').trim() || '#000';
+    c.snaps = [c.snapA, c.snapB, c.snapC];
+    return c;
+  }
+
+  // 書き出し用：白地・濃い文字に固定した色（プロジェクターと印刷のため）
+  function paperTheme() {
+    return {
+      paper: '#FFFFFF', ink: '#101922', ink2: '#3C4A58', ink3: '#5C6B7A',
+      grid: '#DFE5EC', axis: '#7A8794', line: '#C5CFDA',
+      accent: '#005F96', good: '#00795C', caution: '#8A5A00', danger: '#A8470B',
+      lv: '#D55E00', la: '#B07400', rv: '#0072B2', ra: '#3C97CE',
+      vr: '#009E73', co: '#D55E00', eq: '#101922', aux: '#5C6B7A', air: '#6A5A88',
+      snapA: '#CC79A7', snapB: '#6E7B88', snapC: '#2F3B47',
+      snaps: ['#CC79A7', '#6E7B88', '#2F3B47']
+    };
+  }
+
+  /* ---------- Canvas の下ごしらえ ---------- */
+
+  // 要素の大きさに合わせて canvas の画素数をそろえる。戻り値は描画の準備ができた文脈。
+  function fit(canvas, maxDpr) {
+    var dpr = Math.min(window.devicePixelRatio || 1, maxDpr || 2);
+    var w = Math.max(1, Math.round(canvas.clientWidth));
+    var h = Math.max(1, Math.round(canvas.clientHeight));
+    var pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return { ctx: ctx, w: w, h: h, dpr: dpr };
+  }
+
+  /* ---------- 目盛りの刻み ---------- */
+
+  function niceStep(range, count) {
+    if (!(range > 0)) return 1;
+    var raw = range / Math.max(1, count);
+    var p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+    var n = raw / p;
+    return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * p;
+  }
+
+  function fmtNum(v, step) {
+    var d = step < 0.1 ? 2 : step < 1 ? 1 : 0;
+    var s = Math.abs(v) < step / 1000 ? 0 : v;
+    return s.toFixed(d);
+  }
+
+  /* ---------- 図の本体 ---------- */
+
+  /* plot(ctx, spec) で図を 1 枚作る。
+   * spec:
+   *   w, h        描く大きさ（CSS 画素）
+   *   theme       readTheme() か paperTheme() の色
+   *   fs          基準の文字の大きさ（px）。既定は幅から決める
+   *   lw          基準の線の太さ（px）
+   *   x, y        { min, max, label, step?, fmt?, zero?, grid? }
+   *   legend      [{ text, color, dash?, lw?, marker?('dot'|'square'|'none'), fill? }]
+   *   title       図の中に出す小さな見出し（省略可）
+   *   padRight    右側に余分に空ける幅（省略可）
+   */
+  function plot(ctx, spec) {
+    var th = spec.theme, W = spec.w, H = spec.h;
+    var fs = spec.fs || Math.max(10.5, Math.min(14, W / 34));
+    var lw = spec.lw || Math.max(1.4, fs / 7.5);
+    var xa = spec.x || {}, ya = spec.y || {};
+
+    ctx.save();
+    ctx.fillStyle = th.paper;
+    ctx.fillRect(0, 0, W, H);
+
+    // 凡例を上の帯に折り返して並べる（線と重ならないように、図の外に置く）
+    var legend = (spec.legend || []).filter(function (it) { return it && it.text; });
+    var lf = fs * 0.92, rowH = fs * 1.5, keyW = fs * 2.0, gapW = fs * 1.5;
+    ctx.font = lf + 'px ' + FONT_UI;
+    var mL = fs * 3.6 + (ya.label ? fs * 1.2 : 0);
+    var mR = fs * 1.2 + (spec.padRight || 0);
+    var mB = fs * (xa.label ? 3.0 : 1.8);
+    var avail = Math.max(40, W - mL - mR);
+    var rows = [[]], x = 0, i;
+    for (i = 0; i < legend.length; i++) {
+      var it = legend[i];
+      it._w = keyW + fs * 0.5 + ctx.measureText(it.text).width + gapW;
+      if (x + it._w > avail && rows[rows.length - 1].length) { rows.push([]); x = 0; }
+      it._x = x; rows[rows.length - 1].push(it); x += it._w;
+    }
+    var legH = legend.length ? rows.length * rowH + fs * 0.3 : 0;
+    var mT = fs * (spec.title ? 2.0 : 0.9) + legH;
+
+    var x0 = mL, x1 = W - mR, y1 = mT, y0 = H - mB;
+    if (x1 - x0 < 20 || y0 - y1 < 20) { ctx.restore(); return null; }
+
+    var xmin = xa.min, xmax = xa.max, ymin = ya.min, ymax = ya.max;
+    if (!(xmax > xmin)) xmax = xmin + 1;
+    if (!(ymax > ymin)) ymax = ymin + 1;
+    function X(v) { return x0 + (v - xmin) / (xmax - xmin) * (x1 - x0); }
+    function Y(v) { return y0 - (v - ymin) / (ymax - ymin) * (y0 - y1); }
+    function invX(px) { return xmin + (px - x0) / (x1 - x0) * (xmax - xmin); }
+    function invY(py) { return ymin + (y0 - py) / (y0 - y1) * (ymax - ymin); }
+
+    // 題名
+    if (spec.title) {
+      ctx.font = '600 ' + (fs * 1.0) + 'px ' + FONT_UI;
+      ctx.fillStyle = th.ink2;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillText(spec.title, x0, fs * 0.3);
+    }
+
+    // 凡例
+    ctx.font = lf + 'px ' + FONT_UI;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (var r = 0; r < rows.length; r++) {
+      for (i = 0; i < rows[r].length; i++) {
+        var L = rows[r][i];
+        var lx = x0 + L._x, ly = fs * (spec.title ? 1.9 : 0.5) + (r + 0.55) * rowH;
+        ctx.strokeStyle = L.color; ctx.fillStyle = L.color;
+        ctx.lineWidth = L.lw || lw;
+        ctx.setLineDash(L.dash || []);
+        if (L.marker === 'dot') {
+          ctx.beginPath(); ctx.arc(lx + keyW / 2, ly, fs * 0.36, 0, 6.2832); ctx.fill();
+        } else if (L.marker === 'square' || L.fill) {
+          ctx.globalAlpha = L.fill ? 0.3 : 1;
+          ctx.fillRect(lx, ly - fs * 0.34, keyW, fs * 0.68);
+          ctx.globalAlpha = 1;
+          if (L.fill) { ctx.strokeRect(lx, ly - fs * 0.34, keyW, fs * 0.68); }
+        } else if (L.marker !== 'none') {
+          ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + keyW, ly); ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        ctx.fillStyle = th.ink2;
+        ctx.fillText(L.text, lx + keyW + fs * 0.5, ly);
+      }
+    }
+
+    // 方眼紙のような目盛り線
+    var xs = xa.step || niceStep(xmax - xmin, Math.max(2, Math.floor((x1 - x0) / (fs * 5.2))));
+    var ys = ya.step || niceStep(ymax - ymin, Math.max(2, Math.floor((y0 - y1) / (fs * 3.0))));
+    var fmtX = xa.fmt || function (v) { return fmtNum(v, xs); };
+    var fmtY = ya.fmt || function (v) { return fmtNum(v, ys); };
+    var v;
+    ctx.lineWidth = 1;
+    ctx.font = (fs * 0.88) + 'px ' + FONT_NUM;
+    ctx.fillStyle = th.ink3;
+    if (xa.grid !== false) {
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      for (v = Math.ceil(xmin / xs - 1e-9) * xs; v <= xmax + 1e-9; v += xs) {
+        ctx.strokeStyle = (Math.abs(v) < xs * 1e-6 && xa.zero !== false) ? th.axis : th.grid;
+        ctx.beginPath(); ctx.moveTo(X(v), y0); ctx.lineTo(X(v), y1); ctx.stroke();
+        ctx.fillText(fmtX(v), X(v), y0 + fs * 0.35);
+      }
+    }
+    if (ya.grid !== false) {
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      for (v = Math.ceil(ymin / ys - 1e-9) * ys; v <= ymax + 1e-9; v += ys) {
+        ctx.strokeStyle = (Math.abs(v) < ys * 1e-6 && ya.zero !== false) ? th.axis : th.grid;
+        ctx.beginPath(); ctx.moveTo(x0, Y(v)); ctx.lineTo(x1, Y(v)); ctx.stroke();
+        ctx.fillText(fmtY(v), x0 - fs * 0.45, Y(v));
+      }
+    }
+
+    // 軸（左と下だけ）
+    ctx.strokeStyle = th.axis; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x0, y0); ctx.lineTo(x1, y0); ctx.stroke();
+
+    // 軸の名前
+    ctx.fillStyle = th.ink2;
+    ctx.font = (fs * 0.95) + 'px ' + FONT_UI;
+    if (xa.label) {
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText(xa.label, (x0 + x1) / 2, H - fs * 0.15);
+    }
+    if (ya.label) {
+      ctx.save();
+      ctx.translate(fs * 1.0, (y0 + y1) / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(ya.label, 0, 0);
+      ctx.restore();
+    }
+
+    /* ----- 描く道具 ----- */
+
+    var placed = [];     // 置いた注記の四角（重なりを避けるため）
+    var p = {
+      ctx: ctx, th: th, fs: fs, lw: lw,
+      x0: x0, x1: x1, y0: y0, y1: y1,
+      xmin: xmin, xmax: xmax, ymin: ymin, ymax: ymax,
+      X: X, Y: Y, invX: invX, invY: invY,
+      FONT_UI: FONT_UI, FONT_NUM: FONT_NUM
+    };
+
+    // 図の内側だけに描く
+    p.clip = function () {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, y1, x1 - x0, y0 - y1);
+      ctx.clip();
+      return p;
+    };
+    p.unclip = function () { ctx.restore(); return p; };
+
+    function toPath(pts) {
+      ctx.beginPath();
+      var started = false, n = pts.length, j, px, py;
+      for (j = 0; j < n; j++) {
+        if (pts[j] == null) { started = false; continue; }
+        px = X(pts[j][0]); py = Y(pts[j][1]);
+        if (!isFinite(px) || !isFinite(py)) { started = false; continue; }
+        if (started) ctx.lineTo(px, py); else { ctx.moveTo(px, py); started = true; }
+      }
+    }
+
+    // 線を引く。pts は [[x, y], ...]。null を挟むと線を切る。
+    p.line = function (pts, o) {
+      if (!pts || pts.length < 2) return p;
+      o = o || {};
+      ctx.save();
+      ctx.strokeStyle = o.color || th.ink;
+      ctx.lineWidth = o.lw != null ? o.lw : lw;
+      ctx.lineJoin = 'round'; ctx.lineCap = o.cap || 'round';
+      if (o.alpha != null) ctx.globalAlpha = o.alpha;
+      ctx.setLineDash(o.dash || []);
+      toPath(pts);
+      if (o.close) ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+      return p;
+    };
+
+    // 塗る（面積や帯）
+    p.area = function (pts, o) {
+      if (!pts || pts.length < 2) return p;
+      o = o || {};
+      ctx.save();
+      ctx.globalAlpha = o.alpha != null ? o.alpha : 0.16;
+      ctx.fillStyle = o.color || th.aux;
+      toPath(pts);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return p;
+    };
+
+    // 点
+    p.dot = function (xv, yv, o) {
+      o = o || {};
+      var px = X(xv), py = Y(yv), rr = o.r != null ? o.r : lw * 2.1;
+      ctx.save();
+      ctx.fillStyle = o.color || th.ink;
+      ctx.strokeStyle = o.ring || th.paper;
+      ctx.lineWidth = o.ringW != null ? o.ringW : lw * 0.9;
+      ctx.beginPath();
+      if (o.shape === 'square') ctx.rect(px - rr, py - rr, rr * 2, rr * 2);
+      else if (o.shape === 'diamond') {
+        ctx.moveTo(px, py - rr * 1.25); ctx.lineTo(px + rr * 1.25, py);
+        ctx.lineTo(px, py + rr * 1.25); ctx.lineTo(px - rr * 1.25, py); ctx.closePath();
+      } else ctx.arc(px, py, rr, 0, 6.2832);
+      if (o.ring !== false) ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+      return p;
+    };
+
+    // 縦線・横線（しきい値や基準）
+    p.rule = function (axis, value, o) {
+      o = o || {};
+      ctx.save();
+      ctx.strokeStyle = o.color || th.aux;
+      ctx.lineWidth = o.lw != null ? o.lw : 1;
+      ctx.setLineDash(o.dash || [4, 4]);
+      ctx.beginPath();
+      if (axis === 'x') { ctx.moveTo(X(value), y0); ctx.lineTo(X(value), y1); }
+      else { ctx.moveTo(x0, Y(value)); ctx.lineTo(x1, Y(value)); }
+      ctx.stroke();
+      ctx.restore();
+      return p;
+    };
+
+    // 帯（時相や範囲を薄く塗る）
+    p.band = function (axis, a, b, o) {
+      o = o || {};
+      ctx.save();
+      ctx.globalAlpha = o.alpha != null ? o.alpha : 0.10;
+      ctx.fillStyle = o.color || th.aux;
+      if (axis === 'x') ctx.fillRect(X(a), y1, X(b) - X(a), y0 - y1);
+      else ctx.fillRect(x0, Y(b), x1 - x0, Y(a) - Y(b));
+      ctx.restore();
+      return p;
+    };
+
+    // 注記。すでに置いた注記と重ならない位置を探して置く。
+    // o.anchor: 'auto'（既定）| 'left' | 'right' | 'above' | 'below'
+    p.note = function (xv, yv, text, o) {
+      o = o || {};
+      var px = X(xv), py = Y(yv);
+      var size = o.size || fs * 0.92;
+      ctx.save();
+      ctx.font = (o.weight ? o.weight + ' ' : '') + size + 'px ' + (o.mono ? FONT_NUM : FONT_UI);
+      var tw = ctx.measureText(text).width, thh = size * 1.25;
+      var pad = size * 0.3, off = o.offset != null ? o.offset : size * 0.7;
+      var cands = [];
+      function push(ax, ay, al, ab) { cands.push({ x: ax, y: ay, align: al, base: ab }); }
+      var order = o.anchor && o.anchor !== 'auto' ? [o.anchor] : ['right', 'above', 'left', 'below'];
+      for (var k = 0; k < 4; k++) {
+        var a = order[k % order.length];
+        if (a === 'right') push(px + off, py, 'left', 'middle');
+        else if (a === 'left') push(px - off, py, 'right', 'middle');
+        else if (a === 'above') push(px, py - off, 'center', 'bottom');
+        else push(px, py + off, 'center', 'top');
+        if (order.length === 1) break;
+      }
+      var best = null, bestPen = Infinity;
+      for (var c = 0; c < cands.length; c++) {
+        var cd = cands[c];
+        var lx = cd.align === 'left' ? cd.x : cd.align === 'right' ? cd.x - tw : cd.x - tw / 2;
+        var ty = cd.base === 'middle' ? cd.y - thh / 2 : cd.base === 'bottom' ? cd.y - thh : cd.y;
+        var rect = { x: lx - pad, y: ty - pad * 0.6, w: tw + pad * 2, h: thh + pad * 1.2 };
+        var pen = 0, m;
+        // 図の外にはみ出す分
+        if (rect.x < x0) pen += (x0 - rect.x) * 3;
+        if (rect.x + rect.w > x1) pen += (rect.x + rect.w - x1) * 3;
+        if (rect.y < y1) pen += (y1 - rect.y) * 3;
+        if (rect.y + rect.h > y0) pen += (rect.y + rect.h - y0) * 3;
+        // ほかの注記との重なり
+        for (m = 0; m < placed.length; m++) {
+          var q = placed[m];
+          var ox = Math.min(rect.x + rect.w, q.x + q.w) - Math.max(rect.x, q.x);
+          var oy = Math.min(rect.y + rect.h, q.y + q.h) - Math.max(rect.y, q.y);
+          if (ox > 0 && oy > 0) pen += ox * oy * 0.05 + 40;
+        }
+        if (pen < bestPen) { bestPen = pen; best = { cd: cd, rect: rect, lx: lx, ty: ty }; }
+        if (pen === 0) break;
+      }
+      // 枠内に押し込む
+      var rc = best.rect;
+      var dx = 0, dy = 0;
+      if (rc.x < x0) dx = x0 - rc.x;
+      if (rc.x + rc.w > x1) dx = x1 - (rc.x + rc.w);
+      if (rc.y < y1) dy = y1 - rc.y;
+      if (rc.y + rc.h > y0) dy = y0 - (rc.y + rc.h);
+      rc.x += dx; rc.y += dy;
+      placed.push(rc);
+      if (o.box) {
+        ctx.fillStyle = th.paper;
+        ctx.globalAlpha = o.boxAlpha != null ? o.boxAlpha : 0.82;
+        ctx.fillRect(rc.x, rc.y, rc.w, rc.h);
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = o.color || th.ink2;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillText(text, rc.x + pad, rc.y + pad * 0.6);
+      ctx.restore();
+      return p;
+    };
+
+    // ホバーの読み取り（縦の指し線＋値）
+    p.probe = function (xv, labels, o) {
+      o = o || {};
+      ctx.save();
+      ctx.strokeStyle = th.axis;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(X(xv), y1); ctx.lineTo(X(xv), y0); ctx.stroke();
+      ctx.restore();
+      for (var i2 = 0; i2 < labels.length; i2++) {
+        var L2 = labels[i2];
+        p.dot(xv, L2.value, { color: L2.color, r: lw * 1.6 });
+      }
+      return p;
+    };
+
+    p.done = function () { ctx.restore(); return p; };
+    return p;
+  }
+
+  return {
+    plot: plot,
+    fit: fit,
+    readTheme: readTheme,
+    paperTheme: paperTheme,
+    niceStep: niceStep,
+    fmtNum: fmtNum,
+    FONT_UI: FONT_UI,
+    FONT_NUM: FONT_NUM
+  };
+});

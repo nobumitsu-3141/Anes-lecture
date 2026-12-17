@@ -81,7 +81,8 @@
   var TREL = 0.14;     // 心室の弛緩にかかる時間（秒）
   var GBAND = 5;       // 容量がこの値（mL）を下回ると流出を比例して絞る
   var EXPMAX = 40;     // exp の引数の上限（無限大を出さないため）
-  var PPV_WIN = 4;     // 脈圧変動を平均する呼吸周期の数
+  var PPV_WIN = 4;         // 脈圧変動を平均する呼吸周期の数
+  var CYCLE_MIN_BEATS = 4; // 周期平均の窓に最低限入れる拍数
 
   function clone(o) { var r = {}, k; for (k in o) r[k] = o[k]; return r; }
   function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
@@ -292,7 +293,9 @@
 
     var qav = valveFlow(P[LV] - P[AS], e.rcs, e.as * e.as * 0.65e-3, 2.0 * e.ar);
     var qmv = valveFlow(P[LA] - P[LV], e.rMv, e.ms * e.ms * 8e-4, 2.0 * e.mr);
-    var qtv = valveFlow(P[RA] - P[RV], e.rTv, 0, 2.0 * e.tr);
+    // 三尖弁逆流の逆流コンダクタンスは、僧帽弁より大きめに取る。
+    // 右室の収縮期圧は左室よりずっと低いので、同じ値では逆流量が小さくなりすぎるため。
+    var qtv = valveFlow(P[RA] - P[RV], e.rTv, 0, 8.0 * e.tr);
     var qpv = valveFlow(P[RV] - P[AP], e.rcp, 0, 0);
     Q.av = thr(qav, V[LV], V[AS]);
     Q.mv = thr(qmv, V[LA], V[LV]);
@@ -421,9 +424,15 @@
       sV: new Float64Array(NS), sP: new Float64Array(NS),
       sRaPos: 0, sPit: 0, sRapEff: 0, sVL: 0, sPperi: 0,
       qInt: { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0 },
-      ppMax: -1e9, ppMin: 1e9, svMax: -1e9, svMin: 1e9, beats: 0,
+      ppMax: -1e9, ppMin: 1e9, svMax: -1e9, svMin: 1e9, beats: 0, resp: 0,
       sSv: 0, sHr: 0, sSbp: 0, sDbp: 0, sEdv: 0, sEsv: 0, sEf: 0, sEdp: 0
     };
+    // 窓に入れる拍数を決める。
+    // 呼吸 1 周期（拍が少なすぎるときはその整数倍）にいちばん近い拍数にすることで、
+    // 拍の切れ目でそろえながら、呼吸の位相のずれも小さく抑える。
+    var Tr = 60 / this.e.rr, T = this.T || 0.857;
+    var k = Math.max(1, Math.ceil(CYCLE_MIN_BEATS * T / Tr));
+    this._cycNb = Math.max(2, Math.round(k * Tr / T));
   };
 
   // 周期（換気中は呼吸 1 周期、無呼吸では 1 拍）の平均をまとめる
@@ -623,9 +632,21 @@
       b.edSet = true; b.edp = P[LV]; b.edv = V[LV]; b.rvEdp = P[RV];
     }
 
-    // ---- 呼吸周期の区切り
+    // ---- 呼吸周期の区切り（拍の区切りより先に見る）
     var Tr = 60 / this.e.rr, Ti = Tr * this.e.tiFrac;
     if (!rm.plateauSet && this.tResp >= Ti) { rm.plateauSet = true; rm.plateau = this.palv; }
+    if (this.tResp >= Tr) {
+      this.tResp -= Tr;
+      var peep = this._peep(this.e);
+      this.vent = {
+        peak: rm.pawMax, plateau: rm.plateau, peepSet: peep,
+        peepTotal: this.palv, peepI: Math.max(0, this.palv - peep),
+        driving: rm.plateau - this.palv, vt: this.e.vt, rr: this.e.rr,
+        crs: this._crs(this.e), pl: this.VL / this.e.cl
+      };
+      rm.pawMax = -1e9; rm.plateauSet = false;
+      this._cyc.resp++;
+    }
 
     // ---- 拍の区切り
     var beatEnd = this.tc >= this.T;
@@ -643,20 +664,15 @@
       this.e = this.effective();
       this.e.hr = hrKeep;
     }
-    if (this.tResp >= Tr) {
-      this.tResp -= Tr;
-      var peep = this._peep(this.e);
-      this.vent = {
-        peak: rm.pawMax, plateau: rm.plateau, peepSet: peep,
-        peepTotal: this.palv, peepI: Math.max(0, this.palv - peep),
-        driving: rm.plateau - this.palv, vt: this.e.vt, rr: this.e.rr,
-        crs: this._crs(this.e), pl: this.VL / this.e.cl
-      };
-      rm.pawMax = -1e9; rm.plateauSet = false;
-      if (this.e.vent !== 'none' && !this.e.disconnect) this._endCycle();
+
+    // ---- 周期平均の区切り
+    // 圧も容量も拍の中で大きく動くので、平均の窓は必ず「拍の切れ目から拍の切れ目まで」にする。
+    // 換気があるときは、呼吸 1 周期（拍が足りなければその整数倍）にいちばん近い拍数で閉じる。
+    // 無呼吸では 1 拍を 1 周期とみなす。
+    if (beatEnd) {
+      if (this.e.vent === 'none' || this.e.disconnect) this._endCycle();
+      else if (this._cyc.beats >= this._cycNb) this._endCycle();
     }
-    // 無呼吸では 1 拍を 1 周期とみなす
-    if (beatEnd && (this.e.vent === 'none' || this.e.disconnect)) this._endCycle();
   };
 
   Sim.prototype._valveTime = function (vt, name, q) {
@@ -761,6 +777,10 @@
   };
 
   Sim.fromSnapshot = function (snap) {
+    if (!snap || typeof snap !== 'object' || !snap.p) throw new Error('snapshot の形が違います');
+    if (!snap.V || snap.V.length !== NS) throw new Error('snapshot の容量の数が ' + NS + ' ではありません');
+    for (var q = 0; q < NS; q++) if (!finite(snap.V[q])) throw new Error('snapshot の容量に数でない値があります');
+    if (!finite(snap.VL)) throw new Error('snapshot の肺の気量が数ではありません');
     var s = new Sim(snap.p);
     var name;
     for (name in snap.mods || {}) s.mods[name] = snap.mods[name];

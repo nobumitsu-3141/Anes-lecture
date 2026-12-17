@@ -58,10 +58,22 @@
     // 圧や容量は拍の中で大きく動くので、拍の途中で切ると平均が偏るため。
     // 換気があるときは、指定した呼吸周期の長さにいちばん近い拍数を使う。
     if (ventOn) {
-      var Tr = 60 / e.rr;
-      nb = Math.max(2, Math.round((opts.cycles || 8) * Tr / s.T));
+      // 拍の整数倍かつ呼吸周期の整数倍に「いちばん近い」長さの窓を選ぶ。
+      // 心拍と呼吸の周期は割り切れないので、両方のずれが小さくなる拍数を探す。
+      var Tr = 60 / e.rr, want = (opts.cycles || 8) * Tr, T = s.T;
+      var lo = Math.max(2, Math.round(want * 0.6 / T)), hi = Math.max(lo, Math.round(want * 1.6 / T));
+      var bestErr = Infinity, cN, L, kk, err;
+      nb = lo;
+      for (cN = lo; cN <= hi; cN++) {
+        L = cN * T; kk = Math.round(L / Tr);
+        if (kk < 1) continue;
+        err = Math.abs(L - kk * Tr);
+        if (err < bestErr - 1e-12) { bestErr = err; nb = cN; }
+      }
     } else {
       nb = opts.beats || 12;
+      // 心房細動は拍の間隔がばらつき、厳密な周期にならないので長めに平均する
+      if (e.rhythm === 'af') nb *= 4;
     }
     // まず拍の切れ目に合わせる
     var nb0 = s.beatCount;

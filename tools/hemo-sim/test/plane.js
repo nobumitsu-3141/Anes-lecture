@@ -1,0 +1,101 @@
+/* 循環平衡：静脈還流平面の式が成り立つか（仕様 3.4、3.6 の 2） */
+'use strict';
+module.exports = function (t, u) {
+  var Eq = u.Eq, D = u.Sim.DEFAULTS;
+  var TOL = 2.0;      // 残差の許容（mL）
+
+  var cases = [
+    ['基準', {}],
+    ['出血 1 L（右房圧が負）', { tbv: 4000 }],
+    ['出血 1.4 L（右房圧が負）', { tbv: 3600 }],
+    ['輸液 ＋1 L', { tbv: 6000 }],
+    ['静脈拡張', { vu: D.vu + 600 }],
+    ['左心不全', { eesLv: D.eesLv * 0.3 }],
+    ['左心不全＋輸液', { eesLv: D.eesLv * 0.3, tbv: 5700, hr: 85 }],
+    ['右心不全', { eesRv: D.eesRv * 0.3 }],
+    ['タンポナーデ', { effusion: 250 }],
+    ['肺塞栓', { rap: D.rap * 7, hr: 100 }],
+    ['PEEP 10（無呼吸）', { peepCm: 10 }],
+    ['陽圧換気', { vent: 'ppv' }],
+    ['陽圧換気＋PEEP 8', { vent: 'ppv', peepCm: 8 }],
+    ['陽圧換気＋内因性 PEEP', { vent: 'ppv', rr: 30, raw: 25 }],
+    ['自発呼吸', { vent: 'spont' }],
+    ['自発呼吸＋CPAP 8', { vent: 'spont', peepCm: 8 }],
+    ['静脈脱血・動脈送血 3 L', { eesLv: D.eesLv * 0.3, ecmo: 3 }],
+    ['左室脱血 3 L', { eesLv: D.eesLv * 0.3, lvad: 3 }],
+    ['僧帽弁逆流', { mr: 1 }],
+    ['大動脈弁逆流', { ar: 1 }],
+    ['三尖弁逆流', { tr: 0.9 }],
+    ['僧帽弁狭窄', { ms: 1 }],
+    ['頻脈 150', { hr: 150 }],
+    ['徐脈 45', { hr: 45 }],
+    ['心房細動', { rhythm: 'af', hr: 110 }],
+    ['出血＋陽圧換気', { tbv: 4200, vent: 'ppv' }],
+    ['出血＋反射', { tbv: 4200, reflex: 1 }]
+  ];
+
+  t.section('平面の式 Vvasc ＝ Cs·raPos ＋ Cp·(LAP − pit) ＋ CO·W ＋ Qecmo·cas·ras');
+  t.log(u.pad('条件', 24) + u.pad('RAP', 8) + u.pad('raPos', 8) + u.pad('LAP', 8) + u.pad('pit', 7) + u.pad('CO', 7) + u.pad('Vvasc', 8) + '残差(mL)');
+  var worst = 0, worstName = '';
+  cases.forEach(function (c) {
+    var s = u.settled(c[1], null, 200, 0.0005);
+    var r = Eq.residual(s, { beats: 24, cycles: 8 });
+    var m = r.mean;
+    t.log(u.pad(c[0], 24) + u.pad(m.rap.toFixed(2), 8) + u.pad(m.raPos.toFixed(2), 8) +
+      u.pad(m.lap.toFixed(2), 8) + u.pad(m.pit.toFixed(2), 7) + u.pad(m.co.toFixed(2), 7) +
+      u.pad(m.vVasc.toFixed(0), 8) + r.residual.toFixed(2));
+    if (Math.abs(r.residual) > Math.abs(worst)) { worst = r.residual; worstName = c[0]; }
+    t.ok(Math.abs(r.residual) < TOL, c[0] + '：残差 ' + r.residual.toFixed(2) + ' mL（< ' + TOL + '）');
+  });
+  t.log('いちばん大きい残差 ' + worst.toFixed(2) + ' mL（' + worstName + '）');
+  t.ok(cases.length >= 15, '条件の数が 15 以上（' + cases.length + ' 条件）');
+
+  t.section('右房圧が負のときの扱い');
+  var bleed = u.settled({ tbv: 3600 }, null, 200, 0.0005);
+  var mb = Eq.meanState(bleed, { beats: 24 });
+  t.log('平均右房圧 ' + mb.rap.toFixed(2) + ' mmHg、raPos ' + mb.raPos.toFixed(2) + ' mmHg');
+  t.ok(mb.rap < 0, '出血で平均右房圧が負になる条件になっている');
+  t.ok(mb.raPos >= 0 && mb.raPos > mb.rap, 'raPos は 0 以上で、平均右房圧より大きい');
+  // raPos を使わずに平均右房圧をそのまま入れると残差が大きくなることを示す
+  var cf = Eq.coefficients(bleed.e, mb);
+  var badPred = cf.Cs * mb.rap + cf.Cp * (mb.lap - mb.pit) + mb.qMean.pul * cf.W;
+  t.ok(Math.abs(mb.vVasc - badPred) > 50,
+    '平均右房圧をそのまま使うと残差が大きい（' + (mb.vVasc - badPred).toFixed(0) + ' mL）ので raPos が必要');
+
+  t.section('平面の係数と原法との対応');
+  var s0 = u.settled({}, null, 200, 0.0005);
+  var sf = Eq.surface(s0);
+  t.log('Cs ' + sf.Cs.toFixed(2) + ' / Cp ' + sf.Cp.toFixed(2) + ' / Ws ' + sf.Ws.toFixed(2) +
+    ' / Wp ' + sf.Wp.toFixed(2) + ' / W ' + sf.W.toFixed(2) + ' / Gs ' + sf.Gs.toFixed(2) + ' / Gp ' + sf.Gp.toFixed(2));
+  t.near(sf.Gs, sf.Cs / sf.W, 1e-9, 'Gs ＝ Cs/W');
+  t.near(sf.Gp, sf.Cp / sf.W, 1e-9, 'Gp ＝ Cp/W');
+  t.ok(sf.Gs > sf.Gp, '体循環のほうが右房圧に対する感度が大きい（原法と同じ向き）');
+  t.near(sf.co(s0.cycle.rap, s0.cycle.lap), s0.cycle.co, 0.25, '平面の式がいまの平衡点の流量を再現する');
+
+  t.section('平面の傾きの向き');
+  t.ok(sf.co(s0.cycle.rap + 2, s0.cycle.lap) < sf.co(s0.cycle.rap, s0.cycle.lap),
+    '右房圧が上がると平面の示す流量は減る');
+  t.ok(sf.co(s0.cycle.rap, s0.cycle.lap + 2) < sf.co(s0.cycle.rap, s0.cycle.lap),
+    '左房圧が上がると平面の示す流量は減る');
+  var r2 = sf.rapOf(s0.cycle.co, s0.cycle.lap);
+  t.ok(r2 !== null && Math.abs(r2 - s0.cycle.rap) < 0.3, '流量と左房圧から右房圧を逆算できる');
+
+  t.section('raPos の滑らかな「ひざ」');
+  var f = sf.raPosOf;
+  t.ok(f(5) > 4.9 && f(5) < 5.1, '十分正のところでは raPos ≒ 平均右房圧');
+  t.ok(f(-5) >= 0 && f(-5) < 0.6, '十分負のところでは raPos ≒ 0');
+  t.ok(f(0) > 0 && f(0) < 1.5, '0 付近では中間の値になる（ひざ）');
+  var mono = true;
+  for (var x = -8; x < 12; x += 0.25) if (f(x + 0.25) < f(x) - 1e-9) mono = false;
+  t.ok(mono, 'raPos は平均右房圧について単調に増える');
+
+  t.section('古典的な図（右房圧と流量）');
+  var g = Eq.guyton2d(s0);
+  t.log('体循環の平均充満圧 ' + g.pmsfSys.toFixed(1) + ' mmHg、静脈還流抵抗 ' + g.rvr.toFixed(3) +
+    ' mmHg·秒/mL、頭打ちの高さ ' + g.plateau.toFixed(2) + ' L/分');
+  t.near(g.rvr, s0.e.rvs + s0.e.ras * s0.e.cas / (s0.e.cas + s0.e.cvs), 1e-9, '静脈還流抵抗の式が合っている');
+  t.near(g.vr(s0.cycle.rap), s0.cycle.co, 0.6, '静脈還流曲線がいまの平衡点を通る');
+  t.ok(g.vr(s0.cycle.rap + 3) < g.vr(s0.cycle.rap), '右房圧が上がると還流量が減る');
+  t.ok(g.plateau > g.vr(0), '右房圧が 0 より下がると頭打ちになる');
+  t.near(g.vr(g.pmsfSys), 0, 0.05, '右房圧が平均充満圧に等しいと還流量が 0');
+};

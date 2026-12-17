@@ -34,7 +34,7 @@ module.exports = function (t, u) {
     }
     if (i % 17 === 0) s.p.vent = ['none', 'ppv', 'spont'][Math.floor(rnd() * 3)];
     s.advance(1.0, 0.001);
-    var target = s.e.tbv - s.e.vu;
+    var target = s.sbvApplied;
     var rel = Math.abs(s.totalVolume() - target) / target;
     if (rel > worst) { worst = rel; worstWhere = 'i=' + i + ' key=' + k; }
   }
@@ -50,9 +50,16 @@ module.exports = function (t, u) {
   hard.advance(20, 0.001);
   var minV = Infinity;
   for (var q = 0; q < 8; q++) minV = Math.min(minV, hard.V[q]);
-  t.log('いちばん小さい部屋の容量 ' + minV.toFixed(3) + ' mL、総量 ' + hard.totalVolume().toFixed(6) + ' mL（指示 ' + (hard.e.tbv - hard.e.vu).toFixed(6) + '）');
+  t.log('いちばん小さい部屋の容量 ' + minV.toFixed(3) + ' mL、総量 ' + hard.totalVolume().toFixed(6) + ' mL（指示 ' + hard.sbvApplied.toFixed(6) + '）');
   t.ok(minV >= 0, '容量が負にならない');
-  t.ok(Math.abs(hard.totalVolume() - (hard.e.tbv - hard.e.vu)) / (hard.e.tbv - hard.e.vu) < 1e-9, '極端な条件でも保存');
+  t.ok(Math.abs(hard.totalVolume() - hard.sbvApplied) / hard.sbvApplied < 1e-9, '極端な条件でも保存');
+
+  t.section('反射を入れても血液が湧かない');
+  var rf = new Sim({ tbv: 4200, reflex: 1, vent: 'ppv' });
+  rf.advance(40, 0.001);
+  t.log('指示外の出入り ' + rf.volLeak.toExponential(2) + ' mL、総量 ' + rf.totalVolume().toFixed(6) + ' mL（指示 ' + rf.sbvApplied.toFixed(6) + '）');
+  t.ok(Math.abs(rf.totalVolume() - rf.sbvApplied) / rf.sbvApplied < 1e-9, '反射で無負荷血液量が動いても保存される');
+  t.ok(Math.abs(rf.volLeak) < 1e-6, '指示外の出入りがない');
 
   t.section('非数への備え');
   var bad = new Sim({});

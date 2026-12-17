@@ -358,12 +358,14 @@ svg { display: block; }
 .panel-head {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
   padding: 6px var(--sp-2) 6px var(--sp-3);
   border-bottom: 1px solid var(--line-soft);
   min-height: 34px;
 }
 .panel-head .pick {
+  flex: 1 1 9em;
   font: inherit;
   font-size: var(--fs-3);
   font-weight: 600;
@@ -373,7 +375,7 @@ svg { display: block; }
   border-radius: var(--r-ctl);
   padding: 2px var(--sp-1);
   max-width: 100%;
-  min-width: 0;
+  min-width: 7em;
   cursor: pointer;
 }
 .panel-head .pick:hover { border-color: var(--line); background: var(--surface-2); }
@@ -447,7 +449,7 @@ svg { display: block; }
 
 .knob { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px var(--sp-2); }
 .knob label { font-size: var(--fs-3); color: var(--ink); min-width: 0; }
-.knob .val { font-family: var(--font-num); font-size: var(--fs-3); font-weight: 600; white-space: nowrap; }
+.knob .val { font-family: var(--font-ui); font-variant-numeric: tabular-nums; font-size: var(--fs-3); font-weight: 600; white-space: nowrap; }
 .knob .val .unit { font-family: var(--font-ui); font-weight: 400; font-size: var(--fs-1); color: var(--ink-3); margin-left: 2px; }
 .knob .track { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--sp-2); }
 .knob .track input[type="range"] { flex: 1 1 auto; min-width: 0; margin: 0; accent-color: var(--accent); height: 22px; }
