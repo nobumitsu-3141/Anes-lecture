@@ -61,6 +61,10 @@ function applyBolus(content, st, id) {
     st.params[k] = base + ap.add[k];
   });
   Object.keys(ap.set || {}).forEach(function (k) { st.params[k] = ap.set[k]; });
+  Object.keys(ap.min || {}).forEach(function (k) {
+    const base = st.params[k] !== undefined ? st.params[k] : HemoSim.DEFAULTS[k];
+    if (base < ap.min[k]) st.params[k] = ap.min[k];
+  });
   if (ap.o2) {
     Object.keys(ap.o2.add || {}).forEach(function (k) { st.o2[k] = st.o2[k] + ap.o2.add[k]; });
     Object.keys(ap.o2.set || {}).forEach(function (k) { st.o2[k] = ap.o2.set[k]; });
@@ -130,7 +134,7 @@ function healthy(r, name) {
   ok(!r.sim.fault, name + '：fault が立たない', String(r.sim.fault));
   const rel = Math.abs(r.sim.totalVolume() - r.sim.sbvApplied) / Math.max(1, r.sim.sbvApplied);
   ok(rel < 1e-6, name + '：血液量が保たれる', 'relative=' + rel.toExponential(2));
-  const lim = /つまみの端/.test(name) ? [1, 400] : [5, 300];
+  const lim = /つまみの端/.test(name) ? [20, 400] : [5, 300];
   ok(m.map > lim[0] && m.map < lim[1], name + '：平均動脈圧が範囲の内側', String(m.map));
   return m;
 }
@@ -282,7 +286,7 @@ function testInterventions() {
       const r = runState(st);
       healthy(r, '介入 ' + it.id + '（2 回）');
     }
-    ok(it.kind === 'bolus' || !!it.caution, '介入に注意書きがある', it.id);
+    ok(!!it.caution, '介入に注意書きがある', it.id);
   });
 
   // 文献で確認できたふるまい
@@ -359,6 +363,30 @@ function testInterventions() {
   const af2 = newState(); Object.assign(af2.params, { rhythm: 'af', hr: 110, vent: 'spont' });
   applyBolus(C, af2, 'cardioversion');
   ok(metrics(runState(af2, { maxBeats: 140, extra: 20 })).co > afBase.co, '洞調律に戻す：心拍出量が増える');
+  // フェニレフリン：心拍出量の低下の内訳（心拍数の寄与と 1 回拍出量の寄与を分けて見る）
+  //   このモデルでは静脈を締める作用が後負荷の増加に勝つので、1 回拍出量はむしろ増える。
+  //   心拍出量が下がるのは反射による徐脈のため（反射を切ると下がらない）。
+  ok(phNo.svTotal > base.svTotal, 'フェニレフリン：このモデルでは 1 回拍出量は下がらない',
+    base.svTotal.toFixed(1) + ' → ' + phNo.svTotal.toFixed(1));
+  ok(phNo.hr < base.hr, 'フェニレフリン：心拍出量の低下は反射による徐脈による',
+    base.hr.toFixed(1) + ' → ' + phNo.hr.toFixed(1));
+  const noRef = { vent: 'ppv', peepCm: 5, reflex: 0 };
+  const phFree = run(Object.assign({}, noRef), [['phenylephrine', 1]]);
+  const baseFree = run(Object.assign({}, noRef));
+  ok(phFree.co >= baseFree.co * 0.98, 'フェニレフリン：反射を切ると心拍出量は下がらない',
+    baseFree.co.toFixed(2) + ' → ' + phFree.co.toFixed(2));
+
+  // 心嚢液を抜く：心嚢液が無い状態で 2 回押しても 0 のままで、循環の数値が動かない
+  const pc0 = newState(); Object.assign(pc0.params, ppv);
+  const pc0m = metrics(runState(pc0));
+  const pc2 = newState(); Object.assign(pc2.params, ppv);
+  applyBolus(C, pc2, 'pericardiocentesis'); applyBolus(C, pc2, 'pericardiocentesis');
+  const pcEff = pc2.params.effusion === undefined ? HemoSim.DEFAULTS.effusion : pc2.params.effusion;
+  ok(pcEff >= 0, '心嚢液を抜く：心嚢液は 0 より下がらない', String(pcEff));
+  const pc2m = metrics(runState(pc2));
+  ok(Math.abs(pc2m.co - pc0m.co) < 0.01, '心嚢液を抜く：心嚢液が無いときは循環の数値が変わらない',
+    pc0m.co.toFixed(2) + ' → ' + pc2m.co.toFixed(2));
+
   // PEEP を上げる：心拍出量が下がる
   const pu = newState(); Object.assign(pu.params, ppv); applyBolus(C, pu, 'peep-up'); applyBolus(C, pu, 'peep-up');
   ok(metrics(runState(pu)).co < base.co, 'PEEP を上げる：心拍出量が下がる');

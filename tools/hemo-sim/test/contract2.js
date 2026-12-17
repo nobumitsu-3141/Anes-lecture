@@ -307,4 +307,53 @@ module.exports = function (t, u) {
   t.ok(Sim.BODY.weightKg === 70 && Sim.BODY.heightCm === 170 &&
     Math.abs(Sim.BODY.bsa - 1.82) < 0.01,
     '基準モデルの体格が公開されている（70 kg・170 cm・体表面積 ' + Sim.BODY.bsa.toFixed(2) + ' m²）');
+
+  t.section('sim.p に直接足したキーも拾う（独立検証 V8）');
+  var kc = u.settled({}, null, 60, 0.002);
+  kc.p.myNewKnob = 5;                       // set() を使わない直接代入
+  t.ok(kc.effective().myNewKnob === 5, 'sim.p に直接足したキーが「いま効いている値」に入る');
+  kc.set('myNewKnob2', 7);
+  t.ok(kc.effective().myNewKnob2 === 7, 'sim.set() で足したキーも入る（従来どおり）');
+  kc.p.myNewKnob = 9;
+  t.ok(kc.effective().myNewKnob === 9, '既存キーの直接代入も従来どおり効く');
+  // 速さが落ちていないこと（キーの数の比較だけなので目標のまま）
+  var kt = u.settled({}, null, 40, 0.002), t0 = Date.now();
+  kt.advance(10, 0.001);
+  var kms = Date.now() - t0;
+  t.ok(kms < 400, 'キーの数を毎回数えても 10 秒ぶんの計算が 400 ミリ秒未満（' + kms + ' ミリ秒）');
+
+  t.section('図の担当が待っている名前（修正の段）');
+  var gb = u.run({}, null, 200);
+  ['sevr', 'rvSupplyRatio', 'peRv', 'pvaRv', 'rvEaFwd', 'rvEesMeasured', 'dpti', 'spti',
+   'sbpEject', 'diaAug', 'dbpDeflate'].forEach(function (k) {
+    t.ok(typeof gb[k] === 'number' && isFinite(gb[k]), '拍ごとの集計に ' + k + ' がある（' + u.fmt(gb[k]) + '）');
+  });
+  t.near(gb.sevr, gb.dptiSpti, 1e-12, 'sevr は dptiSpti と同じ値');
+  t.near(gb.rvSupplyRatio, gb.rvSupplyDemand, 1e-12, 'rvSupplyRatio は rvSupplyDemand と同じ値');
+  t.near(gb.rvEesMeasured, gb.eesRvMeasured, 1e-12, 'rvEesMeasured は eesRvMeasured と同じ値');
+  var gw = new Sim({});
+  gw.trace = true; gw.settle(80, 0.001); gw.advance(1);
+  t.ok(gw.lastBeat.wave && gw.lastBeat.wave.pperi && gw.lastBeat.wave.pperi.length > 10,
+    '1 拍ぶんの時系列に心膜の圧 pperi がある（' + (gw.lastBeat.wave.pperi ? gw.lastBeat.wave.pperi.length : 0) + ' 点）');
+  t.near(gw.lastBeat.wave.pperi.length, gw.lastBeat.wave.pLv.length, 0,
+    '心膜の圧の点の数がほかの時系列と同じ');
+
+  /* 収縮末期の位置エネルギーと圧容積面積は、同じ時点の圧と容量の組（esPoint）から作る
+   * （esv は拍の中の最小容量で別の時点になりうるため。図の担当の依頼 2）。
+   * 旧定義は peEsv・pvaEsv に残してある。 */
+  t.section('位置エネルギー・圧容積面積が同じ時点の組から作られる');
+  [['基準', {}], ['大動脈弁狭窄', { as: 1 }], ['僧帽弁逆流', { mr: 1 }], ['左室脱血', { lvad: 4 }]].forEach(function (cs) {
+    var m = u.run(cs[1], null, 200);
+    var e = m._s.e;
+    var x = m.esPoint.v - e.v0Lv;
+    var tri = m.esPoint.ptm * x / 2 - e.aLv * ((Math.exp(e.bLv * e.stiffLv * x) - 1) / (e.bLv * e.stiffLv) - x);
+    t.log(u.pad(cs[0], 14) + 'esv ' + m.esv.toFixed(2) + '／esPoint.v ' + m.esPoint.v.toFixed(2) +
+      '  pe ' + m.pe.toFixed(0) + '（旧 ' + m.peEsv.toFixed(0) + '）  pva ' + m.pva.toFixed(0) +
+      '（旧 ' + m.pvaEsv.toFixed(0) + '）');
+    t.near(m.pe, Math.max(tri, 0), 1e-6, cs[0] + '：pe が esPoint から計算した三角の面積と一致');
+    t.near(m.pva, m.swLv + m.pe, 1e-9, cs[0] + '：pva ＝ 1 回仕事 ＋ pe');
+    t.ok(m.pe > 0 && m.pva > m.swLv, cs[0] + '：pe が正で、圧容積面積が 1 回仕事より大きい');
+    t.ok(isFinite(m.peEsv) && isFinite(m.pvaEsv), cs[0] + '：旧定義の値も残っている');
+    t.ok(m.pvaRate > 0 && Math.abs(m.pvaRate - m.pva * m.hr) < 1e-6, cs[0] + '：pvaRate ＝ pva × 心拍数');
+  });
 };

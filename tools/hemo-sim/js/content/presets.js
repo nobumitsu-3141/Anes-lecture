@@ -48,7 +48,7 @@
         { view: 'guyton2d', text: '静脈還流曲線が左へずれ、平均充満圧に当たる点が下がる。' },
         { view: 'waves', text: '陽圧換気の吸気に合わせて動脈圧が大きく揺れる（脈圧変動）。' }],
       sources: ['convertino2015', 'mutschler2013', 'magder2016', 'michard2000', 'debacker2005'],
-      assumptions: ['失われる量だけを減らしている。血液の希釈・凝固・体液の移動は入っていない。',
+      assumptions: ['中くらい・重い段階では、失った量に見合う輸液が入ったあとを想定して、ヘモグロビンを下げた値を与えている（モデルの仮定）。凝固と体液の移動は入っていない。',
         '出血量と血圧・心拍数の対応表は作っていない（文献では個人差が大きい）。',
         '重い段階では、反射による静脈の収縮を表すために無負荷血液量も下げている（モデルの仮定）。'] },
 
@@ -134,7 +134,8 @@
         { view: 'waves', text: '気道抵抗が上がると、同じ 1 回換気量でも気道内圧の山が高くなる。' }],
       sources: ['magder2016'],
       assumptions: ['血管透過性の亢進による血漿の漏出は、無負荷血液量の増加として近似している（モデルの仮定）。',
-        '気道の狭窄は気道抵抗だけで表している。'] },
+        '気道の狭窄は気道抵抗だけで表している。',
+        '血管拡張・気道抵抗の上昇・血漿の漏出という組み合わせそのものを支える出典は、文献確認では得られていない。出典は負荷血液量と無負荷血液量の区別についてのもので、設定の大きさはモデルの仮定。'] },
 
     // ── 左心 ───────────────────────────────────────
     { id: 'hf-systolic', group: '左心', name: '左心不全（収縮不全）',
@@ -180,7 +181,7 @@
       expect: [{ key: 'pam', dir: 'up' }, { key: 'cvp', dir: 'up' }, { key: 'pla', dir: 'down' }, { key: 'co', dir: 'down' }],
       look: [{ view: 'eq3d', text: '統合心拍出量曲線の右心側が寝る。平衡点は右房圧の軸の方向へ動く。' },
         { view: 'rv-loop', text: '右室のループが右へ大きくなり、収縮末期圧容積関係が寝る。' },
-        { view: 'schematic', text: '中隔の変位が左室側へ寄ることを確かめる。' }],
+        { view: 'schematic', text: '中隔の張り出しが、基準よりも右室側から左室側へ戻っていくことを確かめる（基準の自発呼吸では右室側へ約 3.8 mL 張り出しており、中くらいの段で約 0.2 mL、重い段ではじめて左室側へ越える）。' }],
       sources: ['humbert2022', 'konstantinides2019', 'kovacs2009', 'maughan1987', 'santamore1991', 'vanwolferen2008'],
       assumptions: ['肺血管抵抗は一定の値として扱っている（低酸素性肺血管収縮や左房圧への依存は入っていない）。'] },
 
@@ -205,9 +206,12 @@
     { id: 'tamponade', group: '心膜・胸腔', name: '心タンポナーデ',
       summary: '心嚢液が 4 つの心腔を外から押す。拡張期の圧が互いに近づき、充満が妨げられる。',
       levels: [
-        { label: '軽い', note: '充満圧が上がるが、心拍出量はまだ保たれる。', set: { effusion: 200, tbv: 5200, hr: 95 }, vent: VENT_SPONT },
-        { label: '中くらい', note: '右房圧と左房圧が近づく。脈圧が小さくなる。', set: { effusion: 280, tbv: 5300, hr: 110 }, vent: VENT_SPONT },
-        { label: '重い', note: '拡張期の圧がほぼ等しくなり、心拍出量が落ちる。', set: { effusion: 340, tbv: 5400, hr: 120 }, vent: VENT_SPONT }
+        { label: '軽い', note: 'このモデルでは、軽い段階でも右房圧と左房圧はすでにほぼ等しくなる。心拍出量は基準より 1〜2 割下がり、脈圧が半分ほどになる。',
+          set: { effusion: 200, tbv: 5200, hr: 95 }, vent: VENT_SPONT },
+        { label: '中くらい', note: '心嚢内圧がさらに上がり、脈圧と心拍出量がもう一段下がる。段階の進み方は、2 つの充満圧の「差」ではなく、心嚢内圧・脈圧・心拍出量で追う。',
+          set: { effusion: 280, tbv: 5300, hr: 110 }, vent: VENT_SPONT },
+        { label: '重い', note: '充満が強く妨げられ、心拍出量が基準の半分以下になる。酸素摂取率が上がる。',
+          set: { effusion: 340, tbv: 5400, hr: 120 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'cvp', dir: 'up' }, { key: 'pla', dir: 'up' }, { key: 'co', dir: 'down' }, { key: 'pp', dir: 'down' }, { key: 'edv', dir: 'down' }],
@@ -215,7 +219,8 @@
         { view: 'waves', text: '自発呼吸の吸気で収縮期圧が下がること（奇脈）を見る。' },
         { view: 'schematic', text: '心嚢内圧が上がり、心腔が外から押されていることを見る。' }],
       sources: ['adler2015', 'kearns2018', 'hamzaoui2013'],
-      assumptions: ['心嚢液の量と圧の関係は、心膜の指数関数の圧容積関係で表している（液の性状や貯まる速さは入っていない）。'] },
+      assumptions: ['心嚢液の量と圧の関係は、心膜の指数関数の圧容積関係で表している（液の性状や貯まる速さは入っていない）。',
+        '拡張期圧の均等化はいちばん軽い段階ですでに起きるので、右房圧と左房圧の差を段階の目盛りとしては使えない。'] },
 
     { id: 'pneumothorax', group: '心膜・胸腔', name: '胸腔内圧の上昇（緊張性気胸に相当）',
       summary: '胸腔の圧そのものが上がり、心臓が外から押される。静脈還流が減る。',
@@ -238,7 +243,7 @@
         { label: '中くらい', note: '平均圧較差が出はじめる。', set: { as: 0.50, eesLv: 3.6, stiffLv: 1.6 }, vent: VENT_SPONT },
         { label: '重い', note: '平均圧較差が 40 mmHg 以上になる。拡張末期圧が高く、心内膜下の需給が悪くなる。',
           set: { as: 0.80, eesLv: 3.6, stiffLv: 1.6 }, vent: VENT_SPONT },
-        { label: '重い＋頻脈', note: '拡張期が短くなり、心内膜下の需給の比がさらに下がる。',
+        { label: '重い＋頻脈', note: '拡張期が短くなり、心内膜下の需給の比がさらに下がる。この段で見てほしいのはその比だけです。このモデルは末梢の抵抗を心拍数に合わせて変えないので、心拍数を上げると平均動脈圧と心拍出量はむしろ上がります。実際の重い大動脈弁狭窄で頻脈になったときの経過とは逆向きです。',
           set: { as: 0.80, eesLv: 3.6, stiffLv: 1.6, hr: 130 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
@@ -248,13 +253,15 @@
         { view: 'oxygen', text: '心内膜下の需給の比が下がることを見る。' }],
       sources: ['baumgartner2017', 'otto2020', 'hoffman2014', 'duncker2015'],
       assumptions: ['弁の狭さは流量の 2 乗に比例する圧損として表している。弁口面積そのものは入力していない。',
-        '肥大は収縮末期エラスタンスと拡張期の硬さの組み合わせで近似している。'] },
+        '肥大は収縮末期エラスタンスと拡張期の硬さの組み合わせで近似している。',
+        '体血管抵抗が心拍数や代謝に応じて変わらない（自己調節がない）ので、心拍数を上げると血圧と流量が上がる。頻脈の段を読むときは、この向きの違いに注意する。'] },
 
     { id: 'aortic-regurg', group: '弁膜症', name: '大動脈弁逆流',
       summary: '拡張期に大動脈から左室へ血液が戻る。左室は大きくなり、拡張期血圧が下がる。',
       levels: [
-        { label: '中くらい', note: '脈圧が大きくなる。前へ出る量は保たれる。', set: { ar: 0.45, tbv: 5200, ras: 0.90, aLv: 1.3 }, vent: VENT_SPONT },
-        { label: '重い', note: '拡張期血圧が下がり、左室が大きくなる。冠灌流圧の目安も下がる。',
+        { label: '逆流が中くらい', note: '基準に比べて拡張期血圧が下がり、脈圧が大きくなる。前へ出る量は保たれる。このモデルでの逆流の量は 1 拍あたり約 32 mL（駆出 105 mL のうち）。',
+          set: { ar: 0.45, tbv: 5200, ras: 0.90, aLv: 1.3 }, vent: VENT_SPONT },
+        { label: '逆流が多い＋頻脈', note: '逆流の量は 1 拍あたり約 40 mL（駆出 109 mL のうち）に増えるが、心拍数も 85 に上げてある。拡張期が短くなるぶん 1 拍あたりの逆流の時間が減るので、拡張期血圧と冠灌流圧の目安は前の段より「かえって保たれる」。慢性の大動脈弁逆流で頻脈が代償になるのは、この向きの話。',
           set: { ar: 0.70, tbv: 5300, ras: 0.85, aLv: 1.3, hr: 85 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
@@ -262,7 +269,8 @@
       look: [{ view: 'lv-loop', text: '等容拡張期が無くなり、ループの左辺が斜めになる。' },
         { view: 'waves', text: '拡張期に大動脈圧が大きく下がることを見る。' }],
       sources: ['zoghbi2017', 'otto2020'],
-      assumptions: ['逆流は弁を通る圧依存の流れとして表している。急性と慢性の違いは、左室の大きさと硬さの設定で近似している。'] },
+      assumptions: ['逆流は弁を通る圧依存の流れとして表している。急性と慢性の違いは、左室の大きさと硬さの設定で近似している。',
+        'このモデルで作れる逆流の割合は 3 割前後までなので、指針の「高度」の段階に当てはめて読まないこと。段階の名前はこのモデルの中での大小を表している。'] },
 
     { id: 'mitral-stenosis', group: '弁膜症', name: '僧帽弁狭窄',
       summary: '左房から左室への充満が妨げられる。左房圧が上がり、肺動脈圧も上がる。',
@@ -275,14 +283,14 @@
       expect: [{ key: 'pla', dir: 'up' }, { key: 'pam', dir: 'up' }, { key: 'edv', dir: 'down' }, { key: 'co', dir: 'down' }],
       look: [{ view: 'waves', text: '拡張期に左房圧が左室圧より高いままであることを見る。' },
         { view: 'eq3d', text: '左房圧だけが高く、左室は小さいという組み合わせを確かめる。' }],
-      sources: ['otto2020', 'baumgartner2017', 'bonow1983'],
+      sources: ['otto2020', 'baumgartner2017'],
       assumptions: ['弁口面積は入力していない。狭さの程度として表している。'] },
 
     { id: 'mitral-regurg', group: '弁膜症', name: '僧帽弁逆流',
       summary: '収縮期に左室から左房へ血液が戻る。前へ出る量が減り、左房圧が上がる。',
       levels: [
-        { label: '中くらい', note: '左房圧が上がる。駆出率は高く見えるが、前へ出る量は減っている。', set: { mr: 0.50, tbv: 5150, hr: 85 }, vent: VENT_SPONT },
-        { label: '強い', note: '逆流の割合が大きく、前へ出る量がはっきり減る。', set: { mr: 0.85, tbv: 5300, hr: 85 }, vent: VENT_SPONT }
+        { label: '逆流が中くらい', note: '左房圧が上がる。駆出率は高く見えるが、前へ出る量は減っている。このモデルでの逆流の量は 1 拍あたり約 26 mL。', set: { mr: 0.50, tbv: 5150, hr: 85 }, vent: VENT_SPONT },
+        { label: '逆流が多い', note: '逆流の量が 1 拍あたり約 39 mL に増え、前へ出る量がはっきり減る。', set: { mr: 0.85, tbv: 5300, hr: 85 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'pla', dir: 'up' }, { key: 'regMv', dir: 'up' }, { key: 'edv', dir: 'up' }],
@@ -296,15 +304,16 @@
     { id: 'tricuspid-regurg', group: '弁膜症', name: '三尖弁逆流',
       summary: '収縮期に右室から右房へ血液が戻る。右房圧が上がり、前へ出る量が減る。',
       levels: [
-        { label: '中くらい', note: '右房圧が上がる。', set: { tr: 0.45, rap: 0.12, hr: 85 }, vent: VENT_SPONT },
-        { label: '重い（肺高血圧つき）', note: '肺動脈圧が高いと逆流が増え、右房圧がさらに上がる。', set: { tr: 0.70, rap: 0.28, eesRv: 0.36, hr: 95 }, vent: VENT_SPONT }
+        { label: '逆流が中くらい', note: '右房圧が上がる。このモデルでの逆流の量は 1 拍あたり約 20 mL。', set: { tr: 0.45, rap: 0.12, hr: 85 }, vent: VENT_SPONT },
+        { label: '逆流が多い（肺高血圧つき）', note: '肺動脈圧が高いと逆流が増え（1 拍あたり約 28 mL）、右房圧がさらに上がる。前へ出る量が減る。', set: { tr: 0.70, rap: 0.28, eesRv: 0.36, hr: 95 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
       expect: [{ key: 'cvp', dir: 'up' }, { key: 'regTv', dir: 'up' }, { key: 'co', dir: 'down' }],
       look: [{ view: 'rv-loop', text: '右室のループの右辺が斜めになる。' },
         { view: 'waves', text: '収縮期に右房圧が盛り上がることを見る。' }],
       sources: ['otto2020', 'zoghbi2017', 'cigarroa1989'],
-      assumptions: ['逆流は圧に比例する流れとして表している。弁輪の拡大そのものは表せない。'] },
+      assumptions: ['逆流は圧に比例する流れとして表している。弁輪の拡大そのものは表せない。',
+        'このモデルで作れる逆流の割合は 3 割前後までなので、指針の「高度」の段階に当てはめて読まないこと。段階の名前はこのモデルの中での大小を表している。'] },
 
     // ── 調律 ───────────────────────────────────────
     { id: 'afib', group: '調律', name: '心房細動',
@@ -323,28 +332,34 @@
     { id: 'bradycardia', group: '調律', name: '徐脈',
       summary: '心拍数が下がる。1 回拍出量はある程度増えるが、増え方には限りがある。',
       levels: [
-        { label: '軽い', note: '1 回拍出量が増えて心拍出量は保たれる。', set: { hr: 50 }, vent: VENT_SPONT },
-        { label: '強い', note: '1 回拍出量の増加が追いつかず、心拍出量が下がる。', set: { hr: 38 }, vent: VENT_SPONT }
+        { label: '軽い', note: '1 回拍出量は増えますが、増え方が心拍数の低下に追いつかず、心拍出量は基準より 2 割ほど下がる。',
+          set: { hr: 50 }, vent: VENT_SPONT },
+        { label: '強い', note: '1 回拍出量の増加がさらに追いつかず、心拍出量は基準より 4 割ほど下がる。',
+          set: { hr: 38 }, vent: VENT_SPONT }
       ],
       defaultLevel: 1,
-      expect: [{ key: 'svTotal', dir: 'up' }],
+      expect: [{ key: 'svTotal', dir: 'up' }, { key: 'co', dir: 'down' }],
       look: [{ view: 'lv-loop', text: 'ループが右へ大きくなる（拡張期が長く、よく充満するため）。' },
-        { view: 'trends', text: '心拍数と 1 回拍出量の積が心拍出量になることを見る。' }],
+        { view: 'trends', text: '心拍数と 1 回拍出量の積が心拍出量になることを見る。1 回拍出量の増え方が心拍数の低下を埋められないことを確かめる。' }],
       sources: ['magder2016'],
-      assumptions: ['刺激伝導系のどこが原因かは表せない。心拍数だけを変えている。'] },
+      assumptions: ['刺激伝導系のどこが原因かは表せない。心拍数だけを変えている。',
+        '出典は負荷血液量と無負荷血液量の区別についてのもので、徐脈での 1 回拍出量の増え方を支えるものではない。増え方はこのモデルの心室の性質から出てくる値。'] },
 
     { id: 'tachycardia', group: '調律', name: '頻脈',
       summary: '心拍数が上がる。拡張期が短くなって充満が減り、心内膜下の需給も悪くなる。',
       levels: [
-        { label: '中くらい', note: '1 回拍出量が減るが、心拍出量は保たれる。', set: { hr: 120 }, vent: VENT_SPONT },
-        { label: '速い', note: '充満の時間が足りず、心拍出量も増えにくくなる。', set: { hr: 150, relax: 1.15 }, vent: VENT_SPONT }
+        { label: '中くらい', note: '1 回拍出量は減りますが、このモデルでは末梢の抵抗が一定なので、心拍数のぶん心拍出量と血圧はむしろ上がる。見てほしいのは心内膜下の需給の比のほう。',
+          set: { hr: 120 }, vent: VENT_SPONT },
+        { label: '速い', note: '充満の時間が足りず、心拍出量はもう増えなくなる（前の段より下がる）。需給の比はさらに下がる。',
+          set: { hr: 150, relax: 1.15 }, vent: VENT_SPONT }
       ],
       defaultLevel: 0,
       expect: [{ key: 'svTotal', dir: 'down' }, { key: 'dptiSpti', dir: 'down' }],
       look: [{ view: 'oxygen', text: '心内膜下の需給の比（拡張期圧時間係数 ÷ 収縮期圧時間係数）が下がることを見る。' },
         { view: 'lv-loop', text: 'ループが左へ小さくなる。' }],
       sources: ['andersen2020', 'hoffman2014', 'duncker2015'],
-      assumptions: ['頻脈の原因（発熱・痛み・薬）は表せない。心拍数と弛緩の速さだけを変えている。'] },
+      assumptions: ['頻脈の原因（発熱・痛み・薬）は表せない。心拍数と弛緩の速さだけを変えている。',
+        '体血管抵抗が心拍数や代謝に応じて変わらない（自己調節がない）ので、心拍数を上げると血圧と流量が上がる。臨床の印象とは向きが違う。'] },
 
     // ── 換気 ───────────────────────────────────────
     { id: 'pneumoperitoneum', group: '換気', name: '気腹（腹腔鏡）',
@@ -380,11 +395,11 @@
       summary: '肺が硬いとき、高い PEEP をかけても胸腔へ伝わる圧は少ない。それでも右室の後負荷は上がる。',
       levels: [
         { label: 'PEEP 低め', note: '肺が硬いので、同じ 1 回換気量でも気道内圧が高い。',
-          set: { cl: 35, vt: 420, rr: 22, rap: 0.075 }, vent: { vent: 'ppv', peepCm: 6, vt: 420, rr: 22 } },
-        { label: 'PEEP 高め', note: '肺血管抵抗が上がり、心拍出量が下がる。',
-          set: { cl: 30, vt: 420, rr: 24, rap: 0.075 }, vent: { vent: 'ppv', peepCm: 14, vt: 420, rr: 24 } },
+          set: { cl: 35, vt: 420, rr: 24, rap: 0.075 }, vent: { vent: 'ppv', peepCm: 6, vt: 420, rr: 24 } },
+        { label: 'PEEP 高め', note: 'PEEP だけを 6 から 14 cmH₂O へ上げた段（肺の硬さも換気も前の段と同じ）。肺が膨らんだぶん肺血管抵抗が上がり、心拍出量が下がる。',
+          set: { cl: 35, vt: 420, rr: 24, rap: 0.075 }, vent: { vent: 'ppv', peepCm: 14, vt: 420, rr: 24 } },
         { label: 'PEEP 高め＋血管内が足りない', note: '前負荷が足りないと、同じ PEEP でも心拍出量の低下が大きくなる。',
-          set: { cl: 30, vt: 420, rr: 24, rap: 0.075, tbv: 4300 }, vent: { vent: 'ppv', peepCm: 14, vt: 420, rr: 24 } }
+          set: { cl: 35, vt: 420, rr: 24, rap: 0.075, tbv: 4300 }, vent: { vent: 'ppv', peepCm: 14, vt: 420, rr: 24 } }
       ],
       defaultLevel: 1,
       expect: [{ key: 'co', dir: 'down' }, { key: 'pvr', dir: 'up' }],
@@ -392,7 +407,8 @@
         { view: 'waves', text: '気道内圧は高いのに胸腔内圧はあまり上がらないことを見る。' }],
       sources: ['fougeres2010', 'pelosi1995', 'pelosi1999', 'gattinoni2019', 'hakim1982', 'amato2015'],
       assumptions: ['肺の不均一（開く部分と開かない部分）は表せない。肺のコンプライアンスを下げることで近似している。',
-        '低酸素性肺血管収縮は入っていない。'] }
+        '低酸素性肺血管収縮は入っていない。',
+        '3 つの段は肺の硬さ（コンプライアンス 35 mL/cmH₂O）と換気の設定をそろえてあり、違うのは PEEP と血液量だけ。肺の硬さそのものを比べる段は入れていない。'] }
   ];
 
   return C;

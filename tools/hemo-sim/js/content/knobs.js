@@ -53,7 +53,7 @@
       { key: 'cap', lab: '肺動脈コンプライアンス', unit: 'mL/mmHg', min: 1, max: 10, step: 0.1, d: 1,
         desc: '肺動脈の伸びやすさ。' },
       { key: 'cvp', lab: '肺静脈コンプライアンス', unit: 'mL/mmHg', min: 5, max: 30, step: 1, d: 0,
-        desc: '肺静脈の伸びやすさ（左房へ戻る側）。中心静脈圧とは別のもの。' },
+        desc: '肺静脈の伸びやすさ（左房へ戻る側）。つまみの key は cvp だが、病態の expect や症例の watch に出てくる cvp は中心静脈圧のことで、まったく別のもの。' },
       { key: 'rvp', lab: '肺静脈側の抵抗', unit: 'mmHg·秒/mL', min: 0.005, max: 0.08, step: 0.005, d: 3, adv: true,
         desc: '肺静脈から左房へ戻るときの抵抗。' },
       { key: 'rcp', lab: '肺動脈起始部の抵抗', unit: 'mmHg·秒/mL', min: 0.005, max: 0.08, step: 0.005, d: 3, adv: true,
@@ -158,8 +158,8 @@
         desc: '1 呼吸のうち吸気が占める割合。' },
       { key: 'raw', lab: '気道抵抗', unit: 'cmH₂O·秒/L', min: 2, max: 40, step: 1, d: 0, adv: true,
         desc: '気道の通りにくさ。高いと呼気が終わらず内因性 PEEP が出る。', help: '内因性 PEEP' },
-      { key: 'pitBase', lab: '弛緩時の胸腔内圧', unit: 'mmHg', min: -8, max: 10, step: 0.5, d: 1, adv: true,
-        desc: '息を止めた状態での胸腔内圧。胸腔内圧が上がる病態で上げる。', help: '胸腔内圧' }
+      { key: 'pitBase', lab: '弛緩時の胸腔内圧', unit: 'mmHg', min: -8, max: 6, step: 0.5, d: 1, adv: true,
+        desc: '息を止めた状態での胸腔内圧。胸腔内圧が上がる病態で上げる。5〜6 mmHg まで上げると心拍出量が半分以下になり、これ以上では心腔が空に近づいて循環平衡の平面が描けなくなるので、上限を 6 mmHg にしてある。', help: '胸腔内圧' }
     ] },
 
     // ── 12. 圧受容器反射 ────────────────────────────

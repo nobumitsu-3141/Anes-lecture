@@ -11,6 +11,11 @@ module.exports = function (t, u) {
     eesLv: [0.5, 6], eesRv: [0.08, 1.2], stiffLv: [0.5, 3], stiffRv: [0.5, 3],
     relax: [0.6, 2.5],
     as: [0, 1], ar: [0, 1], ms: [0, 1], mr: [0, 1], tr: [0, 1],
+    // 第 2 パスで足したつまみ（独立検証 V4）。弁 4 つ・中隔・バルーン。
+    ts: [0, 1], ps: [0, 1], pr: [0, 1],
+    esSys: [10, 120], esDia: [0.3, 4],
+    iabpVol: [20, 50], iabpRise: [0.02, 0.12],
+    reflexSet: [55, 115],
     effusion: [0, 500],
     peepCm: [0, 25], vt: [150, 900], rr: [4, 40], tiFrac: [0.15, 0.6],
     cl: [15, 250], ccw: [30, 300], raw: [2, 60],
@@ -30,10 +35,14 @@ module.exports = function (t, u) {
   for (var i = 0; i < N; i++) {
     var p = {};
     for (var k in RANGES) p[k] = pick(k);
-    p.vu = Math.min(p.vu, p.tbv - 600);
+    /* 無負荷血液量の上限は effective() の丸めと同じ tbv−400 まで広げる
+     * （負荷血液量が下限に当たる状態＝独立検証 V1 の範囲も試す）。 */
+    p.vu = Math.min(p.vu, p.tbv - 400);
     p.vent = VENTS[Math.floor(rnd() * 3)];
     p.rhythm = RHY[Math.floor(rnd() * 2)];
-    p.reflex = rnd() < 0.5 ? 1 : 0;
+    p.reflex = rnd();                       // 0〜1 の連続値（独立検証 V4）
+    p.septOn = rnd() < 0.15 ? 0 : 1;
+    p.iabp = rnd() < 0.25 ? rnd() : 0;
     p.disconnect = rnd() < 0.1 ? 1 : 0;
     p.atrial = rnd() < 0.1 ? 0 : 1;
     p.seed = 1000 + i;

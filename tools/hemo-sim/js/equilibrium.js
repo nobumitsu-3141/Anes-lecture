@@ -230,10 +230,13 @@
 
   // ------------------------------------------------------------ 統合心拍出量曲線
 
-  // 負荷血液量がこれを下回る点は掃引しない。
-  // sim.js の effective() が無負荷血液量を tbv−400 までに丸めるので、
-  // これより下の点はすべて同じ状態になり、点が重なってしまうため。
-  var SBV_FLOOR = 450;
+  /* 負荷血液量がこれを下回る点は掃引しない。
+   * sim.js の effective() が無負荷血液量を tbv−400 までに丸めるので、
+   * これより下の点はすべて同じ状態になり、点が重なってしまうため。
+   * 第 2 パスの独立検証 V1：ここが 450 で effective() の丸めが 400 だったため、
+   * 出血 1 L 以上（既定の無負荷血液量で tbv ≦ 4000）では**現在の点そのもの**が
+   * 掃引から落ち、交点が求まらなかった。丸めと同じ 400 にそろえてある。 */
+  var SBV_FLOOR = 400;
 
   // 掃引で使う負荷血液量の差（mL）。
   // 第 1 パスは固定の一覧だったが、負荷血液量が少ない状態（出血に反射が加わった状態など）では
@@ -255,7 +258,15 @@
     for (i = NEG_N; i >= 1; i--) out.push(dmin * Math.pow(i / NEG_N, NEG_SHAPE));
     out.push(0);
     for (i = 0; i < POS_DELTAS.length; i++) out.push(POS_DELTAS[i]);
-    return out;
+    // 負荷血液量が下限ぎりぎりだと負の側がすべて 0 に潰れるので、重なりを取り除く
+    // （同じ点を何度も落ち着かせないため。dv ＝ 0 は必ず残す）。
+    out.sort(function (a, b) { return a - b; });
+    var uniq = [];
+    for (i = 0; i < out.length; i++) {
+      if (i === 0 || Math.abs(out[i] - out[i - 1]) > 1) uniq.push(out[i]);
+      else if (out[i] === 0) uniq[uniq.length - 1] = 0;
+    }
+    return uniq;
   }
 
   /* 統合心拍出量曲線の掃引。
@@ -270,7 +281,8 @@
   function sweep(state, opts) {
     var it = sweepSteps(state, opts);
     while (!it.done) it.next();
-    return { points: it.points, ms: it.ms, beats: it.beats, base: it.base, vu: it.vu };
+    return { points: it.points, ms: it.ms, beats: it.beats, base: it.base, vu: it.vu,
+      floorHit: it.floorHit };
   }
 
   /* 掃引を 1 点ずつ進められる入口（第 1 版の F15）。
@@ -297,6 +309,8 @@
     c.trace = !!opts.trace;
 
     var deltas = (opts.deltas || defaultDeltas(e)).slice().sort(function (a, b) { return a - b; });
+    // 負荷血液量が下限に当たっていて負の側が作れなかったか（独立検証 V1）
+    var floorHit0 = (e.tbv - e.vu) <= SBV_FLOOR + 1e-6 || deltas[0] >= 0;
     var dt = opts.dt || 0.002;
     var maxBeats = opts.maxBeats || 30;
     var tol = opts.tol || 0.004;
@@ -318,9 +332,15 @@
       var j = order[idx];
       if (j === firstDown && mid) { c = Sim.fromSnapshot(mid, !!opts.trace); }
       c.p.tbv = base + deltas[j];
+      /* 負荷血液量が下限を割る点は飛ばす。ただし**いまの状態の点（dv ＝ 0）は必ず残す**
+       * （落とすと平衡点が曲線に乗らず、交点も求まらなくなる。独立検証 V1）。
+       * 残したときは、その点だけ丸めが効いていることを旗で知らせる。 */
       if (c.p.tbv - c.p.vu < SBV_FLOOR) {
-        pts[j] = null;                    // 負荷血液量が下限を割る点は飛ばす
-        return null;
+        if (j !== zero) {
+          pts[j] = null;
+          return null;
+        }
+        api.floorHit = true;
       }
       c.e = c.effective();
       return {
@@ -371,6 +391,9 @@
     var api = {
       total: order.length, doneCount: 0, done: order.length === 0,
       points: [], ms: 0, beats: 0, base: base, vu: e.vu, deltas: deltas,
+      /* 負荷血液量が下限（SBV_FLOOR）に当たっている状態で掃引したか。
+       * true のときは、曲線の負の側が短く（または 1 点に）なっている。 */
+      floorHit: floorHit0,
       /* 続きを少しだけ進める。1 回の呼び出しは chunkMs（既定 30 ミリ秒）を目安に返る
        * （1 周期ぶんは必ず進めるので、重い条件では目安を超えることがある）。 */
       next: function () {
@@ -441,6 +464,17 @@
           dv: a.dv + w * (b.dv - a.dv)
         };
       }
+    }
+    /* 符号が変わらないとき：負荷血液量が下限に当たって曲線の負の側が無い場合は、
+     * 交点が端（差 0 の点）そのものになる。残差が十分小さい端の点は交点として返す
+     * （独立検証 V1 の状態。0.05 L/分 ＝ 教育用の図では見分けられない差）。 */
+    var bi = -1, bd = Infinity;
+    for (i = 0; i < points.length; i++) {
+      var d = Math.abs(f(points[i]));
+      if (d < bd) { bd = d; bi = i; }
+    }
+    if (bi >= 0 && bd < 0.05) {
+      return { rap: points[bi].rap, lap: points[bi].lap, co: points[bi].co, dv: points[bi].dv };
     }
     return null;
   }

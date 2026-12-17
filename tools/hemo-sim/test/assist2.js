@@ -170,4 +170,42 @@ module.exports = function (t, u) {
   var swp = Eq.sweep(u.settled({ eesLv: D.eesLv * 0.3, iabp: 1 }, null, 220, 0.0005));
   t.ok(swp.points.length >= 8 && swp.points.every(function (p) { return isFinite(p.co) && p.co > 0; }),
     'バルーンを入れても統合心拍出量曲線の掃引ができる（' + swp.points.length + ' 点）');
+
+  /* バルーン中は sbp・dbp の意味が変わるので、意味の変わらない名前を使う（独立検証 V2）。
+   * sbpEject 駆出中の最高圧、diaAug 駆出していないあいだの最高圧（拡張期増強）、
+   * dbpDeflate 駆出が始まる直前の圧（しぼんだ直後）。 */
+  t.section('バルーン中でも意味の変わらない大動脈圧（独立検証 V2）');
+  function aoSet(label, params) {
+    var off = u.settled(params, null, 220, 0.0005).lastBeat;
+    var p2 = {}, k;
+    for (k in params) p2[k] = params[k];
+    p2.iabp = 1;
+    var on = u.settled(p2, null, 220, 0.0005).lastBeat;
+    t.log(u.pad(label, 14) + 'バルーンなし sbp ' + off.sbp.toFixed(1) + '／駆出中 ' + off.sbpEject.toFixed(1) +
+      '／拡張期 ' + off.diaAug.toFixed(1) + '／駆出直前 ' + off.dbpDeflate.toFixed(1) +
+      '  →  あり sbp ' + on.sbp.toFixed(1) + '／駆出中 ' + on.sbpEject.toFixed(1) +
+      '／拡張期 ' + on.diaAug.toFixed(1) + '／駆出直前 ' + on.dbpDeflate.toFixed(1));
+    // バルーンが無いときは「駆出中の最高圧」＝ 収縮期血圧
+    t.near(off.sbpEject, off.sbp, 0.02, label + '：バルーンなしでは駆出中の最高圧 ＝ sbp');
+    t.ok(off.dbpDeflate > off.dbp - 0.01 && off.dbpDeflate < off.sbp,
+      label + '：バルーンなしの駆出直前の圧が拡張期圧のあたりにある（' + off.dbpDeflate.toFixed(1) + '）');
+    // バルーンを入れると sbp は拡張期増強の圧に化け、駆出中の最高圧は下がる
+    t.ok(on.sbp > off.sbp, label + '：バルーンで拍の最大値（sbp）は上がる（' + off.sbp.toFixed(1) + ' → ' + on.sbp.toFixed(1) + '）');
+    t.near(on.sbp, on.diaAug, 0.02, label + '：バルーン中は sbp が拡張期増強の最高圧と同じ');
+    t.ok(on.sbpEject < off.sbpEject - 2,
+      label + '：バルーンで駆出中の最高圧は下がる（' + off.sbpEject.toFixed(1) + ' → ' + on.sbpEject.toFixed(1) + '）');
+    t.ok(on.dbpDeflate < off.dbpDeflate - 2,
+      label + '：バルーンで駆出が始まる直前の圧が下がる（' + off.dbpDeflate.toFixed(1) + ' → ' + on.dbpDeflate.toFixed(1) + '）');
+    t.ok(on.diaAug > on.sbpEject, label + '：バルーン中は拡張期増強の圧が駆出中の最高圧より高い');
+    // 時系列を切っていても出る（掃引の中でも使える）
+    t.ok(isFinite(on.sbpEject) && isFinite(on.diaAug) && isFinite(on.dbpDeflate),
+      label + '：時系列を記録していなくても 3 つとも有限値');
+    return { off: off, on: on };
+  }
+  var aoBase = aoSet('基準', {});
+  aoSet('左心不全', { eesLv: D.eesLv * 0.22 });
+  // 駆出中の最高圧の低下は総説の目安（最大で約 10%）の向き
+  t.ok(aoBase.on.sbpEject < aoBase.off.sbpEject * 0.95,
+    '基準でバルーンにより駆出中の最高圧が 5% 以上下がる（' +
+    ((1 - aoBase.on.sbpEject / aoBase.off.sbpEject) * 100).toFixed(1) + '%）');
 };

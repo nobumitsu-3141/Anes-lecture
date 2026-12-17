@@ -19,9 +19,13 @@ var FILES = [
   ['循環平衡（平面の式）', 'plane.js'],
   ['循環平衡（統合心拍出量曲線・平衡点）', 'equilibrium.js'],
   ['酸素の需給', 'oxygen.js'],
-  ['乱数試験', 'random.js'],
-  ['速さと再現性', 'perf.js']
+  ['乱数試験', 'random.js']
 ];
+
+/* 速さの測定（perf.js）だけは、まっさらなプロセスで走らせる。
+ * 1 つのプロセスで最後に走らせると、積み上がったヒープの掃除のぶん 1.5〜1.8 倍遅く出て、
+ * 上限（まっさらなプロセスでの実測に合わせた値）と条件が合わないため。 */
+var PERF = ['速さと再現性', 'perf.js'];
 
 var total = 0, failed = 0, allFailures = [];
 var t0 = Date.now();
@@ -43,6 +47,26 @@ FILES.forEach(function (f, i) {
   allFailures = allFailures.concat(ctx.failures);
 });
 
+console.log('\n=== ' + (FILES.length + 1) + ') ' + PERF[0] + '（別プロセス） ===');
+(function () {
+  var r = cp.spawnSync(process.execPath, [path.join(__dirname, PERF[1])], {
+    encoding: 'utf8', timeout: 20 * 60 * 1000
+  });
+  var out = ((r.stdout || '') + (r.stderr || '')).trim();
+  console.log(out.split('\n').filter(function (x) { return x.indexOf('PERF-RESULT') !== 0; }).join('\n'));
+  var mres = /PERF-RESULT pass=(\d+) fail=(\d+)/.exec(out);
+  if (mres) {
+    total += Number(mres[1]) + Number(mres[2]);
+    failed += Number(mres[2]);
+    out.split('\n').forEach(function (x) {
+      if (x.indexOf('PERF-FAIL ') === 0) allFailures.push(x.slice(10));
+    });
+  } else {
+    total++; failed++;
+    allFailures.push(PERF[0] + ': 別プロセスで走らせられませんでした（終了コード ' + r.status + '）');
+  }
+})();
+
 /* ほかの担当が置いた `*.test.js` も、それぞれ別のプロセスで走らせる（C）。
  * 終了コードが 0 でなければ 1 件の失敗として数える。
  * ブラウザを使うもの（ui-smoke.js など）は名前が合わないので対象にならない。 */
@@ -50,7 +74,7 @@ var extra = fs.readdirSync(__dirname).filter(function (f) {
   return /\.test\.js$/.test(f);
 }).sort();
 if (extra.length) {
-  console.log('\n=== ' + (FILES.length + 1) + ') ほかの担当のテスト（*.test.js） ===');
+  console.log('\n=== ' + (FILES.length + 2) + ') ほかの担当のテスト（*.test.js） ===');
   extra.forEach(function (f) {
     var r = cp.spawnSync(process.execPath, [path.join(__dirname, f)], {
       encoding: 'utf8', timeout: 10 * 60 * 1000

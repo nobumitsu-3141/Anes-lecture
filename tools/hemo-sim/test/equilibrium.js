@@ -43,11 +43,38 @@ module.exports = function (t, u) {
   }
   onCurve('基準', {});
   onCurve('出血 800 mL', { tbv: 4200 });
+  /* 負荷血液量が掃引の下限（SBV_FLOOR）に当たる状態でも、現在の点が掃引に残る
+   * （独立検証 V1：下限が effective() の丸め（tbv−400）より大きかったため、
+   * 出血 1 L 以上では現在の点そのものが落ち、交点が求まらなかった）。 */
+  onCurve('出血 1 L', { tbv: 4000 });
+  onCurve('出血 1.4 L', { tbv: 3600 });
+  onCurve('強い静脈拡張', { vu: 4600 });
+  onCurve('出血 2 L＋反射 0.5', { tbv: 3000, reflex: 0.5 });
   onCurve('左心不全', { eesLv: D.eesLv * 0.3 });
   onCurve('反射あり（出血）', { tbv: 4200, reflex: 1 });
   onCurve('薬あり', {}, { 昇圧薬: { mul: { ras: 1.4 }, add: { vu: -300 } } });
   onCurve('陽圧換気', { vent: 'ppv' });
   onCurve('静脈脱血・動脈送血', { eesLv: D.eesLv * 0.3, ecmo: 3 });
+
+  t.section('負荷血液量が下限に当たっても現在の点が残る（独立検証 V1）');
+  [['出血 1 L', { tbv: 4000 }], ['出血 1.4 L', { tbv: 3600 }], ['強い静脈拡張', { vu: 4600 }]].forEach(function (cs) {
+    var sf = u.settled(cs[1], null, 200, 0.0005);
+    var rf = Eq.sweep(sf, {});
+    var zeroPt = null;
+    rf.points.forEach(function (q) { if (Math.abs(q.dv) < 1e-9) zeroPt = q; });
+    t.ok(zeroPt != null, cs[0] + '：掃引に血液量の差 0 の点（いまの状態）が含まれる（' + rf.points.length + ' 点）');
+    if (zeroPt) t.near(zeroPt.co, sf.cycle.co, 0.05, cs[0] + '：その点の流量がいまの流量と一致');
+    t.ok(rf.points.length >= 4, cs[0] + '：点が 4 個以上とれる（' + rf.points.length + ' 点）');
+    t.ok(Eq.intersect(Eq.surface(sf), rf.points) != null, cs[0] + '：平面と曲線の交点が求まる');
+    var dup = false;
+    for (var q = 1; q < rf.points.length; q++) if (Math.abs(rf.points[q].dv - rf.points[q - 1].dv) < 1e-9) dup = true;
+    t.ok(!dup, cs[0] + '：同じ血液量の点が重なっていない');
+  });
+  // 掃引の下限は effective() の丸め（tbv − 400）と同じで、そこから下は同じ状態になる
+  var fl = u.settled({ tbv: 4000 }, null, 200, 0.0005);
+  t.near(fl.e.tbv - fl.e.vu, 400, 1e-6, '出血 1 L では負荷血液量が丸めの下限 400 mL になる');
+  t.ok(fl.warnings.length > 0, 'その丸めが sim.warnings に出る（' + (fl.warnings[0] || '') + '）');
+  t.ok(Eq.sweep(fl, {}).floorHit === true, '掃引が「下限に当たった」ことを floorHit で知らせる');
 
   t.section('反射を入れても曲線がずれない（いま効いている値で固定する）');
   var sr = u.settled({ tbv: 4200, reflex: 1 }, null, 220, 0.0005);

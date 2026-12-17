@@ -172,9 +172,20 @@
    * for-in を毎回やり直さない。effective() は 1 ステップごとに呼ばれるので、
    * ここが計算時間のいちばん大きな部分になっていた（まとめ役の追記 6）。
    * つまみを足し引きするとキーの数が変わるので、そのときは一覧を作り直す。 */
-  function cloneFast(sim, o) {
+  /* つまみの写しを速く作る。キーの一覧を覚えておき、毎ステップの Object.keys を省く。
+   * `sim.p.newKey = 値` と直接足されたキーも拾えるように、キーの**数**が変わっていたら
+   * 一覧を作り直す（数の比較だけなので速さへの影響はほぼ無い。独立検証 V8）。
+   * 数が同じまま名前だけ入れ替わる使い方（delete と追加を同時）には追随しないので、
+   * 新しいキーは `sim.set(key, value)` を使うのが確実。 */
+  function cloneFast(sim, o, hot) {
     var ks = sim._pKeys;
-    if (!ks || sim._pKeysFor !== o) {
+    // 毎ステップ数え直すと 1 割以上遅くなるので、`step()` から呼ばれる場合（hot）は
+    // 16 回に 1 回だけ数える（新しいキーは 16 ステップ以内＝模型の時間で 16 ミリ秒以内に効く）。
+    var check = !ks || sim._pKeysFor !== o;
+    if (!check && (!hot || ((sim._pTick = (sim._pTick || 0) + 1) & 15) === 0)) {
+      check = ks.length !== Object.keys(o).length;
+    }
+    if (check) {
       ks = sim._pKeys = Object.keys(o);
       sim._pKeysFor = o;
     }
@@ -294,8 +305,8 @@
   };
 
   // 薬や反射を上乗せした「いま効いている値」
-  Sim.prototype.effective = function () {
-    var p = this.p, e = cloneFast(this, p), name, m, k;
+  Sim.prototype.effective = function (hot) {
+    var p = this.p, e = cloneFast(this, p, hot), name, m, k;
     for (name in this.mods) {
       m = this.mods[name];
       if (m.mul) for (k in m.mul) e[k] *= m.mul[k];
@@ -501,6 +512,17 @@
     if (!e.septOn) return own;
     var d = own + other + es;
     return d > 1e-9 ? own * (other + es) / d : own;
+  }
+
+  /* 収縮末期の位置エネルギー（圧容積ループの左側の三角から、拡張期圧容積関係より
+   * 下の部分を引いたもの。mmHg·mL）。
+   *   pt  同じ時点の圧と容量の組（esPoint。無ければ ptmFall・xFall を使う）
+   *   v0・a・b  拡張期の圧容積関係 P ＝ a(exp(b(V−v0))−1) の係数 */
+  function peTri(pt, v0, a, b, ptmFall, xFall) {
+    var ptm = pt ? pt.ptm : ptmFall;
+    var x = pt ? pt.v - v0 : xFall;
+    if (!(x > 0) || !isFinite(ptm)) return 0;
+    return ptm * x / 2 - a * ((expc(b * x) - 1) / b - x);
   }
 
   // 心室の経壁圧（mmHg）。act 収縮の活性、ees 収縮末期エラスタンス、
@@ -727,6 +749,9 @@
       fwdPvPos: 0, regPv: 0,
       gradAv: 0, tAv: 0, gradMv: 0, tMv: 0, gradTv: 0, tTv: 0, gradPv: 0, tPv: 0,
       sIabp: 0, iabpMax: 0,
+      // バルーン使用時に sbp・dbp の意味が変わるので、意味の変わらない 3 つを別に数える
+      // （駆出中の大動脈圧の最高値・駆出していないあいだの最高値・駆出が始まる直前の圧）
+      ejMax: -1e9, diaMax: -1e9, preEjP: null, prevPas: null,
       dpti: 0, spti: 0, rvSpti: 0, rvSupply: 0, tSys: 0,
       sysOn: false, sysDone: false, ejected: false, evSysMax: 0,
       evMax: -1, esPt: null, rvEsPt: null, edPt: null, rvEdPt: null,
@@ -736,7 +761,7 @@
       raDev: [],
       wave: this.trace ? {
         t: [], pLv: [], pAo: [], pLa: [], vLv: [], qAv: [], qMv: [],
-        pRv: [], pPa: [], pRa: [], vRv: [], qPv: [], qTv: [], paw: [], pit: [], vsept: [],
+        pRv: [], pPa: [], pRa: [], vRv: [], qPv: [], qTv: [], paw: [], pit: [], pperi: [], vsept: [],
         vIabp: []
       } : null
     };
@@ -801,6 +826,11 @@
     m.edPoint = b.edPt; m.rvEdPoint = b.rvEdPt;
     m.eesMeasured = b.esPt ? b.esPt.ees : 0;
     m.eesRvMeasured = b.rvEsPt ? b.rvEsPt.ees : 0;
+    m.rvEesMeasured = m.eesRvMeasured;         // 図の担当が待っている綴り（同じ値）
+    // 右室の実効動脈エラスタンス（前方の 1 回拍出量で割ったもの。肺動脈弁の順流 − 逆流）
+    m.rvSvFwd = b.fwdPvPos + b.regPv;
+    m.rvEa = m.rvSv > 1 ? m.rvEsp / m.rvSv : 0;
+    m.rvEaFwd = m.rvSvFwd > 1 ? m.rvEsp / m.rvSvFwd : 0;
     /* ループの図に引く収縮末期圧容積関係の線（経壁圧の座標）。
      *   経壁圧 ＝ ees·(容量 − v0) ＋ p0
      * 中隔を入れると、相手の心室の容量のぶんだけ線が上下に平行移動する：
@@ -833,20 +863,41 @@
     m.dptiSpti = b.spti > 1e-6 ? b.dpti / b.spti : 0;
     m.rvSupply = b.rvSupply; m.rvDemand = b.rvSpti;
     m.rvSupplyDemand = b.rvSpti > 1e-6 ? b.rvSupply / b.rvSpti : 0;
+    // 図の担当が待っている別名（同じ値。dptiSpti・rvSupplyDemand と同一）
+    m.sevr = m.dptiSpti;
+    m.rvSupplyRatio = m.rvSupplyDemand;
     m.tSys = b.tSys;                                   // 収縮期の長さ（秒）
     m.rpp = m.hr * m.sbp;                              // 心拍数 × 収縮期血圧
     m.cppRv = m.sbp - (b.rvEsp || 0);                  // 右室側の冠灌流の目安
     // バルーンの体積（mL）
     m.iabpMean = b.sIabp / n; m.iabpMax = b.iabpMax;
+    /* バルーン中でも意味が変わらない大動脈圧（独立検証 V2）。
+     *   sbpEject  駆出中の大動脈圧の最高値（＝バルーンが無ければ収縮期血圧と同じ）
+     *   diaAug    駆出していないあいだの最高値（バルーン中は拡張期増強の最高圧）
+     *   dbpDeflate 駆出が始まる直前の圧（バルーン中はしぼんだ直後の圧）
+     * バルーンを入れると sbp（拍の中の最大値）は拡張期増強の圧に、
+     * dbp（最小値）はしぼんだ直後の圧に変わるので、画面はこちらを使う。 */
+    m.sbpEject = b.ejMax > -1e8 ? b.ejMax : m.sbp;
+    m.diaAug = b.diaMax > -1e8 ? b.diaMax : m.sbp;
+    m.dbpDeflate = b.preEjP != null ? b.preEjP : m.dbp;
+    m.ejected = !!b.ejected;
     // この拍で「絞り」が働いたか・いちばん小さい容量・補助循環が追いつかなかったか
     m.gated = this._gateStep; m.vMin = this._vMinStep;
     m.assistLimited = this._assistStep;
     if (this._assistStep) this._warn('補助循環が設定した流量まで流れていません（脱血側が空に近い＝吸い付き）');
-    // 収縮末期の位置エネルギー（ループの左側の三角）と圧容積面積
-    var x = Math.max(m.esv - e.v0Lv, 0), bb = e.bLv * e.stiffLv;
-    var pe = (m.esp - m.pit - m.pperi) * x / 2 - e.aLv * ((expc(bb * x) - 1) / bb - x);
-    m.pe = Math.max(pe, 0);
+    /* 収縮末期の位置エネルギー（ループの左側の三角）と圧容積面積。
+     * 「同じ時点の圧と容量」の組（esPoint。経壁圧）から求める。esv は拍の中の最小容量で
+     * 別の時点になりうるため、図の領域とずれていた（図の担当の依頼 2）。
+     * 旧定義（esv・esp から）の値は peEsv・pvaEsv に残す。 */
+    m.pe = Math.max(peTri(m.esPoint, e.v0Lv, e.aLv, e.bLv * e.stiffLv,
+      m.esp - m.pit - m.pperi, m.esv - e.v0Lv), 0);
     m.pva = m.swLv + m.pe;
+    m.peRv = Math.max(peTri(m.rvEsPoint, e.v0Rv, e.aRv, e.bRv * e.stiffRv,
+      m.rvEsp - m.pit - m.pperi, m.rvEsv - e.v0Rv), 0);
+    m.pvaRv = m.swRv + m.peRv;
+    var x = Math.max(m.esv - e.v0Lv, 0), bb = e.bLv * e.stiffLv;
+    m.peEsv = Math.max((m.esp - m.pit - m.pperi) * x / 2 - e.aLv * ((expc(bb * x) - 1) / bb - x), 0);
+    m.pvaEsv = m.swLv + m.peEsv;
     m.pvaRate = m.pva * m.hr;       // 圧容積面積 × 心拍数（mmHg·mL/分。酸素消費の目安）
     m.pmsfSys = (m.vMean[AS] + m.vMean[VS]) / (e.cas + e.cvs);   // 体循環の平均充満圧
     m.rvr = e.rvs + e.ras * e.cas / (e.cas + e.cvs);             // 静脈還流に対する抵抗
@@ -1151,6 +1202,19 @@
         }
       }
     }
+    /* バルーン使用時にも意味が変わらない大動脈圧の指標（独立検証 V2）。
+     *   ejMax  駆出中（大動脈弁が順方向に開いているあいだ）の最高圧
+     *   diaMax 駆出していないあいだの最高圧（バルーン中は拡張期増強の最高圧）
+     *   preEjP 駆出が始まる直前の圧（バルーン中はしぼんだ直後の圧）
+     * バルーンを入れると pasMax が拡張期増強の、pasMin がしぼんだ直後の値に変わるため、
+     * 画面はこの 3 つを使う（時系列を切っていても出る）。 */
+    if (Q.av > 0) {
+      if (!b.ejected && b.preEjP == null) b.preEjP = b.prevPas != null ? b.prevPas : P[AS];
+      if (P[AS] > b.ejMax) b.ejMax = P[AS];
+    } else {
+      if (P[AS] > b.diaMax) b.diaMax = P[AS];
+    }
+    b.prevPas = P[AS];
     if (Q.av > 0) b.ejected = true;
     if (b.sysOn) {
       b.spti += P[LV] * dt;
@@ -1200,7 +1264,8 @@
         w.qAv.push(Q.av); w.qMv.push(Q.mv);
         w.pRv.push(P[RV]); w.pPa.push(P[AP]); w.pRa.push(P[RA]); w.vRv.push(V[RV]);
         w.qPv.push(Q.pv); w.qTv.push(Q.tv);
-        w.paw.push(this.paw); w.pit.push(this.pit); w.vsept.push(this.vsept);
+        w.paw.push(this.paw); w.pit.push(this.pit); w.pperi.push(this.pperi);
+        w.vsept.push(this.vsept);
         w.vIabp.push(this.vIabp);
       }
     }
@@ -1266,7 +1331,7 @@
     if (beatEnd) {
       this._endBeat();
       this.tc -= this.T;
-      this.e = this.effective();
+      this.e = this.effective(true);
       this.T = this._nextPeriod();
       this._startBeat();
       if (!this._checkFinite()) return true;
@@ -1274,7 +1339,7 @@
     } else {
       // 拍の途中でも、心拍数以外の変更はすぐ効かせる
       var hrKeep = this.e.hr;
-      this.e = this.effective();
+      this.e = this.effective(true);
       this.e.hr = hrKeep;
     }
 
