@@ -36,7 +36,7 @@
     { id: 'mosteller1987', authors: 'Mosteller RD', year: 1987, title: 'Simplified calculation of body-surface area', journal: 'N Engl J Med 1987;317:1098（原著は未確認。式は Int J Pediatr Adolesc Med 2021 の本文で確認）', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8356100', level: '二次', supports: '体表面積 ＝ √(身長 cm × 体重 kg ÷ 3600)' },
     { id: 'dubois1916', authors: 'Du Bois D, Du Bois EF', year: 1916, title: 'A formula to estimate the approximate surface area if height and weight be known', journal: 'Arch Intern Med 1916（原著は未確認。公開論文 3 本の表で係数が一致）', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12691230/', level: '二次', supports: '体表面積 ＝ 0.007184 × 体重^0.425 × 身長^0.725' },
     { id: 'nadler1962', authors: 'Nadler SB, Hidalgo JU, Bloch T', year: 1962, title: 'Prediction of blood volume in normal human adults', journal: 'Surgery 1962;51:224-232（原著は未確認。公開論文 3 本で係数が一致）', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC13818159/', level: '二次', supports: '循環血液量の目安（男女別の式）。肥満の補正がなく、現代の集団で最大 15% 過小という指摘（J Clin Apher 2025）' },
-    { id: 'oberholzer2024', authors: 'Oberholzer L ほか', year: 2024, title: '循環血液量の推定式と一酸化炭素の再呼吸法による実測の比較', journal: 'Am J Hematol 2024', url: 'https://doi.org/10.1002/ajh.27162', level: '本文', supports: 'Nadler の式は、一酸化炭素の再呼吸法で測った循環血液量を 15.6% 低く見積もった' },
+    { id: 'oberholzer2024', authors: 'Oberholzer L ほか', year: 2024, title: 'Determinants and reference values for blood volume and total hemoglobin mass in women and men', journal: 'Am J Hematol 2024;99:88-98', url: 'https://doi.org/10.1002/ajh.27162', level: '本文', supports: 'Nadler の式は、一酸化炭素の再呼吸法で測った循環血液量を 15.6% 低く見積もった' },
     { id: 'dehmer125', authors: 'Dehmer ら（として引用される仮定）', year: '年は未確認', title: '安静時酸素消費量 125 mL/分/m²', journal: 'Pulm Circ 2026 ほか（Dehmer の原著は未確認。1982 年とする検索の要約があるが確かめていない）', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12974325/', level: '二次', supports: '酸素消費量 ＝ 125 × 体表面積' },
     { id: 'narang2014', authors: 'Narang N ほか', year: 2014, title: 'Inaccuracy of estimated resting oxygen uptake in the clinical setting', journal: 'Circulation 2014;129(2):203-210（抄録）', url: 'https://pubmed.ncbi.nlm.nih.gov/24077170/', level: '抄録', supports: '実測 241 ± 57 mL/分（成人 535 人）。推定式は 25% を超えるずれが 17〜25% の人で起きた' },
     { id: 'yarimizu2024', authors: 'Yarimizu J ほか', year: 2024, title: 'Changes in oxygen supply-demand balance during induction of general anesthesia', journal: 'J Anesth 2024', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11415443/', level: '本文', supports: '全身麻酔の導入後、酸素消費量は覚醒時より約 18〜25% 低下（11 人の探索研究）' },
@@ -57,10 +57,10 @@
     { id: 'ommen2000', authors: 'Ommen SR ほか', year: 2000, title: 'Clinical utility of Doppler echocardiography and tissue Doppler imaging in the estimation of left ventricular filling pressures', journal: 'Circulation 2000;102:1788-1794', url: 'https://doi.org/10.1161/01.cir.102.15.1788', level: '抄録', supports: 'E/e′ ＜ 8 は正常、＞ 15 は上昇、8〜15 は個人差が大きい（100 人）' },
     { id: 'nagueh2025', authors: 'Nagueh SF ほか（米国心エコー図学会）', year: 2025, title: '左室拡張能の評価の指針（2016 年版の改訂）', journal: 'J Am Soc Echocardiogr 2025;38(7)', url: 'https://www.asecho.org/wp-content/uploads/2025/07/Left-Ventricular-Diastolic-Function.pdf', level: '本文', supports: 'e′ 低下（中隔 ≤6、側壁 ≤7、平均 ≤6.5 cm/s）、E/e′ 上昇（中隔 ≥15、側壁 ≥13、平均 ≥14）、三尖弁逆流速度 ≥2.8 m/s。心房細動・重い僧帽弁逆流・僧帽弁狭窄では適用外' },
     { id: 'sharifov2016', authors: 'Sharifov OF ほか', year: 2016, title: 'Diagnostic accuracy of tissue Doppler index E/e′ for evaluating left ventricular filling pressure and diastolic dysfunction/heart failure with preserved ejection fraction: a systematic review and meta-analysis', journal: 'J Am Heart Assoc 2016', url: 'https://doi.org/10.1161/JAHA.115.002530', level: '抄録', supports: '駆出率が保たれた患者で、充満圧の上昇の検出の感度 24〜37%、特異度 91〜98%（24 研究）' },
-    { id: 'haji2014', authors: 'Haji DL ほか', year: 2014, title: 'Can we predict pulmonary capillary wedge pressure from Doppler echocardiography in anesthetized and mechanically ventilated patients?', journal: 'Anesthesiology 2014;121:719-729', url: 'https://doi.org/10.1097/ALN.0000000000000392', level: '抄録', supports: '麻酔・陽圧換気中は、ドプラによる楔入圧の推定は感度・特異度とも臨床的に役立たない（27 人）' },
+    { id: 'haji2014', authors: 'Haji DL ほか', year: 2014, title: 'Interatrial septum motion but not Doppler assessment predicts elevated pulmonary capillary wedge pressure in patients undergoing cardiac surgery', journal: 'Anesthesiology 2014;121:719-729', url: 'https://doi.org/10.1097/ALN.0000000000000392', level: '抄録', supports: '麻酔・陽圧換気中は、ドプラによる楔入圧の推定は感度・特異度とも臨床的に役立たない（27 人）' },
     { id: 'mukherjee2025', authors: 'Mukherjee M ほか（米国心エコー図学会）', year: 2025, title: 'Guidelines for the echocardiographic assessment of the right heart in adults and special considerations in pulmonary hypertension', journal: 'J Am Soc Echocardiogr 2025;38:141-186', url: 'https://www.asecho.org/wp-content/uploads/2025/03/PIIS0894731725000379.pdf', level: '本文', supports: '下大静脈の径と虚脱率から右房圧 3・8・15 mmHg。陽圧換気中は使わない。右室収縮期圧 ＝ 4 × 三尖弁逆流速度² ＋ 右房圧。平均肺動脈圧 ＝ 1/3 × 収縮期 ＋ 2/3 × 拡張末期。右室機能の基準値' },
-    { id: 'magnino2017', authors: 'Magnino C ほか', year: 2017, title: '下大静脈による右房圧推定と右心カテーテルの比較（200 人）', journal: 'J Am Soc Echocardiogr 2017（抄録。巻号は未確認）', url: null, level: '抄録', supports: '6 通りの方式のどれも精度が低く、一致率は平均 34%' },
-    { id: 'fisher2009', authors: 'Fisher MR ほか', year: 2009, title: 'Accuracy of Doppler echocardiography in the hemodynamic assessment of pulmonary hypertension', journal: 'Am J Respir Crit Care Med 2009;179:615-621', url: null, level: '抄録', supports: '肺動脈収縮期圧のドプラ推定は、右心カテーテルとの差が ±10 mmHg を超える例が 48%（65 人）' },
+    { id: 'magnino2017', authors: 'Magnino C ほか', year: 2017, title: 'Inaccuracy of right atrial pressure estimates through inferior vena cava indices', journal: 'Am J Cardiol 2017;120:1667-1673', url: 'https://doi.org/10.1016/j.amjcard.2017.07.069', level: '抄録', supports: '6 通りの方式のどれも精度が低く、一致率は平均 34%' },
+    { id: 'fisher2009', authors: 'Fisher MR ほか', year: 2009, title: 'Accuracy of Doppler echocardiography in the hemodynamic assessment of pulmonary hypertension', journal: 'Am J Respir Crit Care Med 2009;179:615-621', url: 'https://doi.org/10.1164/rccm.200811-1691OC', level: '抄録', supports: '肺動脈収縮期圧のドプラ推定は、右心カテーテルとの差が ±10 mmHg を超える例が 48%（65 人）' },
     { id: 'chemla2004', authors: 'Chemla D ほか', year: 2004, title: 'New formula for predicting mean pulmonary artery pressure using systolic pulmonary artery pressure', journal: 'Chest 2004;126:1313-1317', url: 'https://pubmed.ncbi.nlm.nih.gov/15486398/', level: '抄録', supports: '平均肺動脈圧 ＝ 0.61 × 収縮期 ＋ 2（r² ＝ 0.98、検証 15 人で 0 ± 2 mmHg。高精度の圧での値）' },
     { id: 'dabestani1987', authors: 'Dabestani A ほか', year: 1987, title: 'Evaluation of pulmonary artery pressure and resistance by pulsed Doppler echocardiography', journal: 'Am J Cardiol 1987;59:662-668', url: 'https://pubmed.ncbi.nlm.nih.gov/3825910/', level: '抄録', supports: '加速時間 120 ミリ秒以下で 平均肺動脈圧 ＝ 90 − 0.62 × 加速時間（推定の標準誤差 8.3 mmHg）' },
     { id: 'abbas2003', authors: 'Abbas AE ほか', year: 2003, title: 'A simple method for noninvasive estimation of pulmonary vascular resistance', journal: 'J Am Coll Cardiol 2003;41:1021-1027', url: 'https://pubmed.ncbi.nlm.nih.gov/12651052/', level: '抄録', supports: '肺血管抵抗（Wood 単位）＝ 三尖弁逆流速度 ÷ 右室流出路の速度時間積分 × 10 ＋ 0.16（44 人、一致限界 0 ± 0.41）。8 Wood 単位を超えると信頼できない（ASE 2025）' },
@@ -1094,8 +1094,8 @@
       st.needWave = has('avGrad') || has('ava') || has('mvGrad');
       st.needAva = has('ava');
       st.runner = new Runner(sim);
-      // 最初は基準の状態から定常まで進める。心房細動は拍の間隔がばらつき、流量の変化で落ち着きを判定しにくいので 32 拍（4 周期）で区切る
-      st.runner.startSettle(st.V.rhythm === 'af' ? 32 : 150, stol(st.V.rhythm === 'af' ? 0.01 : 0.002));
+      // 最初は基準の状態から定常まで進める。心房細動は拍の間隔がばらつき、流量の変化で落ち着きを判定しにくいので 24 拍以上の最初の周期の切れ目で区切る（残りの動きは反復が吸収する）
+      st.runner.startSettle(st.V.rhythm === 'af' ? 24 : 150, stol(st.V.rhythm === 'af' ? 0.01 : 0.002));
       st.phase = 'settle'; st.best = null; st.noGain = 0; st.hits = {};
       st.history = [];
       st.aaKeys = aaKeys(); st.aa = { X: [], G: [], F: [], lastS: null, used: 0, restarts: 0 };
@@ -1230,13 +1230,20 @@
       st.it++;
       // 合わせた項目がすべて許容幅の半分以内に入れば終わる（最後の確かめで少し動いても許容幅に収まるように半分にしている）
       var conv = sc.ok && sc.worst <= 0.5;
-      if (conv || st.it >= MAXIT || st.noGain >= 3) {
+      // 心房細動では 1 回の反復に 50 拍前後の計算が要る（心拍数 120 で 0.4 秒前後）。いちばん良い状態が全項目許容幅に入っていて、
+      // 1 割以上の改善が 1 回でも止まったら、そこで反復を終える（最後の確かめは、測る拍の並びが同じなので動きが小さい）
+      // 心房細動では、改善が止まっても 5 回までは反復を続ける（反復は仕上げの最小二乗より 1 回あたりがずっと安い）
+      var stall = st.V.rhythm === 'af' && st.best.ok && st.noGain >= 1;
+      if (conv || stall || st.it >= MAXIT || st.noGain >= (st.V.rhythm === 'af' ? 5 : 3)) {
         // いちばん良かったパラメータに戻す。許容幅を外れた項目が残っていれば、最小二乗の仕上げに進む
         var bp = st.best.p;
         for (var key in bp) st.sim.p[key] = bp[key];
         var pk = polishKeys();
-        // 許容幅を外れた項目があるか、反復が止まった時点で許容幅の 3/4 を超えるずれが残っていれば仕上げる
-        if ((!st.best.ok || st.best.worst > 0.75) && pk.length) {
+        // 許容幅を外れた項目があるか、反復が止まった時点で許容幅の 3/4 を超えるずれが残っていれば仕上げる。
+        // ただし心房細動では、1 回の定常計算に 32 拍の測定が要って時間がかかる（徐脈では 1 回 0.5 秒前後）ので、
+        // 全項目が許容幅に入っていれば仕上げない（測る拍の並びが毎回同じなので、最後の確かめでの動きは小さい）
+        var polNeed = st.V.rhythm === 'af' ? !st.best.ok : (!st.best.ok || st.best.worst > 0.75);
+        if (polNeed && pk.length) {
           st.pol = { keys: pk, round: 0, lambda: 1e-2, evals: 0 };
           st.runner.startSettle(st.V.rhythm === 'af' ? 24 : 60, stol(st.V.rhythm === 'af' ? 0.01 : 0.001));
           st.phase = 'polBase';
@@ -1245,11 +1252,18 @@
         startVerify();
         return;
       }
+      // 心房細動：測定に使った複製（いまのパラメータで 1 周期ぶん進んだ状態）を本体として引き継ぎ、
+      // パラメータを直したら、落ち着かせる段を挟まずにそのまま次の測定に入る（1 回の反復の拍数が半分になる）。
+      // 測る窓には直した直後の動きが少し入るが、反復が収まるほどパラメータの変化は小さくなり、
+      // 最後の確かめでは改めて定常まで進めてから測るので、結果の判定には影響しない
+      var afCarry = st.V.rhythm === 'af' && st.runner.msim && st.runner.aligned;
+      if (afCarry) { st.sim = st.runner.msim; st.runner = new Runner(st.sim); st.runner.aligned = true; }
       var zx = aaVec(st.sim.p);
       update(M);
       if (!opts._noAA) accelerate(zx, aaVec(st.sim.p), sc.s);
+      if (afCarry) { st.runner.startMeasure(st.needWave, nCyc(), true); st.phase = 'measure'; return; }
       // 反復の途中は前の状態から続けるので、周期平均の流量の変化が 1 回でも小さくなれば次の測定に進む
-      // （最後の確かめは 3 回続けて小さくなるまで進める）。心房細動は 1 周期（8 拍）進めてから測る
+      // （最後の確かめは 3 回続けて小さくなるまで進める）
       st.runner.startSettle(st.V.rhythm === 'af' ? 8 : 40, stol(st.V.rhythm === 'af' ? 0.01 : 0.002), 1);
       st.phase = 'settle';
     }
@@ -1265,6 +1279,31 @@
      * 反復・仕上げ・最後の確かめで同じ長さにしているのは、拍の並びの違いで心拍数などの平均が 3% 前後ずれるため
      * （長さを変えると、途中で合わせた値と確かめの値が食い違う）。 */
     function nCyc() { return st.V.rhythm === 'af' ? { beats: 32 } : 1; }
+    /* 心房細動の測る窓（24〜32 拍）は短いので、拍の間隔の並びの平均が、長く走らせたときの平均から 3% 前後ずれることがある
+     * （間隔 ＝ 60 ÷ 心拍数 ×（1 ＋ ばらつき ×（2u − 1））、u は 0〜1 の一様乱数）。そのまま合わせると、画面で長く走らせたときの
+     * 心拍数や心拍出量が目標から同じだけずれる。そこで、測る窓に入る u の平均が 0.5、分散が 1/12（一様分布の値）に近い種を、
+     * 元の種から順に探して使う（拍の並びの「代表的な見本」を選ぶ。決まった手順なので、何度計算しても同じ種になる）。
+     * 窓は、測定の複製を種から始め直した直後の L 拍（L ＝ 周期の数 × 1 周期の拍数）で、u の 1 番目から L 番目にあたる。 */
+    function pickAfSeed() {
+      var sim = st.sim, P0 = sim.p;
+      if (typeof sim.reseed !== 'function' || typeof sim.rng !== 'function') return;     // 種から始め直す入口が無い版では何もしない
+      var c0 = sim.cycle, cb = c0 && c0.beats > 0 ? c0.beats : 0;
+      if (!cb) return;
+      var nc = nCyc(), L = Math.max(1, Math.round(nc.beats / cb)) * cb;
+      var keepA = sim.rngA, keepS = sim.rngSeed, base = (P0.seed >>> 0), best = null, k, i;
+      for (k = 0; k < 20000; k++) {
+        var sd = (base + k) >>> 0, sum = 0, sq = 0;
+        sim.reseed(sd);
+        for (i = 0; i < L; i++) { var u = sim.rng(); sum += u; sq += u * u; }
+        var m = sum / L, v = sq / L - m * m;
+        var sc = Math.abs(m - 0.5) / 0.002 + Math.abs(v * 12 - 1) / 0.1;
+        if (!best || sc < best.sc) best = { sd: sd, sc: sc, m: m, v: v };
+        if (Math.abs(m - 0.5) < 0.002 && Math.abs(v * 12 - 1) < 0.1) break;
+      }
+      sim.rngA = keepA; sim.rngSeed = keepS;
+      P0.seed = best.sd;
+      st.afSeed = { seed: best.sd, from: base, beats: L, mean: best.m, var12: best.v * 12 };
+    }
     // 呼吸を入れると、心拍と呼吸の周期がそろわないため、呼吸 1 周期ごとの流量が 0.3〜0.5% ほど揺れる。
     // 落ち着いたかの判定をそれより厳しくすると、いつまでも落ち着かないので、0.5% までゆるめる
     function stol(x) { return (st.V.vent === 'ppv' || st.V.vent === 'spont') ? Math.max(x, 0.005) : x; }
@@ -1333,24 +1372,30 @@
     }
     var POL_H = 0.04;                       // 数値微分の刻み（対数で約 4%、無負荷血液量は 4 mL × 体格の比）
     function polRounds() { return st.V.rhythm === 'af' ? 4 : 8; }    // 受け入れる歩の数の上限
-    function startEval(pset) {
+    // short：心房細動の傾きを測るときだけ、1 周期の窓で測る（基準も同じ手順で測り直して差を取る）。
+    // 傾きは歩の向きを決めるだけで、歩を受け入れるかは長い窓（いつもの測り方）で測った値で決めるので、結果の正しさは変わらない
+    function startEval(pset, short) {
       var s = st.pol.base.copy();
       for (var k in pset) s.p[k] = pset[k];
       s.trace = st.needWave;
-      st.pol.ev = { sim: s, runner: new Runner(s), measuring: false, pset: pset };
-      st.pol.ev.runner.startSettle(st.V.rhythm === 'af' ? 24 : 60, stol(st.V.rhythm === 'af' ? 0.01 : 0.001), 1);
+      st.pol.ev = { sim: s, runner: new Runner(s), measuring: false, pset: pset, short: !!short };
+      st.pol.ev.runner.startSettle(st.V.rhythm === 'af' ? (short ? 8 : 24) : 60, stol(st.V.rhythm === 'af' ? 0.01 : 0.001), 1);
       st.pol.evals++;
     }
     // 評価を少し進める。終わったら測定の結果を返す
     function tickEval() {
       var ev = st.pol.ev;
       if (!ev.runner.tick(BPS)) return null;
-      if (!ev.measuring) { ev.measuring = true; ev.runner.startMeasure(st.needWave, nCyc(), st.V.rhythm === 'af'); return null; }
+      if (!ev.measuring) { ev.measuring = true; ev.runner.startMeasure(st.needWave, ev.short ? 1 : nCyc(), st.V.rhythm === 'af'); return null; }
       return ev.runner.result();
     }
     function startJacobian() {
       var pol = st.pol;
       pol.J = []; pol.j = 0; pol.jacs = (pol.jacs || 0) + 1; pol.broyden = false;
+      // 心房細動では、傾きの基準も、各列と同じ手順（基準の複製から同じ拍数だけ進めて同じ窓で測る）で測り直す。
+      // 拍の間隔がばらつくので、進め方が違うと基準と列の差に手順の違いが混ざり、傾きが狂う（1 周期が 24 拍の版では窓の長さは同じ）
+      pol.short = st.V.rhythm === 'af'; pol.rJ = null;
+      if (pol.short) { pol.j = -1; startEval({}, true); return; }     // 短い窓での基準を先に測る
       startJacCol();
     }
     function startJacCol() {
@@ -1359,7 +1404,7 @@
       if (x1 === pol.p[k]) x1 = fromZ(z - POL_H, k);          // 上の端にいるときは下へ
       pol.hj = (k === 'vu' ? x1 / (VU_UNIT * st.sc.k) : Math.log(x1)) - z;
       ps[k] = x1;
-      startEval(ps);
+      startEval(ps, pol.short);
     }
     function solve(A, b) {                  // 小さな連立一次方程式（部分ピボットのガウスの消去法）
       var n = b.length, M = A.map(function (row, i) { return row.concat([b[i]]); }), i, j, r;
@@ -1395,6 +1440,9 @@
         if (Math.abs(x - pol.p[k]) > 1e-12 * Math.max(1, Math.abs(x))) moved = true;
         ps[k] = x;
       });
+      // 心房細動の心拍数：測る拍の並びが毎回同じなので、測った心拍数 ÷ つまみの心拍数は一定（pol.hrK）。
+      // 傾きの計算には入れず、試す歩ごとに、目標の心拍数になるつまみの値へ置く
+      if (pol.hrSet != null && Math.abs(pol.hrSet - pol.p.hr) > 1e-9) { ps.hr = pol.hrSet; moved = true; }
       if (!moved) return false;
       pol.trials = (pol.trials || 0) + 1;
       startEval(ps);
@@ -1421,6 +1469,8 @@
         pol.p = copy(st.sim.p); pol.r = resid(M0);
         var sc0 = score(M0);
         pol.s = sc0.s; pol.s0 = st.best.s;
+        var hrT = tget(st.T, 'hr');
+        pol.hrSet = (st.V.rhythm === 'af' && hrT != null && M0.hr > 0) ? clamp(pol.p.hr * hrT / M0.hr, 20, 220) : null;
         // 測り直した値で「いちばん良い」を置き換える（以後の比較の基準をそろえる）
         st.best = { s: sc0.s, worst: sc0.worst, ok: sc0.ok, p: copy(st.sim.p), it: st.best.it };
         if (sc0.ok && sc0.worst <= 0.75) { polishDone(); return; }
@@ -1430,8 +1480,9 @@
       var M = tickEval();
       if (!M) return;
       if (st.phase === 'polJac') {
-        var rj = resid(M), col = [];
-        for (var q = 0; q < rj.length; q++) col.push((rj[q] - pol.r[q]) / pol.hj);
+        var rj = resid(M), col = [], r0 = pol.rJ || pol.r;
+        if (pol.j === -1) { pol.rJ = rj; pol.j = 0; startJacCol(); return; }
+        for (var q = 0; q < rj.length; q++) col.push((rj[q] - r0[q]) / pol.hj);
         pol.J.push(col);
         pol.j++;
         if (pol.j < pol.keys.length) { startJacCol(); return; }
@@ -1463,15 +1514,17 @@
           st.best = { s: sc.s, worst: sc.worst, ok: sc.ok, p: copy(pol.ev.sim.p), it: st.best.it };
           pol.lambda = Math.max(pol.lambda / 3, 1e-4);
           pol.round++;
-          if ((sc.ok && sc.worst <= 0.5) || small || pol.round >= polRounds()) { polishDone(); return; }
+          if ((sc.ok && sc.worst <= 0.5) || small || pol.round >= polRounds() || (st.V.rhythm === 'af' && pol.trials >= 6)) { polishDone(); return; }
           pol.tries = 0;
           if (!startTrial()) polishDone();
           return;
         }
         pol.lambda *= 4; pol.tries++;
-        if (pol.tries >= 3 || pol.trials >= 14 || !startTrial()) {
+        // 心房細動は 1 回の定常計算が重い（0.3〜0.6 秒）ので、試す歩は 6 回まで、傾きの測り直しはしない
+        var afPol = st.V.rhythm === 'af';
+        if (pol.tries >= 3 || pol.trials >= (afPol ? 6 : 14) || !startTrial()) {
           // 修正した傾きで進めなくなったとき、まだ許容幅を外れた項目が残っていれば、1 回だけ傾きを測り直す
-          if (pol.broyden && pol.jacs < 2 && pol.round < polRounds() && !st.best.ok && pol.lastGain > 0.05) { pol.lambda = 1e-2; st.phase = 'polJac'; startJacobian(); }
+          if (!afPol && pol.broyden && pol.jacs < 2 && pol.round < polRounds() && !st.best.ok && pol.lastGain > 0.05) { pol.lambda = 1e-2; st.phase = 'polJac'; startJacobian(); }
           else polishDone();
         }
       }
@@ -1492,6 +1545,7 @@
               var lb = st.sim.lastBeat, va = lb && lb.valves;
               if (va && va.av && va.mv && isNum(va.av.meanGrad) && isNum(va.mv.meanGrad)) { st.needWave = false; st.sim.trace = false; }
             }
+            if (st.it === 0 && st.V.rhythm === 'af') pickAfSeed();
             st.runner.startMeasure(st.needWave, nCyc(), st.V.rhythm === 'af'); st.phase = 'measure';
           }
         } else if (st.phase === 'measure') {
@@ -1628,6 +1682,10 @@
       if (V.sao2 == null) A('sao2', '動脈血酸素飽和度', '入力が無いので ' + O2.DEFAULTS.sao2 + '% としました（仮定）。');
       if (!sc.fromInputs) A('body', '体格', '身長・体重が無いので、基準の体格（170 cm・70 kg）のままです（仮定）。');
       // 範囲の端
+      if (st.afSeed) notes.push(note({ key: 'afSeed', label: '心房細動の拍の並び（擬似乱数の種）', value: st.afSeed.seed, unit: '',
+        method: '心房細動では拍ごとの間隔が擬似乱数でばらつきます。合わせ込みで測る ' + st.afSeed.beats + ' 拍の並びが、長く走らせたときの平均を代表するように、間隔を決める乱数の平均と分散が一様分布の値に近い種（' + st.afSeed.from + ' から順に探して ' + st.afSeed.seed + '）を選びました。そのため、つまみの心拍数が、長く走らせたときの平均の心拍数になります。',
+        formula: '拍の間隔 ＝ 60 ÷ 心拍数 ×（1 ＋ ばらつき ×（2u − 1））。選んだ種で、測る窓の u の平均 ' + fx(st.afSeed.mean, 3) + '（一様分布では 0.5）、分散 × 12 ＝ ' + fx(st.afSeed.var12, 2) + '（同 1）',
+        reliability: '高', reliabilityWhy: 'モデルの中での計算の決め方。', sources: [] }));
       if (st.polished) notes.push(note({ key: 'polish', label: '合わせ込みの仕上げ（最小二乗）', value: r2(st.polished.s1), unit: '',
         method: '生理学的な関係を使った繰り返しのあとも許容幅を外れた項目が残ったので、合わせるパラメータをまとめて動かし、重みつきの差の二乗和（' + fx(st.polished.s0, 2) + ' → ' + fx(st.polished.s1, 2) + '）を小さくしました（' + st.polished.evals + ' 回の定常計算）。入力どうしが完全には整合しないとき、合わない分は確かさ（重み）の低い項目に多く振り分けられます。',
         formula: '重みつきの差の二乗和 ＝ Σ 重み ×（(再現値 − 目標) ÷ 許容幅）²。範囲つきの目標は範囲の外に出た分だけを差とする。Levenberg-Marquardt 法（傾きは数値微分）',
@@ -1653,6 +1711,23 @@
       // 合わなかった項目
       var bad = targets.filter(function (r) { return r.fitted && !r.ok; });
       if (bad.length) warnings.push({ level: '警告', text: '許容幅に入らなかった項目：' + bad.map(function (r) { return r.label + '（目標 ' + r.target + '、再現 ' + r.reproduced + ' ' + r.unit + '）'; }).join('、') + '。入力どうしの矛盾か、モデルの限界の可能性があります。' });
+      // 収縮期・拡張期・平均の 3 つがそろって目標で、どれかが合わなかったとき：平均が脈圧のどの位置にあるかを
+      // 入力とモデルで比べる。モデルの波形の形はほぼ決まっているので、位置が違うと 3 つは同時には合わない（モデルの限界）
+      [['sbp', 'dbp', 'map', '体血圧'], ['paSys', 'paDia', 'paMean', '肺動脈圧']].forEach(function (tr) {
+        var ts = tr.slice(0, 3).map(function (k) { return targets.filter(function (r) { return r.key === k && r.fitted; })[0]; });
+        if (!ts[0] || !ts[1] || !ts[2] || ts.every(function (r) { return r.ok; })) return;
+        var ppIn = ts[0].target - ts[1].target, ppM = ts[0].reproduced - ts[1].reproduced;
+        if (!(ppIn > 2 && ppM > 2)) return;
+        var fIn = (ts[2].target - ts[1].target) / ppIn, fM = (ts[2].reproduced - ts[1].reproduced) / ppM;
+        if (Math.abs(fIn - fM) < 0.08) return;
+        if (fIn < 0 || fIn > 1) {
+          warnings.push({ level: '注意', text: tr[3] + 'の入力では、平均が収縮期と拡張期の間にありません。どの波形でも 3 つは同時には合わないので（入力の矛盾）、合わない分を確かさ（重み）に応じて 3 つに振り分けました。入力を確かめてください。' });
+          return;
+        }
+        warnings.push({ level: '注意', text: tr[3] + 'の入力では、平均が拡張期から脈圧の ' + fx(fIn * 100, 0) + '% の位置にあります（拡張期 ＋ 脈圧 × ' + fx(fIn, 2) +
+          '）。合わせたモデルの波形では ' + fx(fM * 100, 0) + '% の位置です。波形の形はモデルでほぼ決まっているので、収縮期・拡張期・平均の 3 つは同時には合わず、' +
+          '合わない分を確かさ（重み）に応じて 3 つに振り分けました（モデルの限界）。測る場所（橈骨動脈では収縮期圧が中心より高めに出る）や波形のなまりでも位置は変わります。' });
+      });
       // 検算
       var surf = Eq.surface(st.vsim);
       notes.push(note({ key: 'checkPlane', label: '検算：静脈還流平面の式の残差', value: r1(surf.residual), unit: 'mL',

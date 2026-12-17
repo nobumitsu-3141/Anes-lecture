@@ -525,6 +525,44 @@ tableB.forEach(function (x) {
   ok(bestAlt > base * 0.8 - 0.05, 'F2：1 つのパラメータを ±8% 動かしても、差の二乗和は 2 割以上は下がらない（' + base.toFixed(2) + '、最良の動かし方 ' + (which || 'なし') + ' で ' + bestAlt.toFixed(2) + '）');
 })();
 
+// 第 3 回の確認：心房細動の誤差入力の速さと心拍数、矛盾した入力の扱い、出典
+(function () {
+  // 誤差を足した心房細動の架空の入力（独立の検証の afHf n と同じ値。前は 4.8 秒かかっていた）
+  var afN = { height: 170, weight: 70, sex: 'M', hr: 123, hb: 12, spo2: 97, rhythm: 'af', lvedv: 116, lvesv: 69, lvotD: 2.05, lvotVti: 13.1, artSbp: 101, artDbp: 81, artMap: 91,
+    cvp: 7, paSys: 19, paDia: 13, paMean: 15, pcwp: 11, tdCo: 5.2, sao2: 97 };
+  var ra = P.fit(afN), hrA = ra.targets.filter(function (t) { return t.key === 'hr'; })[0];
+  timing.push({ id: 'noisy:afHf', mode: 'n', ms: ra.ms, it: ra.iterations });
+  ok(ra.converged && hrA.ok, '心房細動（誤差あり、心拍数 123）：収束し、心拍数も許容幅（' + hrA.target + '→' + hrA.reproduced + '）');
+  ok(ra.ms < 3000, '心房細動（誤差あり、心拍数 123）：3 秒以内（' + ra.ms + ' ミリ秒）');
+  // 測る窓（24〜32 拍）の拍の並びが代表的になる種を選ぶので、つまみの心拍数（長く走らせたときの平均の心拍数）が目標とほぼ同じになる
+  var seedN = ra.notes.filter(function (n) { return n.key === 'afSeed'; })[0];
+  ok(seedN && seedN.value === ra.params.seed, '心房細動：選んだ種を注釈に書き、パラメータの種と一致する');
+  ok(Math.abs(ra.params.hr - 123) / 123 < 0.01, '心房細動：つまみの心拍数（長く走らせたときの平均）が目標の 1% 以内（' + ra.params.hr.toFixed(1) + '）');
+  // 徐脈の心房細動に誤差（前は仕上げで心拍数を動かせず 59→61.2 で外れ、10 秒かかっていた）
+  var afS = { height: 165, weight: 62, sex: 'F', hr: 59, hb: 12, spo2: 97, rhythm: 'af', lvedv: 75, lvesv: 51, lvotD: 1.97, lvotVti: 16.3, artSbp: 71, artDbp: 46, artMap: 57,
+    cvp: 5, paSys: 21, paDia: 14, paMean: 16, pcwp: 13, tdCo: 2.9, sao2: 97 };
+  var rs = P.fit(afS), hrS = rs.targets.filter(function (t) { return t.key === 'hr'; })[0];
+  ok(hrS.ok, '徐脈の心房細動（誤差あり、心拍数 59）：仕上げのあとも心拍数が許容幅（' + hrS.target + '→' + hrS.reproduced + '）');
+  timing.push({ id: 'noisy:afSlow', mode: 'n', ms: rs.ms, it: rs.iterations });
+  ok(rs.converged, '徐脈の心房細動（誤差あり）：収束する（反復 ' + rs.iterations + ' 回、仕上げ ' + (rs.polish ? rs.polish.evals + ' 回の定常計算' : 'なし') + '）');
+  ok(rs.ms < 3000, '徐脈の心房細動（誤差あり、心拍数 59）：3 秒以内（' + rs.ms + ' ミリ秒）');
+  // 入力が物理的に矛盾する（平均肺動脈圧 20 ＜ 拡張期 23）：警告し、収束したとはしない
+  var dcmN = { height: 178, weight: 85, sex: 'M', hr: 100, hb: 12, spo2: 97, rhythm: 'sinus', lvedv: 233, lvesv: 190, lvotD: 2.18, lvotVti: 13.5, artSbp: 112, artDbp: 86, artMap: 101,
+    cvp: 9, paSys: 29, paDia: 23, paMean: 20, pcwp: 19, tdCo: 5.5, sao2: 97 };
+  var rd2 = P.fit(dcmN);
+  ok(hasWarn(P.derive(dcmN), '収縮期と拡張期の間にありません') && !rd2.converged && hasWarn(rd2, '許容幅に入らなかった項目') && hasWarn(rd2, 'どの波形でも 3 つは同時には合わない'),
+    '平均肺動脈圧 ＜ 拡張期圧の入力：入力の段階で警告し、収束したとせず、3 つが同時に合わない理由を書く');
+  // 体血圧 120/70・平均 87（平均が脈圧の 34% の位置）：モデルの波形では位置が違い、肺側が整合していても 3 つは同時に合わない
+  var sysT = P.fit({ hr: 80, paSys: 38, paDia: 24, paMean: 29, pcwp: 22, tdCo: 5, cvp: 6, artSbp: 120, artDbp: 70, artMap: 87 });
+  var sysBad = sysT.targets.filter(function (t) { return ['sbp', 'dbp', 'map'].indexOf(t.key) >= 0 && !t.ok; }).length;
+  ok(sysBad === 0 || hasWarn(sysT, '34% の位置'), '体血圧の 3 つが合わないときは、平均の位置（入力 34%）とモデルの位置を比べて注意する');
+  var refBy3 = {}; P.references.forEach(function (r) { refBy3[r.id] = r; });
+  ok(refBy3.haji2014.title.indexOf('Interatrial septum motion but not Doppler assessment') === 0, '出典：Haji 2014 の題名（PubMed PMID 25089641）');
+  ok(refBy3.magnino2017.journal.indexOf('Am J Cardiol 2017;120:1667') === 0 && /amjcard\.2017\.07\.069/.test(refBy3.magnino2017.url), '出典：Magnino 2017 は Am J Cardiol（PMID 28912040）');
+  ok(/rccm\.200811-1691OC/.test(refBy3.fisher2009.url), '出典：Fisher 2009 に doi（PMID 19164700）');
+  ok(refBy3.oberholzer2024.title.indexOf('Determinants and reference values for blood volume') === 0 && refBy3.oberholzer2024.journal.indexOf('99:88-98') >= 0, '出典：Oberholzer 2024 の題名と巻頁（PMID 38032792）');
+})();
+
 // F4：肺循環の圧の並びの矛盾
 var d4a = P.derive({ paSys: 40, paDia: 15, pcwp: 22, tdCo: 5, hr: 80 });
 ok(hasWarn(d4a, '肺動脈拡張期圧（15）より高く'), 'F4：楔入圧 ＞ 肺動脈拡張期圧で注意');
@@ -580,8 +618,8 @@ section('11. 計算部分の新しい版への備え・注釈の値・小分け�
   aL /= n; aR /= n;
   ok(nL && Math.abs(nL.value - aL) <= 0.02 + 0.02 * aL, '左室の Ees の注釈の値（' + (nL && nL.value) + '）は、合わせた状態で測った傾き（' + f(aL) + '）');
   ok(nR && Math.abs(nR.value - aR) <= 0.02 + 0.02 * aR, '右室の Ees の注釈の値（' + (nR && nR.value) + '）は、合わせた状態で測った傾き（' + f(aR) + '）');
-  // つまみが自由壁の値の版では、つまみと心室全体の値が違う。注釈はつまみの値を出していない
-  if (isFinite(fw) && Math.abs(fw - aL) > 0.03 * aL) ok(Math.abs(nL.value - r.params.eesLv) > 0.02 * r.params.eesLv && nL.method.indexOf('つまみ') >= 0, '左室の Ees の注釈は、つまみ（' + f(r.params.eesLv) + '）ではなく心室全体の値を出し、つまみの値は文に添える');
+  // つまみの値は文に添える（つまみは計算部分の版によって自由壁の値のことがあり、測った傾きと一致するとは限らない）
+  ok(nL.method.indexOf('モデルのつまみ（eesLv）は ' + r.params.eesLv.toFixed(3)) >= 0 && nR.method.indexOf('モデルのつまみ（eesRv）は') >= 0, '収縮末期エラスタンスの注釈は、つまみの値（' + f(r.params.eesLv) + '）を文に添える（値そのものは測った傾き）');
 })();
 // 擬似乱数を種から始め直す入口（sim.reseed）があれば、心房細動の測定で使う
 (function () {

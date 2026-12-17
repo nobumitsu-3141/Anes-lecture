@@ -40,11 +40,12 @@
     rap: 0.055,        // 肺細動脈の抵抗（肺気量の影響を受ける前の値）
     rcp: 0.02, rvp: 0.015, cap: 4.2, cvp: 12,
     // 心腔：ees 収縮末期エラスタンス, v0 無負荷容量, a・b 拡張期の圧容量関係 P = a(exp(b(V−v0))−1)
-    // eesLv・eesRv は「自由壁」のエラスタンス。中隔を入れると心室全体の実効の値は
-    // 自由壁 ×（相手の自由壁 ＋ 中隔）÷（自由壁 ＋ 相手の自由壁 ＋ 中隔）になるので、
-    // 第 1 パスの実効の値（左室 2.63）を保つために自由壁の値を約 15% 上げてある。
-    eesLv: 3.019, v0Lv: 10, aLv: 1.72, bLv: 0.0168,
-    eesRv: 0.48, v0Rv: 15, aRv: 1.63, bRv: 0.014,
+    // eesLv・eesRv は「心室全体の収縮末期エラスタンス」（相手の心室の圧を一定にしたときの、
+    // その心室の収縮末期圧容積関係の傾き）。ループから読める傾きと同じ意味で、
+    // 画面のつまみもこの意味で使う。中隔のばねの模型が使う自由壁の値は
+    // effective() が内部で逆算する（e.eesLvFw・e.eesRvFw。自由壁 ＝ 3.019・0.48）。
+    eesLv: 2.6407, v0Lv: 10, aLv: 1.72, bLv: 0.0168,
+    eesRv: 0.4704, v0Rv: 15, aRv: 1.63, bRv: 0.014,
     eesLa: 0.21, v0La: 5, aLa: 0.45, bLa: 0.045,
     eesRa: 0.40, v0Ra: 5, aRa: 0.40, bRa: 0.045,
     stiffLv: 1,        // 左室の拡張期の硬さ（b の倍率）
@@ -58,10 +59,11 @@
                        // 基準の拡張末期の左室の dP/dV（約 0.2 mmHg/mL）の 6.8 倍とした）
     relax: 1,          // 弛緩にかかる時間の倍率（大きいほど遅い）
     atrial: 1,         // 心房収縮（1 あり, 0 なし）
-    // 弁。狭窄 as/ms は 0〜1、逆流 ar/mr/tr も 0〜1
+    // 弁。狭窄（as・ms・ts・ps）も逆流（ar・mr・tr・pr）も 0〜1。
+    // 4 つの弁（大動脈弁 a・僧帽弁 m・三尖弁 t・肺動脈弁 p）を対称に扱う。
     rMv: 0.0025,       // 僧帽弁の順方向の抵抗
     rTv: 0.0025,       // 三尖弁の順方向の抵抗
-    as: 0, ar: 0, ms: 0, mr: 0, tr: 0,
+    as: 0, ar: 0, ms: 0, mr: 0, ts: 0, tr: 0, ps: 0, pr: 0,
     // 調律
     rhythm: 'sinus',   // 'sinus' 洞調律 / 'af' 心房細動
     afVar: 0.35,       // 心房細動での拍ごとの間隔のばらつき（平均の ±35%）
@@ -86,28 +88,111 @@
     // 補助循環（L/分）
     ecmo: 0,           // 静脈から脱血して動脈へ送血（静脈脱血・動脈送血）
     lvad: 0,           // 左室から脱血して大動脈へ送血
-    // 圧受容器反射
-    reflex: 0, mapSet: 90
+    // 大動脈内バルーンパンピング（B5）
+    iabp: 0,           // 0 なし / 1 で 1:1（毎拍）
+    iabpVol: 40,       // バルーンの容量（mL。成人の症例の 82% が 40 mL：二次資料）
+    iabpRise: 0.06,    // 膨らむ・しぼむのにかかる時間（秒。滑らかに立ち上げるため）
+    // 圧受容器反射（0〜1 の連続値。真偽値を渡しても 1/0 として働く）
+    reflex: 0,         // 利得（0 切 / 1 健常な覚醒時 / 全身麻酔中の目安 0.3〜0.5）
+    mapSet: 90,        // 目標の平均動脈圧（mmHg）
+    reflexSet: null    // 目標を上書きしたいとき（null なら mapSet を使う。
+                       // mapSet も null なら「反射を入れた瞬間の平均動脈圧」を目標にする）
+  };
+
+  // つまみの次元（体格による拡大縮小に使う。'容量' は体格に比例、'抵抗'・'エラスタンス'・
+  // '指数' は反比例、'圧'・'無次元'・'流量'・'時間'・'選択' は不変、という使い分けを想定）
+  var UNITS = {
+    hr: '時間の逆数', tbv: '容量', vu: '容量',
+    ras: '抵抗', rcs: '抵抗', rvs: '抵抗', cas: 'コンプライアンス', cvs: 'コンプライアンス',
+    rap: '抵抗', rcp: '抵抗', rvp: '抵抗', cap: 'コンプライアンス', cvp: 'コンプライアンス',
+    eesLv: 'エラスタンス', v0Lv: '容量', aLv: '圧', bLv: '指数',
+    eesRv: 'エラスタンス', v0Rv: '容量', aRv: '圧', bRv: '指数',
+    eesLa: 'エラスタンス', v0La: '容量', aLa: '圧', bLa: '指数',
+    eesRa: 'エラスタンス', v0Ra: '容量', aRa: '圧', bRa: '指数',
+    stiffLv: '無次元', stiffRv: '無次元',
+    septOn: '選択', esSys: 'エラスタンス', esDia: 'エラスタンス',
+    relax: '無次元', atrial: '選択',
+    rMv: '抵抗', rTv: '抵抗',
+    as: '無次元', ar: '無次元', ms: '無次元', mr: '無次元',
+    ts: '無次元', tr: '無次元', ps: '無次元', pr: '無次元',
+    rhythm: '選択', afVar: '無次元', seed: '選択',
+    vent: '選択', peepCm: '圧', vt: '容量', rr: '時間の逆数', tiFrac: '無次元',
+    cl: 'コンプライアンス', ccw: 'コンプライアンス', raw: '抵抗', pitBase: '圧',
+    pvrLungK: '無次元', disconnect: '選択',
+    effusion: '容量', periV0: '容量', periPhi: '容量',
+    ecmo: '流量', lvad: '流量',
+    iabp: '選択', iabpVol: '容量', iabpRise: '時間',
+    reflex: '無次元', mapSet: '圧', reflexSet: '圧'
   };
 
   var TREL = 0.14;     // 心室の弛緩にかかる時間（秒）
   var GBAND = 5;       // 容量がこの値（mL）を下回ると流出を比例して絞る
   var EXPMAX = 40;     // exp の引数の上限（無限大を出さないため）
+  // 刻みの約束（F11・独立検証 F1）。step(dt) は内部で DT_MAX 以下に分け、
+  // それでも破綻しそうなステップは DT_MIN まで細かく分け直す。
+  var DT_MAX = 0.002;  // 1 回の内部ステップの上限（秒）
+  var DT_MIN = 2e-6;   // 細分の下限（秒）。これより細かくはしない。
+  var PMAX = 1e4;      // 圧の上限（mmHg）。これを超えたら「生理学的にありえない」とみなす
+  // 受動的な圧容量関係 a(exp(bx)−1) の上限（mmHg）。これを超えると接線（直線）に切り替える。
+  // 指数のまま伸ばすと、心腔に 170 mL 入っただけで数百 mmHg になり、
+  // 刻みをどれだけ細かくしても計算が破綻する（モデルの仮定として頭打ちにする）。
+  var PSOFT = 150;     // 心腔の受動圧
+  var PERI_SOFT = 60;  // 心膜（心嚢液を含む）の圧
   var PPV_WIN = 4;         // 脈圧変動を平均する呼吸周期の数
   var CYCLE_MIN_BEATS = 4;  // 周期平均の窓に最低限入れる拍数
-  var AF_CYCLE_BEATS = 8;   // 心房細動のときに周期平均へまとめる拍数
+  /* 心房細動のときに周期平均へまとめる拍数。拍の間隔が ±35% ばらつくので、
+   * 8 拍では周期平均の心拍数・心拍出量・平衡点が窓ごとに大きく揺れる
+   * （画面をつないだ実測で、平衡点が面から 0.077 L/分 ずれた）。
+   * 24 拍にすると、周期平均の心拍出量の揺れが 0.66 → 0.24 L/分、
+   * 平面の式の残差が ±13 → ±3 mL、平衡点と面の差が ±0.19 → ±0.04 L/分 に縮む
+   * （lab/pass2b/af.js で実測）。 */
+  var AF_CYCLE_BEATS = 24;
+
+  /* 受動的な圧容量関係 a(exp(b·x)−1)（mmHg）。
+   * soft（既定 PSOFT）を超えるところでは、その点の接線（直線）に切り替えて
+   * 圧が指数的に発散しないようにする。値も傾きも soft の点でつながる。 */
+  function passP(a, b, x, soft) {
+    if (!(a > 0) || !(b > 0)) return 0;
+    var p = a * (Math.exp(b * x) - 1);
+    if (p <= soft) return p;                       // ふだんはこちら（追加の計算なし）
+    var xs = Math.log(soft / a + 1) / b;           // 圧が soft になる容量
+    return soft + b * (soft + a) * (x - xs);
+  }
+  // 同じ式の dP/dV（mmHg/mL）
+  function passE(a, b, x, soft) {
+    if (!(a > 0) || !(b > 0)) return 0;
+    var ex = Math.exp(b * x);
+    if (a * (ex - 1) <= soft) return a * b * ex;
+    return b * (soft + a);
+  }
 
   function clone(o) { var r = {}, k; for (k in o) r[k] = o[k]; return r; }
+
+  /* clone と同じ（新しいオブジェクトに値を写す）だが、キーの一覧を覚えておいて
+   * for-in を毎回やり直さない。effective() は 1 ステップごとに呼ばれるので、
+   * ここが計算時間のいちばん大きな部分になっていた（まとめ役の追記 6）。
+   * つまみを足し引きするとキーの数が変わるので、そのときは一覧を作り直す。 */
+  function cloneFast(sim, o) {
+    var ks = sim._pKeys;
+    if (!ks || sim._pKeysFor !== o) {
+      ks = sim._pKeys = Object.keys(o);
+      sim._pKeysFor = o;
+    }
+    var r = {}, i;
+    for (i = 0; i < ks.length; i++) r[ks[i]] = o[ks[i]];
+    return r;
+  }
   function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
   function expc(x) { return Math.exp(x < EXPMAX ? x : EXPMAX); }
   function finite(x) { return typeof x === 'number' && isFinite(x); }
   function mean(a) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return a.length ? s / a.length : 0; }
 
-  // 擬似乱数（mulberry32）。種を固定すれば同じ並びになる。
-  function makeRng(seed) {
-    var a = (seed >>> 0) || 1;
+  /* 擬似乱数（mulberry32）。種を固定すれば同じ並びになる。
+   * 進んだ状態は sim.rngA に置く（snapshot で往復させるため。独立検証 F4）。 */
+  function makeRng(sim) {
     return function () {
-      a = (a + 0x6D2B79F5) >>> 0;
+      var a = (sim.rngA + 0x6D2B79F5) >>> 0;
+      sim.rngA = a;
       var t = a;
       t = Math.imul(t ^ (t >>> 15), t | 1);
       t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
@@ -144,6 +229,10 @@
   Sim.IDX = { LV: LV, LA: LA, RV: RV, RA: RA, AS: AS, VS: VS, AP: AP, VP: VP };
   Sim.NS = NS;
   Sim.CMH2O_PER_MMHG = CMH2O_PER_MMHG;
+  Sim.UNITS = UNITS;          // つまみの次元（体格による拡大縮小に使う）
+  // 基準モデルの体格（成人 70 kg・170 cm。体表面積は Mosteller の式で約 1.82 m²）
+  Sim.BODY = { weightKg: 70, heightCm: 170, bsa: Math.sqrt(70 * 170 / 3600) };
+  Sim.LIMITS = { dtMax: DT_MAX, dtMin: DT_MIN, pMax: PMAX, pSoft: PSOFT, periSoft: PERI_SOFT };
 
   // ---------------------------------------------------------------- 初期化
 
@@ -153,9 +242,12 @@
     this.tc = 0;           // 拍の中の時間（秒）
     this.tResp = 0;        // 呼吸周期の中の時間（秒）
     this.s = 0;            // 反射の出力（−0.6〜1）
-    this.mapEma = p.mapSet;
+    this.mapEma = p.mapSet != null ? p.mapSet : 90;
+    this.reflexTarget = null;   // 反射の目標の平均動脈圧（null ＝ まだ決めていない）
+    this.warnings = [];    // 設定を黙って丸めたときの理由（F13・A の 8）
     this.rngSeed = p.seed >>> 0;
-    this.rng = makeRng(this.rngSeed);
+    this.rngA = this.rngSeed || 1;
+    this.rng = makeRng(this);
     this.e = this.effective();
     this.T = 60 / this.e.hr;
     this.Tnext = this.T;
@@ -163,6 +255,10 @@
     V[LV] = 110; V[LA] = 55; V[RV] = 120; V[RA] = 50;
     V[AS] = p.cas * 85; V[AP] = p.cap * 14; V[VP] = p.cvp * 9;
     var rest = (this.e.tbv - this.e.vu) - (V[LV] + V[LA] + V[RV] + V[RA] + V[AS] + V[AP] + V[VP]);
+    /* 体静脈には残りを入れる。負荷血液量が極端に小さい設定では残りが負になりうるので、
+     * 20 mL を下限にする。このとき総量は一時的に「全血液量 − 無負荷血液量」を上回るが、
+     * 最初のステップの `_applyVolume(tbv − vu)` が各部屋から比例して引いて合わせ直すので、
+     * 保存は破れない（`sbvApplied` もそこで正しい値に直る）。意図どおりの動き。 */
     V[VS] = Math.max(rest, 20);
     this.V = V;
     this.sbvApplied = this.totalVolume();
@@ -171,6 +267,7 @@
     this.Q = { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0, gas: 0 };
     this.pit = this._pit(this.e, this.VL);
     this.pperi = 0; this.ev = 0; this.rapEff = this.e.rap;
+    this.vIabp = 0;          // バルーンの体積（mL）
     this.vsept = 0;          // 心室中隔の変位（mL。正なら右室側へ張り出す）
     this._septIter = 0;      // 中隔の連立を解いた反復の総数（速さの検査用）
     this._septPL = null; this._septPR = null;   // 連立を解いたときの左室・右室の経壁圧
@@ -179,12 +276,16 @@
     this.volLeak = 0;      // 流れ以外で出入りした量のうち、指示されていない分（検査用）
     this.fault = null;     // 非数が出たときの理由
     this.faultCount = 0;
+    this.substeps = 0;     // 破綻しそうで細かく分け直した内部ステップの数（検査用）
+    this.settleInfo = null;  // 直近の settle の結果 {converged, beats, drift}
+    this._vMinStep = Infinity; this._gateStep = false; this._assistStep = false;
     this.beatCount = 0; this.cycleCount = 0;
     this.lastBeat = null; this.cycle = null;
     this.vent = null;      // 換気の表示用まとめ
     this._startBeat();
     this._startCycle();
-    this._respMark = { pawMax: -1e9, plateau: 0, peepTot: 0, plateauSet: false };
+    this._respMark = { pawMax: -1e9, pawMin: 1e9, palvMin: 1e9, palvMax: -1e9,
+      plateau: 0, peepTot: 0, plateauSet: false };
     this.ppv = 0; this.svv = 0; this.ppvRaw = 0; this.svvRaw = 0;
     this._ppvHist = []; this._svvHist = [];
     this._safe = null;
@@ -194,32 +295,102 @@
 
   // 薬や反射を上乗せした「いま効いている値」
   Sim.prototype.effective = function () {
-    var p = this.p, e = clone(p), name, m, k;
+    var p = this.p, e = cloneFast(this, p), name, m, k;
     for (name in this.mods) {
       m = this.mods[name];
       if (m.mul) for (k in m.mul) e[k] *= m.mul[k];
       if (m.add) for (k in m.add) e[k] += m.add[k];
     }
-    if (p.reflex) {
+    // 圧受容器反射。利得 g は 0〜1 の連続値（真偽値を渡しても 1/0 として働く）。
+    // 全身麻酔中の目安は 0.3〜0.5（心拍の反射の感度が 50〜73% 下がるという報告から。
+    // 血管や静脈の成分まで同じ割合で下がるかは分からない：モデルの仮定として
+    // すべての成分に同じ利得を掛ける）。
+    var g = this.reflexGain();
+    if (g > 0) {
       var s = this.s || 0;
-      e.hr *= (1 + 0.5 * s);
-      e.ras *= (1 + 0.6 * s);
-      e.eesLv *= (1 + 0.4 * s);
-      e.eesRv *= (1 + 0.4 * s);
-      e.vu -= 700 * s;                 // 無負荷血液量を負荷血液量へ動員（約 10 mL/kg）
+      e.hr *= (1 + 0.5 * g * s);
+      e.ras *= (1 + 0.6 * g * s);
+      e.eesLv *= (1 + 0.4 * g * s);
+      e.eesRv *= (1 + 0.4 * g * s);
+      e.vu -= 700 * g * s;             // 無負荷血液量を負荷血液量へ動員（約 10 mL/kg）
     }
     if (e.rhythm === 'af') e.atrial = 0;   // 心房細動では心房の収縮がない
-    e.hr = clamp(e.hr, 20, 220);
-    e.rr = clamp(e.rr, 2, 60);
+    e.hr = this._clampWarn(e.hr, 20, 220, '心拍数');
+    e.rr = this._clampWarn(e.rr, 2, 60, '呼吸数');
     e.tiFrac = clamp(e.tiFrac, 0.1, 0.8);
     e.cl = Math.max(e.cl, 5);
     e.ccw = Math.max(e.ccw, 5);
     e.raw = Math.max(e.raw, 0.5);
-    e.vu = clamp(e.vu, 500, e.tbv - 400);
+    e.vu = this._clampWarn(e.vu, 500, e.tbv - 400, '無負荷血液量');
+    e.iabp = clamp(e.iabp || 0, 0, 1);
+    this._freeWalls(e);
     return e;
   };
 
-  Sim.prototype.set = function (key, value) { this.p[key] = value; return this; };
+  /* つまみ `eesLv`・`eesRv` は「心室全体の収縮末期エラスタンス」（相手の心室の圧を
+   * 一定にしたときの、その心室の収縮末期圧容積関係の傾き）の意味。
+   * 中隔のばねを介した模型が使うのは自由壁の値なので、ここで内部的に逆算して
+   * `e.eesLvFw`・`e.eesRvFw` に入れる（画面のつまみの意味は変えない）。
+   *   全体 EL ＝ fL(fR ＋ Es)/(fL ＋ fR ＋ Es)、ER ＝ fR(fL ＋ Es)/(fL ＋ fR ＋ Es)
+   * を fL・fR について解く。片方を固定すると
+   *   fL ＝ EL(fR ＋ Es)/(fR ＋ Es − EL)
+   * と書けるので、交互に当てはめて数回繰り返せば十分な精度で収束する
+   * （Es ≫ EL なので 2〜3 回で 1e-12）。 */
+  Sim.prototype._freeWalls = function (e) {
+    if (!e.septOn) { e.eesLvFw = e.eesLv; e.eesRvFw = e.eesRv; return; }
+    // 1 ステップごとに解き直さなくて済むように、同じ 3 つの値なら前の答えを使う
+    // （effective() は毎ステップ呼ばれるため。挙動は変わらない）。
+    var ch = this._fwCache;
+    if (ch && ch.el === e.eesLv && ch.er === e.eesRv && ch.es === e.esSys) {
+      e.eesLvFw = ch.fl; e.eesRvFw = ch.fr; return;
+    }
+    var es = e.esSys;
+    if (!(es > 1e-6)) es = 1e-6;
+    var el = e.eesLv, er = e.eesRv, fl = el, fr = er, i, d;
+    // 全体の値が中隔のばねに近づくと自由壁が発散するので、手前で頭打ちにする
+    var cap = es * 0.9;
+    if (el > cap) { el = this._clampWarn(el, 0, cap, '左室の収縮末期エラスタンス'); }
+    if (er > cap) { er = this._clampWarn(er, 0, cap, '右室の収縮末期エラスタンス'); }
+    if (!(el > 0) || !(er > 0)) { e.eesLvFw = el; e.eesRvFw = er; return; }
+    for (i = 0; i < 12; i++) {
+      d = fr + es - el; fl = d > 1e-9 ? el * (fr + es) / d : el;
+      d = fl + es - er; fr = d > 1e-9 ? er * (fl + es) / d : er;
+    }
+    e.eesLvFw = fl > 0 ? fl : el;
+    e.eesRvFw = fr > 0 ? fr : er;
+    this._fwCache = { el: e.eesLv, er: e.eesRv, es: e.esSys, fl: e.eesLvFw, fr: e.eesRvFw };
+  };
+
+  // 反射の利得（0〜1）。true は 1、false・null は 0 として扱う。
+  Sim.prototype.reflexGain = function () {
+    var r = this.p.reflex;
+    if (r === true) return 1;
+    if (!r) return 0;
+    r = Number(r);
+    return isFinite(r) ? clamp(r, 0, 1) : 0;
+  };
+
+  /* 設定を範囲に丸めたときは、理由を sim.warnings に残す（黙って丸めない。A の 8）。 */
+  Sim.prototype._clampWarn = function (x, lo, hi, name) {
+    if (!(x >= lo)) { this._warn(name + 'が下限（' + fmtNum(lo) + '）に丸められました'); return lo; }
+    if (!(x <= hi)) { this._warn(name + 'が上限（' + fmtNum(hi) + '）に丸められました'); return hi; }
+    return x;
+  };
+
+  Sim.prototype._warn = function (msg) {
+    if (!this.warnings) this.warnings = [];
+    if (this.warnings.indexOf(msg) < 0 && this.warnings.length < 12) this.warnings.push(msg);
+  };
+
+  function fmtNum(x) { return Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(2); }
+
+  /* つまみを 1 つ変える。`sim.p.key = 値` と同じだが、**新しいキーを足すときは
+   * 必ずこちらを使う**（effective() がキーの一覧を覚えているため）。 */
+  Sim.prototype.set = function (key, value) {
+    if (!(key in this.p)) this._pKeys = null;
+    this.p[key] = value;
+    return this;
+  };
   Sim.prototype.setMod = function (name, mod) {
     if (mod) this.mods[name] = mod; else delete this.mods[name];
     return this;
@@ -257,6 +428,31 @@
   Sim.prototype._pit = function (e, VL) {
     if (e.vent === 'spont') return e.pitBase + (this._peep(e) - VL / e.cl) / CMH2O_PER_MMHG;
     return e.pitBase + (VL / e.ccw) / CMH2O_PER_MMHG;
+  };
+
+  // ------------------------------------------------- 大動脈内バルーンパンピング
+
+  /* バルーンの体積（mL）。拍の中の時刻 tc（秒）で決まる。
+   * 拡張期の始まり（大動脈弁が閉じるころ）で膨らみ、等容収縮のあいだにしぼむ。
+   * 立ち上がりは余弦で滑らかにする（急な段差は数値計算に悪いため）。
+   * `iabp` は 0〜1（1 で 1:1 ＝ 毎拍。中間の値は補助の強さとして扱う）。 */
+  Sim.prototype._iabpVol = function (e, tc) {
+    var amp = e.iabp > 1 ? 1 : e.iabp;
+    if (!(amp > 0) || !(e.iabpVol > 0)) return 0;
+    var T = this.T, k = Math.sqrt(T / 0.857);
+    var tav = 0.14 * k, Tes = 0.16 + 0.14 * T;
+    var rise = clamp(e.iabpRise, 0.01, Math.max(0.02, T * 0.25));
+    var tDe = tav;                                   // しぼみ始める時刻（等容収縮の始まり）
+    var tIn = Math.min(tav + Tes, T - rise);         // 膨らみ始める時刻（拡張期の始まり）
+    if (tIn < tDe + rise) tIn = tDe + rise;
+    var f;
+    if (tc < tDe) f = 1;                             // 前の拍から続く拡張期
+    else if (tc < tDe + rise) f = 1 - (tc - tDe) / rise;
+    else if (tc < tIn) f = 0;                        // 収縮期（しぼんでいる）
+    else if (tc < tIn + rise) f = (tc - tIn) / rise;
+    else f = 1;                                      // 拡張期（膨らんでいる）
+    f = clamp(f, 0, 1);
+    return e.iabpVol * amp * 0.5 * (1 - Math.cos(Math.PI * f));
   };
 
   // ---------------------------------------------------------------- 心腔の活性化
@@ -311,14 +507,12 @@
   // v0 無負荷容量、a・b 拡張期の圧容量関係 P ＝ a(exp(b(V−v0))−1)
   function ventP(v, act, ees, v0, a, b) {
     var x = v - v0;
-    return act * ees * x + (1 - act) * a * (expc(b * x) - 1);
+    return act * ees * x + passP((1 - act) * a, b, x, PSOFT);
   }
   // 同じ式の容量についての微分 dP/dV（mmHg/mL）。解析的に書く。
-  // exp の引数を上限で止めている範囲では、受動成分の傾きは 0 として扱う。
   function ventE(v, act, ees, v0, a, b) {
-    var x = v - v0, bx = b * x;
-    var ex = bx < EXPMAX ? Math.exp(bx) : 0;
-    return act * ees + (1 - act) * a * b * ex;
+    var x = v - v0;
+    return act * ees + passE((1 - act) * a, b, x, PSOFT);
   }
 
   /* 中隔の変位 Vs（mL）を解く。guess は前の時刻の値（ここから Newton 法で始める）。
@@ -335,22 +529,20 @@
     var bL = e.bLv * e.stiffLv, bR = e.bRv * e.stiffRv;
     var pas = 1 - act;                           // 受動成分の重み
     var aL = pas * e.aLv, aR = pas * e.aRv;
-    var kL = act * e.eesLv, kR = act * e.eesRv;
+    var kL = act * e.eesLvFw, kR = act * e.eesRvFw;
     var lo = -SEPT_LIM, hi = SEPT_LIM;
     var vs = finite(guess) ? clamp(guess, lo, hi) : 0;
     var i, gv = 0, dgv = 0, next, pL = 0, pR = 0;
     var x, bx, ex, nIter = 0, done = false;
     for (i = 0; i < 12; i++) {
       // 左室自由壁（容量 VLV − Vs）
-      x = vlv - vs - e.v0Lv; bx = bL * x;
-      ex = bx < EXPMAX ? Math.exp(bx) : Math.exp(EXPMAX);
-      pL = kL * x + aL * (ex - 1);
-      dgv = kL + (bx < EXPMAX ? aL * bL * ex : 0);
+      x = vlv - vs - e.v0Lv;
+      pL = kL * x + passP(aL, bL, x, PSOFT);
+      dgv = kL + passE(aL, bL, x, PSOFT);
       // 右室自由壁（容量 VRV ＋ Vs）
-      x = vrv + vs - e.v0Rv; bx = bR * x;
-      ex = bx < EXPMAX ? Math.exp(bx) : Math.exp(EXPMAX);
-      pR = kR * x + aR * (ex - 1);
-      dgv = -(dgv + kR + (bx < EXPMAX ? aR * bR * ex : 0) + es);
+      x = vrv + vs - e.v0Rv;
+      pR = kR * x + passP(aR, bR, x, PSOFT);
+      dgv = -(dgv + kR + passE(aR, bR, x, PSOFT) + es);
       gv = pL - pR - es * vs;
       nIter = i + 1;
       if (!finite(gv)) break;
@@ -368,8 +560,8 @@
     this._septBisect++;
     var bLv = bL, bRv = bR;
     var f = function (v) {
-      return ventP(vlv - v, act, e.eesLv, e.v0Lv, e.aLv, bLv) -
-        ventP(vrv + v, act, e.eesRv, e.v0Rv, e.aRv, bRv) - es * v;
+      return ventP(vlv - v, act, e.eesLvFw, e.v0Lv, e.aLv, bLv) -
+        ventP(vrv + v, act, e.eesRvFw, e.v0Rv, e.aRv, bRv) - es * v;
     };
     for (i = 0; i < 60; i++) {
       vs = 0.5 * (lo + hi);
@@ -378,8 +570,8 @@
       if (gv > 0) lo = vs; else hi = vs;
     }
     vs = 0.5 * (lo + hi);
-    this._septPL = ventP(vlv - vs, act, e.eesLv, e.v0Lv, e.aLv, bLv);
-    this._septPR = ventP(vrv + vs, act, e.eesRv, e.v0Rv, e.aRv, bRv);
+    this._septPL = ventP(vlv - vs, act, e.eesLvFw, e.v0Lv, e.aLv, bLv);
+    this._septPR = ventP(vrv + vs, act, e.eesRvFw, e.v0Rv, e.aRv, bRv);
     return vs;
   };
 
@@ -397,13 +589,18 @@
 
     var pit = this._pit(e, VL);
     var vh = V[LV] + V[LA] + V[RV] + V[RA] + e.effusion;
-    var pperi = expc((vh - e.periV0) / e.periPhi) - Math.exp(-e.periV0 / e.periPhi);
+    // 心膜（心嚢液を含む）の圧。指数のままだと心嚢液が多いときに数千 mmHg になり、
+    // どんな刻みでも計算が破綻するので、PERI_SOFT を超えたら接線に切り替える。
+    // passP(1, 1/phi, x) ＝ exp(x/phi) − 1 なので、もとの式 exp(x/phi) − exp(−V0/phi) は
+    // passP ＋ 1 − exp(−V0/phi) に等しい（PERI_SOFT より下では完全に同じ値）。
+    var pperi = passP(1, 1 / e.periPhi, vh - e.periV0, PERI_SOFT) +
+      1 - Math.exp(-e.periV0 / e.periPhi);
     if (!(pperi > 0)) pperi = 0;
     var ext = pit + pperi;                       // 心腔の外からかかる圧
 
     function chamber(v, act, ees, v0, a, b) {
       var x = v - v0;
-      return act * ees * x + (1 - act) * a * (expc(b * x) - 1) + ext;
+      return act * ees * x + passP((1 - act) * a, b, x, PSOFT) + ext;
     }
     // 心室中隔の変位（mL）。正なら右室側へ張り出す。
     // 中隔を切っている（septOn 0）ときは 0 として、自由壁の容量＝心室の容量になる。
@@ -418,12 +615,16 @@
       P[LV] = this._septPL + ext;
       P[RV] = this._septPR + ext;
     } else {
-      P[LV] = ventP(V[LV] - vs, ev, e.eesLv, e.v0Lv, e.aLv, e.bLv * e.stiffLv) + ext;
-      P[RV] = ventP(V[RV] + vs, ev, e.eesRv, e.v0Rv, e.aRv, e.bRv * e.stiffRv) + ext;
+      P[LV] = ventP(V[LV] - vs, ev, e.eesLvFw, e.v0Lv, e.aLv, e.bLv * e.stiffLv) + ext;
+      P[RV] = ventP(V[RV] + vs, ev, e.eesRvFw, e.v0Rv, e.aRv, e.bRv * e.stiffRv) + ext;
     }
     P[LA] = chamber(V[LA], ea, e.eesLa, e.v0La, e.aLa, e.bLa);
     P[RA] = chamber(V[RA], ea, e.eesRa, e.v0Ra, e.aRa, e.bRa);
-    P[AS] = V[AS] / e.cas;
+    // 大動脈内バルーンパンピング：体動脈の圧は「血液の容量 ＋ バルーンの体積」で決まる
+    // （血液量は動かさない）。拡張期に膨らみ、等容収縮のあいだにしぼむ。
+    var vb = this._iabpVol(e, tc);
+    this.vIabp = vb;
+    P[AS] = (V[AS] + vb) / e.cas;
     P[VS] = V[VS] / e.cvs;
     P[AP] = V[AP] / e.cap + pit;                 // 肺の血管は胸腔の中にある
     P[VP] = V[VP] / e.cvp + pit;
@@ -433,12 +634,13 @@
     var rapEff = e.rap * (1 + e.pvrLungK * PL);
     if (rapEff < 1e-4) rapEff = 1e-4;
 
+    // 弁は 4 つとも同じ形で扱う（狭窄 ＝ 流量の 2 乗に比例する圧損、逆流 ＝ コンダクタンス）。
+    // 三尖弁・肺動脈弁の逆流コンダクタンスは、僧帽弁・大動脈弁より大きめに取る。
+    // 右心系の圧は左心系よりずっと低いので、同じ値では逆流量が小さくなりすぎるため。
     var qav = valveFlow(P[LV] - P[AS], e.rcs, e.as * e.as * 0.65e-3, 2.0 * e.ar);
     var qmv = valveFlow(P[LA] - P[LV], e.rMv, e.ms * e.ms * 8e-4, 2.0 * e.mr);
-    // 三尖弁逆流の逆流コンダクタンスは、僧帽弁より大きめに取る。
-    // 右室の収縮期圧は左室よりずっと低いので、同じ値では逆流量が小さくなりすぎるため。
-    var qtv = valveFlow(P[RA] - P[RV], e.rTv, 0, 8.0 * e.tr);
-    var qpv = valveFlow(P[RV] - P[AP], e.rcp, 0, 0);
+    var qtv = valveFlow(P[RA] - P[RV], e.rTv, e.ts * e.ts * 8e-4, 8.0 * e.tr);
+    var qpv = valveFlow(P[RV] - P[AP], e.rcp, e.ps * e.ps * 0.65e-3, 8.0 * e.pr);
     Q.av = thr(qav, V[LV], V[AS]);
     Q.mv = thr(qmv, V[LA], V[LV]);
     Q.tv = thr(qtv, V[RA], V[RV]);
@@ -452,6 +654,19 @@
     Q.lvad = e.lvad > 0 ? e.lvad * 1000 / 60 * clamp((V[LV] - e.v0Lv - 5) / 20, 0, 1) : 0;
     Q.gas = this._gasFlow(e, VL, tResp);
 
+    // 絞り（容量が GBAND を下回って流出を絞った）が働いたか、いちばん小さい部屋の容量はいくつか。
+    // 平面の式はこの状態では成り立たないので、画面が図を描くかどうかの判断に使う。
+    var vmin = V[LV];
+    for (var vi = 1; vi < NS; vi++) if (V[vi] < vmin) vmin = V[vi];
+    if (vmin < this._vMinStep) this._vMinStep = vmin;
+    if (vmin < GBAND) this._gateStep = true;
+    // 補助循環が設定どおり流れているか（左室や体静脈が空に近いと絞られる＝「吸い付き」）
+    var want = (e.ecmo > 0 ? e.ecmo : 0) + (e.lvad > 0 ? e.lvad : 0);
+    if (want > 0) {
+      var got = (Q.ecmo + Q.lvad) * 60 / 1000;
+      if (got < want * 0.9) this._assistStep = true;
+    }
+
     out[LV] = Q.mv - Q.av - Q.lvad;
     out[LA] = Q.pvla - Q.mv;
     out[RV] = Q.tv - Q.pv;
@@ -462,15 +677,42 @@
     out[VP] = Q.pul - Q.pvla;
 
     this.pit = pit; this.pperi = pperi; this.ev = ev; this.ea = ea; this.rapEff = rapEff;
-    // 表示用の気道内圧（cmH2O）。肺胞の圧 ＋ 気道抵抗による圧の差。
-    this.palv = VL / this._crs(e);
-    var paw = this.palv + e.raw * Q.gas / 1000;
+    /* 表示用の気道内圧・肺胞の圧（cmH2O）。
+     * 陽圧換気・無呼吸：肺胞の圧は呼吸器系のコンプライアンスから（VL/crs）、
+     *   気道内圧はそこに気道抵抗による圧の差を足したもの。
+     * 自発呼吸：気道の入口の圧は設定の持続陽圧（PEEP）のままで動かない。
+     *   肺胞の圧は、吸気では入口より気道抵抗のぶん低く、呼気では高くなる
+     *   （肺胞の圧 ＝ 入口の圧 − 気道抵抗 × 流量）。模型の胸腔内圧の式
+     *   pit ＝ peep − VL/cl は「肺胞の圧 ＝ peep」（抵抗を無視した静的な関係）に当たるので、
+     *   ここで抵抗のぶんを足し引きしても、循環への効き方（pit）は変わらない。 */
     var peep = this._peep(e);
-    this.paw = (Q.gas < 0 && paw < peep) ? peep : paw;
+    if (e.vent === 'spont') {
+      this.paw = peep;
+      this.palv = peep - e.raw * Q.gas / 1000;
+    } else {
+      this.palv = VL / this._crs(e);
+      var paw = this.palv + e.raw * Q.gas / 1000;
+      this.paw = (Q.gas < 0 && paw < peep) ? peep : paw;
+    }
     return Q.gas;
   };
 
   // ---------------------------------------------------------------- 拍ごとの集計
+
+  /* 弁 1 つぶんのまとめ。
+   *   fwd 順流の量（mL/拍）、reg 逆流の量（mL/拍、正の数）、
+   *   regFrac 逆流率（逆流 ÷（順流 ＋ 逆流））、
+   *   meanGrad 順方向に流れているあいだの平均圧較差（mmHg）、
+   *   tFwd 順方向に流れていた時間（秒） */
+  function valveStat(fwd, reg, gradInt, tFwd) {
+    var tot = fwd + reg;
+    return {
+      fwd: fwd, reg: reg, net: fwd - reg,
+      regFrac: tot > 1e-9 ? reg / tot : 0,
+      meanGrad: tFwd > 1e-9 ? gradInt / tFwd : 0,
+      tFwd: tFwd
+    };
+  }
 
   Sim.prototype._startBeat = function () {
     var b = {
@@ -482,16 +724,25 @@
       vsMin: 1e9, vsMax: -1e9, vsEd: 0,
       qInt: { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0 },
       fwdAo: 0, regAo: 0, fwdMv: 0, regMv: 0, fwdTv: 0, regTv: 0, fwdPv: 0,
+      fwdPvPos: 0, regPv: 0,
+      gradAv: 0, tAv: 0, gradMv: 0, tMv: 0, gradTv: 0, tTv: 0, gradPv: 0, tPv: 0,
+      sIabp: 0, iabpMax: 0,
+      dpti: 0, spti: 0, rvSpti: 0, rvSupply: 0, tSys: 0,
+      sysOn: false, sysDone: false, ejected: false, evSysMax: 0,
+      evMax: -1, esPt: null, rvEsPt: null, edPt: null, rvEdPt: null,
       esRatio: -1, esp: 0, esv: 0, edp: 0, edv: 0, rvEsRatio: -1, rvEsp: 0, rvEdp: 0,
       swLv: 0, swRv: 0, edSet: false,
       valveT: { avOpen: -1, avClose: -1, mvOpen: -1, mvClose: -1, pvOpen: -1, pvClose: -1, tvOpen: -1, tvClose: -1 },
       raDev: [],
       wave: this.trace ? {
         t: [], pLv: [], pAo: [], pLa: [], vLv: [], qAv: [], qMv: [],
-        pRv: [], pPa: [], pRa: [], vRv: [], qPv: [], qTv: [], paw: [], pit: [], vsept: []
+        pRv: [], pPa: [], pRa: [], vRv: [], qPv: [], qTv: [], paw: [], pit: [], vsept: [],
+        vIabp: []
       } : null
     };
     this.beat = b;
+    // この拍のあいだに「絞り」が働いたか、いちばん小さい容量、補助循環が追いつかなかったか
+    this._vMinStep = Infinity; this._gateStep = false; this._assistStep = false;
   };
 
   Sim.prototype._endBeat = function () {
@@ -528,25 +779,81 @@
     var qp = m.qMean.pul * 60 / 1000;
     m.pvr = qp > 0.05 ? (m.pam - m.pla) / qp * 80 : 0;
     m.cpp = m.dbp - m.edp;                            // 冠灌流圧の目安
-    m.ea = m.svTotal > 1 ? m.esp / m.svTotal : 0;     // 実効動脈エラスタンス
-    // 収縮末期エラスタンス。eesLv・eesRv は「自由壁」の値なので、
-    // 心室全体として外から見える実効の値は中隔のばねを介した合成になる：
+    // 実効動脈エラスタンス。分母は「容量の差（逆流を含む全拍出量）」。
+    // 教科書の定義は大動脈へ出た 1 回拍出量（前方拍出量）なので、こちらも eaFwd として返す
+    // （独立検証 F7・第 1 版の F09）。
+    m.ea = m.svTotal > 1 ? m.esp / m.svTotal : 0;
+    m.eaTotal = m.ea;
+    m.eaFwd = m.svFwd > 1 ? m.esp / m.svFwd : 0;
+    // 収縮末期エラスタンス。つまみ eesLv・eesRv は「心室全体」の値で、
+    // 模型の内部で使う自由壁の値は effective() が逆算して e.eesLvFw・e.eesRvFw に入れる。
     //   実効 ＝ 自由壁 ×（相手の自由壁 ＋ 中隔）÷（自由壁 ＋ 相手の自由壁 ＋ 中隔）
-    // 画面やループの図が使う m.ees はこの実効の値（中隔を切れば自由壁の値そのもの）。
-    m.eesFw = e.eesLv; m.eesRvFw = e.eesRv;
-    m.ees = septEff(e, e.eesLv, e.eesRv, e.esSys);
-    m.eesRvEff = septEff(e, e.eesRv, e.eesLv, e.esSys);
+    // なので m.ees はつまみの値とほぼ一致する（中隔を切れば完全に一致）。
+    m.eesFw = e.eesLvFw; m.eesRvFw = e.eesRvFw;
+    m.ees = septEff(e, e.eesLvFw, e.eesRvFw, e.esSys);
+    m.eesRvEff = septEff(e, e.eesRvFw, e.eesLvFw, e.esSys);
     m.coupling = m.ees > 0 ? m.ea / m.ees : 0;
+    m.couplingFwd = m.ees > 0 ? m.eaFwd / m.ees : 0;
+    /* 図にそのまま打てる「同じ時点の圧と容量」の組と、その点から読める収縮末期エラスタンス。
+     * esPoint.p は絶対圧、esPoint.ptm は経壁圧（絶対圧 − 胸腔内圧 − 心嚢内圧）。
+     * 収縮末期圧容積関係の線 P ＝ ees·(V − v0Lv) は**経壁圧**で引く。 */
+    m.esPoint = b.esPt; m.rvEsPoint = b.rvEsPt;
+    m.edPoint = b.edPt; m.rvEdPoint = b.rvEdPt;
+    m.eesMeasured = b.esPt ? b.esPt.ees : 0;
+    m.eesRvMeasured = b.rvEsPt ? b.rvEsPt.ees : 0;
+    /* ループの図に引く収縮末期圧容積関係の線（経壁圧の座標）。
+     *   経壁圧 ＝ ees·(容量 − v0) ＋ p0
+     * 中隔を入れると、相手の心室の容量のぶんだけ線が上下に平行移動する：
+     *   収縮末期（活性 1）で自由壁の式を連立して解くと
+     *   P_LV ＝ Eeff·(V_LV − v0L) ＋ (fL·fR/S)·(V_RV − v0R)、S ＝ fL ＋ fR ＋ Es
+     * なので、切片 p0 はその第 2 項（中隔を切れば 0）。この線の上に esPoint が乗る。 */
+    var p0 = 0, p0Rv = 0;
+    if (e.septOn && b.esPt) {
+      var fL = e.eesLvFw, fR = e.eesRvFw, Ssep = fL + fR + e.esSys;
+      if (Ssep > 1e-9) {
+        p0 = fL * fR / Ssep * (b.esPt.vOther - e.v0Rv);
+        p0Rv = fL * fR / Ssep * ((b.rvEsPt ? b.rvEsPt.vOther : 0) - e.v0Lv);
+      }
+    }
+    m.espvr = { ees: m.ees, v0: e.v0Lv, p0: p0 };
+    m.espvrRv = { ees: m.eesRvEff, v0: e.v0Rv, p0: p0Rv };
+    // 弁ごとの順流・逆流・逆流率・平均圧較差（第 1 版の F09・B2）
+    m.valves = {
+      av: valveStat(b.fwdAo, -b.regAo, b.gradAv, b.tAv),
+      mv: valveStat(b.fwdMv, -b.regMv, b.gradMv, b.tMv),
+      tv: valveStat(b.fwdTv, -b.regTv, b.gradTv, b.tTv),
+      pv: valveStat(b.fwdPvPos, -b.regPv, b.gradPv, b.tPv)
+    };
+    m.regPv = -b.regPv;
+    /* 心筋の酸素の需給の指標（Hoffman & Buckberg 2014、doi:10.1161/JAHA.113.000285）。
+     * 単位は mmHg·秒/拍。比 dptiSpti は心内膜下の供給と需要の目安で、
+     * 肥大のない心臓では 0.45 未満で心内膜下虚血の可能性が高い（同論文）。
+     * 冠動脈の狭窄・心筋の重さ・壁応力・収縮性は考慮していない（同論文が述べる限界）。 */
+    m.dpti = b.dpti; m.spti = b.spti;
+    m.dptiSpti = b.spti > 1e-6 ? b.dpti / b.spti : 0;
+    m.rvSupply = b.rvSupply; m.rvDemand = b.rvSpti;
+    m.rvSupplyDemand = b.rvSpti > 1e-6 ? b.rvSupply / b.rvSpti : 0;
+    m.tSys = b.tSys;                                   // 収縮期の長さ（秒）
+    m.rpp = m.hr * m.sbp;                              // 心拍数 × 収縮期血圧
+    m.cppRv = m.sbp - (b.rvEsp || 0);                  // 右室側の冠灌流の目安
+    // バルーンの体積（mL）
+    m.iabpMean = b.sIabp / n; m.iabpMax = b.iabpMax;
+    // この拍で「絞り」が働いたか・いちばん小さい容量・補助循環が追いつかなかったか
+    m.gated = this._gateStep; m.vMin = this._vMinStep;
+    m.assistLimited = this._assistStep;
+    if (this._assistStep) this._warn('補助循環が設定した流量まで流れていません（脱血側が空に近い＝吸い付き）');
     // 収縮末期の位置エネルギー（ループの左側の三角）と圧容量面積
     var x = Math.max(m.esv - e.v0Lv, 0), bb = e.bLv * e.stiffLv;
     var pe = (m.esp - m.pit - m.pperi) * x / 2 - e.aLv * ((expc(bb * x) - 1) / bb - x);
     m.pe = Math.max(pe, 0);
     m.pva = m.swLv + m.pe;
+    m.pvaRate = m.pva * m.hr;       // 圧容積面積 × 心拍数（mmHg·mL/分。酸素消費の目安）
     m.pmsfSys = (m.vMean[AS] + m.vMean[VS]) / (e.cas + e.cvs);   // 体循環の平均充満圧
     m.rvr = e.rvs + e.ras * e.cas / (e.cas + e.cvs);             // 静脈還流に対する抵抗
     m.raDev = b.raDev;
     m.wave = b.wave;
     m.ppv = this.ppv; m.svv = this.svv;
+    m.reflexOut = this.reflexOutputs();
     // 古い名前（第 1 版との互換）
     m.lvV = b.wave ? b.wave.vLv : null;
     m.lvP = b.wave ? b.wave.pLv : null;
@@ -564,6 +871,9 @@
     c.beats++;
     c.sSv += m.svTotal; c.sHr += m.hr; c.sSbp += m.sbp; c.sDbp += m.dbp;
     c.sEdv += m.edv; c.sEsv += m.esv; c.sEf += m.ef; c.sEdp += m.edp;
+    if (m.gated) c.gated = true;
+    if (m.assistLimited) c.assist = true;
+    if (m.vMin < c.vMin) c.vMin = m.vMin;
     return m;
   };
 
@@ -576,7 +886,8 @@
       sRaPos: 0, sPit: 0, sRapEff: 0, sVL: 0, sPperi: 0, sVs: 0,
       qInt: { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0 },
       ppMax: -1e9, ppMin: 1e9, svMax: -1e9, svMin: 1e9, beats: 0, resp: 0,
-      sSv: 0, sHr: 0, sSbp: 0, sDbp: 0, sEdv: 0, sEsv: 0, sEf: 0, sEdp: 0
+      sSv: 0, sHr: 0, sSbp: 0, sDbp: 0, sEdv: 0, sEsv: 0, sEf: 0, sEdp: 0,
+      sIabp: 0, gated: false, assist: false, vMin: Infinity
     };
     // 窓に入れる拍数を決める。
     // 呼吸 1 周期（拍が少なすぎるときはその整数倍）にいちばん近い拍数にすることで、
@@ -589,8 +900,11 @@
       this._cycNb = e.rhythm === 'af' ? AF_CYCLE_BEATS : 1;
     } else {
       var k = Math.max(1, Math.ceil(CYCLE_MIN_BEATS * T / Tr));
-      this._cycNb = Math.max(2, Math.round(k * Tr / T));
-      if (e.rhythm === 'af') this._cycNb = Math.max(this._cycNb, AF_CYCLE_BEATS);
+      var nb = Math.max(2, Math.round(k * Tr / T));
+      // 心房細動では窓を長くするが、呼吸の位相がずれないように
+      // 「呼吸周期ぶんの拍数」の整数倍のまま伸ばす。
+      if (e.rhythm === 'af') nb *= Math.max(1, Math.ceil(AF_CYCLE_BEATS / nb));
+      this._cycNb = nb;
     }
   };
 
@@ -606,7 +920,12 @@
       pit: c.sPit / n, pperi: c.sPperi / n, rapEff: c.sRapEff / n, vl: c.sVL / n,
       vsept: c.sVs / n,
       vMean: [], qMean: {},
-      hr: c.sHr / nb, sv: c.sSv / nb, sbp: c.sSbp / nb, dbp: c.sDbp / nb,
+      // 心拍数は「窓の中の拍数 ÷ 窓の長さ」で出す（＝ 60 ÷ 平均の拍間隔）。
+      // 拍ごとの心拍数（60 ÷ その拍の長さ）を単純平均すると、間隔がばらつくとき
+      // 必ず設定より高く出る（心房細動で ±35% なら ＋4.4%）ため（独立検証 F5）。
+      hr: 60 * c.beats / dur,
+      hrMeanBeat: c.sHr / nb,            // 第 1 パスまでの出し方（拍ごとの心拍数の平均）
+      sv: c.sSv / nb, sbp: c.sSbp / nb, dbp: c.sDbp / nb,
       edv: c.sEdv / nb, esv: c.sEsv / nb, ef: c.sEf / nb, edp: c.sEdp / nb
     };
     cy.map = cy.pas;
@@ -636,6 +955,34 @@
       this._ppvHist.length = 0; this._svvHist.length = 0;
     }
     cy.ppv = this.ppv; cy.svv = this.svv; cy.ppvRaw = this.ppvRaw; cy.svvRaw = this.svvRaw;
+    /* 脈圧変動が読めるかどうか（第 1 版の F10）。読めないときは理由を添える。
+     * 値そのものは残す（黙って 0 にしない）。 */
+    var why = null;
+    if (e.vent === 'none' || e.disconnect) why = '無呼吸（陽圧換気がないと脈圧変動は読めません）';
+    else if (e.vent === 'spont') why = '自発呼吸（胸腔内圧の動きが逆向きで、閾値は陽圧換気と同じには使えません）';
+    else if (c.beats < 3) why = '呼吸 1 周期に入る拍が ' + c.beats + ' 拍（3 拍未満だと読めません）';
+    else if (e.rhythm === 'af') why = '心房細動（拍ごとの拍出量のばらつきが呼吸による変動と区別できません）';
+    cy.ppvValid = !why; cy.ppvReason = why;
+    cy.iabp = c.sIabp / n;                    // バルーンの体積の周期平均（mL）
+    /* 平面の式が成り立つ状態かどうか（独立検証 F3）。
+     * どこかの部屋が空に近づいて流出が絞られると、流れと圧の線形の関係が崩れる。 */
+    cy.gated = c.gated; cy.vMin = isFinite(c.vMin) ? c.vMin : null;
+    cy.assistLimited = c.assist;
+    cy.planeValid = !c.gated;
+    cy.hrSet = e.hr;
+    /* 表示をさらに落ち着かせるための移動平均（指数移動平均。窓ごとの値のちらつきを
+     * 画面側で平らにしなくて済むように）。心房細動では窓を長くしても ±5% 前後の
+     * ばらつきが残るため（まとめ役の追記 3）。 */
+    var ema = this._cycEma;
+    if (!ema) { ema = this._cycEma = { hr: cy.hr, co: cy.co, map: cy.map }; }
+    else {
+      var w = 0.35;
+      ema.hr += (cy.hr - ema.hr) * w;
+      ema.co += (cy.co - ema.co) * w;
+      ema.map += (cy.map - ema.map) * w;
+    }
+    cy.hrSmooth = ema.hr; cy.coSmooth = ema.co; cy.mapSmooth = ema.map;
+    cy.reflexOut = this.reflexOutputs();
     cy.raDev = this.lastBeat ? this.lastBeat.raDev : [];
     this.cycle = cy;
     this.cycleCount++;
@@ -700,8 +1047,30 @@
     this._startBeat(); this._startCycle();
   };
 
-  // 1 ステップ進める（中点法）
+  /* 1 ステップ進める。
+   * 画面が 1 コマぶん（1/60 秒 ＝ 16.7 ミリ秒）をそのまま渡してもよいように、
+   * 内部で DT_MAX（2 ミリ秒）以下に分けて進める（第 1 版の F11・独立検証 F1）。 */
   Sim.prototype.step = function (dt) {
+    if (!finite(dt) || dt <= 0) dt = 0.001;
+    this._stepBudget = 20000;          // 細分の予算（これを超えたら分けずに進める）
+    if (dt <= DT_MAX) { this._stepSafe(dt); return; }
+    var n = Math.ceil(dt / DT_MAX - 1e-12), h = dt / n;
+    for (var i = 0; i < n; i++) this._stepSafe(h);
+  };
+
+  /* 1 ステップ試し、容量が負になる・圧が桁外れになるなど破綻しそうなときは、
+   * そのステップを捨てて 8 分割して進め直す（細分は DT_MIN まで）。
+   * 分割しても各ステップは保存則を満たすので、血液量は動かない。 */
+  Sim.prototype._stepSafe = function (dt) {
+    if (this._step1(dt, dt <= DT_MIN || this._stepBudget <= 0)) return;
+    this.substeps++;
+    this._stepBudget -= 8;
+    var h = dt / 8;
+    for (var i = 0; i < 8; i++) this._stepSafe(h);
+  };
+
+  // 1 ステップ進める（中点法）。force が偽のときは、破綻しそうなら何もせず false を返す。
+  Sim.prototype._step1 = function (dt, force) {
     var V = this.V, i, e = this.e;
 
     this._applyVolume(e.tbv - e.vu);
@@ -712,6 +1081,16 @@
     this._deriv(Vm, VLm, this.tc + 0.5 * dt, this.tResp + 0.5 * dt, k2);
     var gas2 = this.Q.gas;
     var dLv = dt * k2[LV], dRv = dt * k2[RV];
+    // 進めた先が「ありえない状態」でないかを先に確かめる（まだ V は書き換えない）
+    if (!force) {
+      var bad = !finite(gas2) || !finite(this.VL + dt * gas2);
+      for (i = 0; i < NS && !bad; i++) {
+        var vn = V[i] + dt * k2[i];
+        if (!finite(vn) || vn < -1e-9) bad = true;
+        if (!finite(this.P[i]) || Math.abs(this.P[i]) > PMAX) bad = true;
+      }
+      if (bad) return false;
+    }
     for (i = 0; i < NS; i++) V[i] += dt * k2[i];
     this.VL += dt * gas2;
     if (this.VL < 0) this.VL = 0;                    // 気量は機能的残気量より下げない
@@ -741,7 +1120,47 @@
     if (Q.av > 0) b.fwdAo += Q.av * dt; else b.regAo += Q.av * dt;
     if (Q.mv > 0) b.fwdMv += Q.mv * dt; else b.regMv += Q.mv * dt;
     if (Q.tv > 0) b.fwdTv += Q.tv * dt; else b.regTv += Q.tv * dt;
+    if (Q.pv > 0) b.fwdPvPos += Q.pv * dt; else b.regPv += Q.pv * dt;
     b.fwdPv += Q.pv * dt;
+    // 弁ごとの平均圧較差（順方向に流れているあいだの圧の差の平均。mmHg）
+    if (Q.av > 0) { b.gradAv += (P[LV] - P[AS]) * dt; b.tAv += dt; }
+    if (Q.mv > 0) { b.gradMv += (P[LA] - P[LV]) * dt; b.tMv += dt; }
+    if (Q.tv > 0) { b.gradTv += (P[RA] - P[RV]) * dt; b.tTv += dt; }
+    if (Q.pv > 0) { b.gradPv += (P[RV] - P[AP]) * dt; b.tPv += dt; }
+    // バルーンの体積（mL）
+    b.sIabp += this.vIabp; if (this.vIabp > b.iabpMax) b.iabpMax = this.vIabp;
+    c.sIabp += this.vIabp;
+    /* 心筋の酸素の需給の指標（Hoffman & Buckberg 2014、doi:10.1161/JAHA.113.000285）
+     * 収縮期圧時間係数 SPTI：僧帽弁が閉じてから大動脈弁が閉じるまでの左室圧の時間積分。
+     * 拡張期圧時間係数 DPTI：それ以外（拡張期）の max(大動脈圧 − 左室圧, 0) の時間積分。
+     * 単位はどちらも mmHg·秒/拍。 */
+    /* 収縮期の区間は「活性化の始まり（僧帽弁の閉鎖に当たる時刻 tav）」から
+     * 「大動脈弁の閉鎖」まで。頻脈では前の拍の弛緩が拍の初めに食い込んでいて
+     * 活性化が 0 から始まらないので、流量の符号だけで判定すると収縮期を取り損ねる。
+     * そこで入りは拍の中の時刻で決め、出口は大動脈弁の閉鎖（駆出が無ければ弛緩）で決める。 */
+    var tavS = 0.14 * Math.sqrt(this.T / 0.857);
+    if (!b.sysDone) {
+      if (!b.sysOn) {
+        if (this.tc >= tavS) { b.sysOn = true; b.evSysMax = this.ev; }
+      } else {
+        if (this.ev > b.evSysMax) b.evSysMax = this.ev;
+        // 収縮期の終わり：大動脈弁の閉鎖。駆出が無い拍では、この拍の活性化が
+        // いちばん高いところから十分下がったところを終わりとする。
+        if ((b.ejected && Q.av <= 0) || (b.evSysMax > 0.3 && this.ev < 0.3 * b.evSysMax)) {
+          b.sysOn = false; b.sysDone = true;
+        }
+      }
+    }
+    if (Q.av > 0) b.ejected = true;
+    if (b.sysOn) {
+      b.spti += P[LV] * dt;
+      b.rvSpti += P[RV] * dt;
+      b.tSys += dt;
+    } else {
+      b.dpti += Math.max(P[AS] - P[LV], 0) * dt;
+    }
+    // 右冠動脈は収縮期にも流れるので、供給側は 1 拍全体で見る（同論文）
+    b.rvSupply += Math.max(P[AS] - P[RV], 0) * dt;
     b.swLv -= (P[LV] - this.pit - this.pperi) * dLv;          // ∮ P dV（経壁圧で数える）
     b.swRv -= (P[RV] - this.pit - this.pperi) * dRv;
     // 弁の開閉の時刻（流量の符号が変わった瞬間）
@@ -749,7 +1168,8 @@
     this._valveTime(b.valveT, 'mv', Q.mv);
     this._valveTime(b.valveT, 'pv', Q.pv);
     this._valveTime(b.valveT, 'tv', Q.tv);
-    // 収縮末期（経壁圧／容量の比が最大になる点）
+    // 収縮末期（経壁圧／容量の比が最大になる点）。
+    // esp はこの時点の圧、esv は拍の中の最小の容量（臨床の定義）なので、別の時点になりうる。
     var ptm = P[LV] - this.pit - this.pperi, x = V[LV] - e.v0Lv;
     if (x > 1 && this.ev > 0.3) {
       var ratio = ptm / x;
@@ -759,6 +1179,16 @@
     if (xr > 1 && this.ev > 0.3) {
       var rr2 = (P[RV] - this.pit - this.pperi) / xr;
       if (rr2 > b.rvEsRatio) { b.rvEsRatio = rr2; b.rvEsp = P[RV]; }
+    }
+    /* 図にそのまま打てる「同じ時点の圧と容量」の組（独立検証 F6・第 1 版の F08）。
+     * 心室の活性化がいちばん高い時刻（＝収縮末期エラスタンスの定義そのものの時点）を取る。
+     * この点は P ＝ Ees·(V − V0) の線の上に乗る（活性化が 1 なら受動成分が消えるため）。 */
+    if (this.ev > b.evMax) {
+      b.evMax = this.ev;
+      b.esPt = { t: this.tc, v: V[LV], p: P[LV], ptm: ptm, vOther: V[RV], act: this.ev,
+        ees: x > 1 ? ptm / x : 0 };
+      b.rvEsPt = { t: this.tc, v: V[RV], p: P[RV], ptm: P[RV] - this.pit - this.pperi,
+        vOther: V[LV], act: this.ev, ees: xr > 1 ? (P[RV] - this.pit - this.pperi) / xr : 0 };
     }
     // 時系列は 4 ステップに 1 回だけ記録する（刻み 1 ミリ秒なら 4 ミリ秒ごと）
     if ((b.k++ & 3) === 0) {
@@ -771,20 +1201,28 @@
         w.pRv.push(P[RV]); w.pPa.push(P[AP]); w.pRa.push(P[RA]); w.vRv.push(V[RV]);
         w.qPv.push(Q.pv); w.qTv.push(Q.tv);
         w.paw.push(this.paw); w.pit.push(this.pit); w.vsept.push(this.vsept);
+        w.vIabp.push(this.vIabp);
       }
     }
     // 換気の表示用
     var rm = this._respMark;
     if (this.paw > rm.pawMax) rm.pawMax = this.paw;
+    if (this.paw < rm.pawMin) rm.pawMin = this.paw;
+    if (this.palv < rm.palvMin) rm.palvMin = this.palv;
+    if (this.palv > rm.palvMax) rm.palvMax = this.palv;
 
-    // ---- 反射
+    // ---- 反射（利得は effective() で掛ける。ここでは出力 s を動かすだけ）
     this.mapEma += (P[AS] - this.mapEma) * dt / 1.5;
-    if (this.p.reflex) {
-      var target = clamp((this.p.mapSet - this.mapEma) / 20, -0.6, 1);
+    if (this.reflexGain() > 0) {
+      var tgt = this.reflexTargetMap();
+      var target = clamp((tgt - this.mapEma) / 20, -0.6, 1);
       this.s += (target - this.s) * dt / 3;
-    } else if (this.s !== 0) {
-      this.s += (0 - this.s) * dt / 3;
-      if (Math.abs(this.s) < 1e-4) this.s = 0;
+    } else {
+      this._capturedMap = null;
+      if (this.s !== 0) {
+        this.s += (0 - this.s) * dt / 3;
+        if (Math.abs(this.s) < 1e-4) this.s = 0;
+      }
     }
 
     this.t += dt; this.tc += dt; this.tResp += dt;
@@ -793,6 +1231,9 @@
     var tav = 0.14 * Math.sqrt(this.T / 0.857);
     if (!b.edSet && this.tc >= tav) {
       b.edSet = true; b.edp = P[LV]; b.edv = V[LV]; b.rvEdp = P[RV]; b.vsEd = this.vsept;
+      // 図に打つための「同じ時点の圧と容量」の組（経壁圧も添える）
+      b.edPt = { t: this.tc, v: V[LV], p: P[LV], ptm: P[LV] - this.pit - this.pperi };
+      b.rvEdPt = { t: this.tc, v: V[RV], p: P[RV], ptm: P[RV] - this.pit - this.pperi };
     }
 
     // ---- 呼吸周期の区切り（拍の区切りより先に見る）
@@ -801,13 +1242,22 @@
     if (this.tResp >= Tr) {
       this.tResp -= Tr;
       var peep = this._peep(this.e);
+      // 自発呼吸では「プラトー圧」「駆動圧」は意味を持たないので null にする
+      // （気道の入口の圧は持続陽圧のままで、吸気の圧は患者の呼吸筋が作るため）。
+      var sp = this.e.vent === 'spont';
       this.vent = {
-        peak: rm.pawMax, plateau: rm.plateau, peepSet: peep,
+        mode: this.e.vent, spont: sp,
+        peak: rm.pawMax, plateau: sp ? null : rm.plateau, peepSet: peep,
         peepTotal: this.palv, peepI: Math.max(0, this.palv - peep),
-        driving: rm.plateau - this.palv, vt: this.e.vt, rr: this.e.rr,
-        crs: this._crs(this.e), pl: this.VL / this.e.cl
+        driving: sp ? null : rm.plateau - this.palv, vt: this.e.vt, rr: this.e.rr,
+        crs: this._crs(this.e), pl: this.VL / this.e.cl,
+        // 1 呼吸のあいだの気道内圧・肺胞の圧の振れ（cmH2O）
+        pawMin: rm.pawMin, palvMin: rm.palvMin, palvMax: rm.palvMax,
+        // 肺に溜まった気量から来る内因性 PEEP（cmH2O。自発呼吸でも読める）
+        trapped: Math.max(0, (this.VL - this._vpeep(this.e)) / this._crs(this.e))
       };
-      rm.pawMax = -1e9; rm.plateauSet = false;
+      rm.pawMax = -1e9; rm.pawMin = 1e9; rm.palvMin = 1e9; rm.palvMax = -1e9;
+      rm.plateauSet = false;
       this._cyc.resp++;
     }
 
@@ -819,7 +1269,7 @@
       this.e = this.effective();
       this.T = this._nextPeriod();
       this._startBeat();
-      if (!this._checkFinite()) return;
+      if (!this._checkFinite()) return true;
       this._snapSafe();
     } else {
       // 拍の途中でも、心拍数以外の変更はすぐ効かせる
@@ -835,6 +1285,18 @@
     // 最初の 1 拍だけは、周期の長さを待たずに周期平均を作っておく
     // （画面が sim.cycle を読むときに中身が無い状態を作らないため）。
     if (beatEnd && (this._cyc.beats >= this._cycNb || !this.cycle)) this._endCycle();
+    return true;
+  };
+
+  /* 反射の目標の平均動脈圧（mmHg）。
+   * `reflexSet` があればそれ、無ければ `mapSet`、どちらも null なら
+   * 「反射を入れた瞬間の平均動脈圧」を目標にする。 */
+  Sim.prototype.reflexTargetMap = function () {
+    var p = this.p;
+    if (p.reflexSet != null && isFinite(p.reflexSet)) return p.reflexSet;
+    if (p.mapSet != null && isFinite(p.mapSet)) return p.mapSet;
+    if (this._capturedMap == null) this._capturedMap = this.mapEma;
+    return this._capturedMap;
   };
 
   Sim.prototype._valveTime = function (vt, name, q) {
@@ -855,21 +1317,60 @@
     return base * (1 + this.e.afVar * (2 * u - 1));
   };
 
+  /* 拍の終わりの点検。非数・無限大・負の容量だけでなく、
+   * 「生理学的にありえない桁の圧」（|P| > PMAX ＝ 1 万 mmHg）も破綻とみなす。
+   * 有限でも桁外れの値が画面に出るのを防ぐため（独立検証 F1）。 */
   Sim.prototype._checkFinite = function () {
-    var i, bad = false;
+    var i, bad = false, why = '状態に非数または負の容量が出たため、直前の健全な状態に戻しました';
     if (!finite(this.VL) || !finite(this.s) || !finite(this.mapEma)) bad = true;
     for (i = 0; i < NS && !bad; i++) if (!finite(this.V[i]) || this.V[i] < -1e-6) bad = true;
-    if (bad) { this._restoreSafe('状態に非数または負の容量が出たため、直前の健全な状態に戻しました'); return false; }
+    if (!bad) {
+      for (i = 0; i < NS; i++) {
+        if (!finite(this.P[i]) || Math.abs(this.P[i]) > PMAX) {
+          bad = true;
+          why = '圧が生理学的にありえない大きさ（1 万 mmHg 超）になったため、直前の健全な状態に戻しました';
+          break;
+        }
+      }
+    }
+    if (bad) { this._restoreSafe(why); return false; }
     return true;
   };
 
   // ---------------------------------------------------------------- 進める
 
+  /* 秒数ぶん進める。
+   * 刻みで割り切れない端数は次回へ持ち越すので、1 コマ（1/60 秒）ずつ呼び続けても
+   * 経過時間がずれない（第 1 版の F11 の 2 つめ）。実際に進んだ秒数は sim.advanced に入る。 */
   Sim.prototype.advance = function (seconds, dt, onStep) {
-    dt = dt || 0.001;
-    var n = Math.round(seconds / dt);
+    dt = (finite(dt) && dt > 0) ? dt : 0.001;
+    if (!(seconds > 0)) { this.advanced = 0; return this.lastBeat; }
+    var total = seconds + (this._dtCarry || 0);
+    var n = Math.floor(total / dt + 1e-9);
+    this._dtCarry = total - n * dt;
     for (var i = 0; i < n; i++) { this.step(dt); if (onStep) onStep(this, i); }
+    this.advanced = n * dt;
     return this.lastBeat;
+  };
+
+  // 擬似乱数を種から始め直す（心房細動で同じ拍の並びを繰り返し測るのに使う）
+  Sim.prototype.reseed = function (seed) {
+    this.rngSeed = (seed != null ? seed : this.p.seed) >>> 0;
+    this.rngA = this.rngSeed || 1;
+    return this;
+  };
+
+  // 反射がいまどれだけ働いているか（画面に出すため）
+  Sim.prototype.reflexOutputs = function () {
+    var g = this.reflexGain(), s = this.s || 0;
+    return {
+      gain: g, s: s, mapEma: this.mapEma,
+      target: g > 0 ? this.reflexTargetMap() : null,
+      hrMul: 1 + 0.5 * g * s,          // 心拍数の倍率
+      rasMul: 1 + 0.6 * g * s,         // 体血管抵抗の倍率
+      eesMul: 1 + 0.4 * g * s,         // 収縮性（自由壁のエラスタンス）の倍率
+      vuAdd: -700 * g * s              // 無負荷血液量への加算（mL。負なら動員）
+    };
   };
 
   // 定常状態になるまで進める。
@@ -879,18 +1380,24 @@
     maxBeats = maxBeats || 80;
     tol = tol || 0.002;
     var prev = -1, stable = 0, start = this.beatCount, guard = 0;
-    var nc = this.cycleCount;
+    var nc = this.cycleCount, drift = Infinity, converged = false;
     var maxSteps = Math.ceil(maxBeats * 3.2 / dt);
     while (this.beatCount - start < maxBeats && guard++ < maxSteps) {
       this.step(dt);
       if (this.cycleCount !== nc) {
         nc = this.cycleCount;
         var co = this.cycle.co;
-        if (prev >= 0 && Math.abs(co - prev) < tol * Math.max(co, 0.5)) stable++; else stable = 0;
+        if (prev >= 0) drift = Math.abs(co - prev);
+        if (prev >= 0 && drift < tol * Math.max(co, 0.5)) stable++; else stable = 0;
         prev = co;
-        if (stable >= 3) break;
+        if (stable >= 3) { converged = true; break; }
       }
     }
+    // 落ち着いたかどうかを残す（第 1 版の F12：黙って過渡の状態を返さない）
+    this.settleInfo = {
+      converged: converged, beats: this.beatCount - start,
+      drift: isFinite(drift) ? drift : null, tol: tol
+    };
     return this.lastBeat;
   };
 
@@ -900,45 +1407,72 @@
     var s = 0; for (var i = 0; i < NS; i++) s += this.V[i]; return s;
   };
 
-  // 心臓を止めて全体の圧がそろったと仮定したときの圧（平均循環充満圧）
+  /* 心臓を止めて全体の圧がそろったと仮定したときの圧（平均循環充満圧、mmHg）。
+   * モデルの式どおりに解く（第 1 版の F16・独立検証 F8）：
+   *   体循環の血管 V ＝ C·P（胸腔の外）
+   *   肺の血管     V ＝ C·(P − 胸腔内圧)
+   *   心腔         経壁圧 ＝ P − 胸腔内圧 − 心嚢内圧 で、受動の圧容量関係から容量を逆に解く
+   *   心嚢内圧は 4 心腔の容量 ＋ 心嚢液で決まるので、内側で繰り返して解く
+   * 返すのは**絶対圧**。胸腔内圧（PEEP・自発呼吸）と心膜・心嚢液を含む。 */
   Sim.prototype.meanFillingPressure = function () {
-    var e = this.e, sbv = this.totalVolume();
-    function vol(P) {
-      function ch(v0, a, b) { return v0 + Math.log(P / a + 1) / b; }
-      return (e.cas + e.cvs + e.cap + e.cvp) * P +
-        ch(e.v0Lv, e.aLv, e.bLv * e.stiffLv) + ch(e.v0Rv, e.aRv, e.bRv * e.stiffRv) +
-        ch(e.v0La, e.aLa, e.bLa) + ch(e.v0Ra, e.aRa, e.bRa);
+    var e = this.e, sbv = this.totalVolume(), pit = this.pit;
+    var periBase = 1 - Math.exp(-e.periV0 / e.periPhi);
+    // 経壁圧 t のときの心腔の容量（受動の圧容量関係 P ＝ a(exp(b(V−v0))−1) の逆）
+    function chVol(t, v0, a, b) {
+      var x = t / a + 1;
+      if (!(x > 1e-9)) x = 1e-9;
+      var v = v0 + Math.log(x) / b;
+      return v > 0 ? v : 0;
     }
-    var lo = 0, hi = 80;
-    for (var i = 0; i < 60; i++) { var mid = (lo + hi) / 2; if (vol(mid) > sbv) hi = mid; else lo = mid; }
+    function vol(P) {
+      var pperi = 0, i, vh = 0, t, pn;
+      for (i = 0; i < 60; i++) {
+        t = P - pit - pperi;
+        vh = chVol(t, e.v0Lv, e.aLv, e.bLv * e.stiffLv) + chVol(t, e.v0Rv, e.aRv, e.bRv * e.stiffRv) +
+          chVol(t, e.v0La, e.aLa, e.bLa) + chVol(t, e.v0Ra, e.aRa, e.bRa);
+        pn = passP(1, 1 / e.periPhi, vh + e.effusion - e.periV0, PERI_SOFT) + periBase;
+        if (!(pn > 0)) pn = 0;
+        if (Math.abs(pn - pperi) < 1e-9) { pperi = pn; break; }
+        pperi += 0.5 * (pn - pperi);          // 緩めて繰り返す（振動を防ぐため）
+      }
+      return (e.cas + e.cvs) * P + (e.cap + e.cvp) * (P - pit) + vh;
+    }
+    var lo = pit - 20, hi = 400;
+    for (var i = 0; i < 80; i++) { var mid = (lo + hi) / 2; if (vol(mid) > sbv) hi = mid; else lo = mid; }
     return (lo + hi) / 2;
+  };
+
+  /* 体循環だけの平均充満圧（mmHg）。体動脈と体静脈の血液量 ÷ コンプライアンスの和。
+   * 古典的な図の縦の切片に当たる量で、`lastBeat.pmsfSys` と同じ定義。 */
+  Sim.prototype.meanFillingPressureSys = function () {
+    var e = this.e, m = this.cycle;
+    var v = (m && m.vMean) ? (m.vMean[AS] + m.vMean[VS]) : (this.V[AS] + this.V[VS]);
+    return v / (e.cas + e.cvs);
   };
 
   // いまの状態をそのまま持つ複製（掃引や記録に使う）
   Sim.prototype.copy = function () {
-    var c = new Sim(this.p);
-    for (var name in this.mods) c.mods[name] = this.mods[name];
-    c.trace = this.trace;
-    c.V.set(this.V);
-    c.VL = this.VL;
-    c.t = 0; c.tc = this.tc; c.tResp = this.tResp; c.s = this.s; c.mapEma = this.mapEma;
-    c.rngSeed = this.rngSeed; c.rng = makeRng(this.rngSeed);
-    c.e = c.effective(); c.T = 60 / c.e.hr;
-    c.sbvApplied = c.totalVolume();
-    c._startBeat(); c._startCycle(); c._snapSafe();
-    return c;
+    return Sim.fromSnapshot(this.snapshot(), this.trace);
   };
 
-  // Worker とのやり取り用（構造化複製できる素のオブジェクト）
+  /* Worker とのやり取り用（構造化複製できる素のオブジェクト）。
+   * 状態量のほかに、いま進んでいる拍の長さ `T`・擬似乱数の進んだ状態 `rngA`・
+   * 直近の弁の流量の符号・脈圧変動の履歴も入れる（独立検証 F4・第 1 版の F14）。
+   * 拍や周期の「途中までの集計」は入らない（往復の直後は集計がやり直しになる）。 */
   Sim.prototype.snapshot = function () {
     return {
       p: clone(this.p), mods: JSON.parse(JSON.stringify(this.mods)),
       V: Array.prototype.slice.call(this.V), VL: this.VL,
-      tc: this.tc, tResp: this.tResp, s: this.s, mapEma: this.mapEma, seed: this.rngSeed
+      tc: this.tc, tResp: this.tResp, s: this.s, mapEma: this.mapEma, seed: this.rngSeed,
+      T: this.T, rngA: this.rngA, capturedMap: this._capturedMap,
+      qSign: { av: this._qav, mv: this._qmv, tv: this._qtv, pv: this._qpv },
+      ppvHist: this._ppvHist.slice(), svvHist: this._svvHist.slice(),
+      ppv: this.ppv, svv: this.svv, ppvRaw: this.ppvRaw, svvRaw: this.svvRaw,
+      dtCarry: this._dtCarry || 0
     };
   };
 
-  Sim.fromSnapshot = function (snap) {
+  Sim.fromSnapshot = function (snap, trace) {
     if (!snap || typeof snap !== 'object' || !snap.p) throw new Error('snapshot の形が違います');
     if (!snap.V || snap.V.length !== NS) throw new Error('snapshot の容量の数が ' + NS + ' ではありません');
     for (var q = 0; q < NS; q++) if (!finite(snap.V[q])) throw new Error('snapshot の容量に数でない値があります');
@@ -949,9 +1483,28 @@
     for (var i = 0; i < NS; i++) s.V[i] = snap.V[i];
     s.VL = snap.VL;
     s.tc = snap.tc || 0; s.tResp = snap.tResp || 0; s.s = snap.s || 0;
-    s.mapEma = snap.mapEma != null ? snap.mapEma : s.p.mapSet;
-    s.rngSeed = (snap.seed || s.p.seed) >>> 0; s.rng = makeRng(s.rngSeed);
-    s.e = s.effective(); s.T = 60 / s.e.hr;
+    s.mapEma = snap.mapEma != null ? snap.mapEma : (s.p.mapSet != null ? s.p.mapSet : 90);
+    s.rngSeed = (snap.seed || s.p.seed) >>> 0;
+    s.rngA = finite(snap.rngA) ? (snap.rngA >>> 0) : (s.rngSeed || 1);
+    s.rng = makeRng(s);
+    s._capturedMap = snap.capturedMap != null ? snap.capturedMap : null;
+    if (trace != null) s.trace = !!trace;
+    s.e = s.effective();
+    // いま進んでいる拍の長さを復元する（心房細動では拍ごとに違うため）
+    s.T = finite(snap.T) && snap.T > 0 ? snap.T : 60 / s.e.hr;
+    if (snap.qSign) {
+      if (finite(snap.qSign.av)) s._qav = snap.qSign.av;
+      if (finite(snap.qSign.mv)) s._qmv = snap.qSign.mv;
+      if (finite(snap.qSign.tv)) s._qtv = snap.qSign.tv;
+      if (finite(snap.qSign.pv)) s._qpv = snap.qSign.pv;
+    }
+    if (snap.ppvHist) s._ppvHist = snap.ppvHist.slice();
+    if (snap.svvHist) s._svvHist = snap.svvHist.slice();
+    if (finite(snap.ppv)) s.ppv = snap.ppv;
+    if (finite(snap.svv)) s.svv = snap.svv;
+    if (finite(snap.ppvRaw)) s.ppvRaw = snap.ppvRaw;
+    if (finite(snap.svvRaw)) s.svvRaw = snap.svvRaw;
+    s._dtCarry = finite(snap.dtCarry) ? snap.dtCarry : 0;
     s.sbvApplied = s.totalVolume();
     s._startBeat(); s._startCycle(); s._snapSafe();
     return s;

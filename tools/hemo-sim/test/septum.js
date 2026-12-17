@@ -28,8 +28,8 @@ module.exports = function (t, u) {
   function residual(s) {
     s._deriv(s.V, s.VL, s.tc, s.tResp, scratch);
     var e = s.e, act = s.ev, vs = s.vsept;
-    return ventP(s.V[0] - vs, act, e.eesLv, e.v0Lv, e.aLv, e.bLv * e.stiffLv) -
-      ventP(s.V[2] + vs, act, e.eesRv, e.v0Rv, e.aRv, e.bRv * e.stiffRv) - esOf(e, act) * vs;
+    return ventP(s.V[0] - vs, act, e.eesLvFw, e.v0Lv, e.aLv, e.bLv * e.stiffLv) -
+      ventP(s.V[2] + vs, act, e.eesRvFw, e.v0Rv, e.aRv, e.bRv * e.stiffRv) - esOf(e, act) * vs;
   }
 
   t.section('連立の残差（拍のあいだずっと g(Vs) ≒ 0）');
@@ -57,19 +57,21 @@ module.exports = function (t, u) {
   // 数値微分と解析的な微分を比べる（左室・右室それぞれ、拍の途中の活性で）
   var e0 = s0.e, act0 = s0.ev, h = 1e-4;
   var vL = s0.V[0] - s0.vsept;
-  var numL = (ventP(vL + h, act0, e0.eesLv, e0.v0Lv, e0.aLv, e0.bLv) -
-    ventP(vL - h, act0, e0.eesLv, e0.v0Lv, e0.aLv, e0.bLv)) / (2 * h);
-  var anaL = ventE(vL, act0, e0.eesLv, e0.v0Lv, e0.aLv, e0.bLv);
+  var numL = (ventP(vL + h, act0, e0.eesLvFw, e0.v0Lv, e0.aLv, e0.bLv) -
+    ventP(vL - h, act0, e0.eesLvFw, e0.v0Lv, e0.aLv, e0.bLv)) / (2 * h);
+  var anaL = ventE(vL, act0, e0.eesLvFw, e0.v0Lv, e0.aLv, e0.bLv);
   t.ok(Math.abs(numL - anaL) < 1e-6 * Math.max(1, Math.abs(anaL)),
     '左室自由壁の dP/dV：数値微分 ' + numL.toFixed(6) + ' と解析の式 ' + anaL.toFixed(6) + ' が一致');
 
   // 心室全体の実効のエラスタンス ＝ 自由壁 ×（相手の自由壁 ＋ 中隔）÷（自由壁 ＋ 相手 ＋ 中隔）
   var bEes = s0.lastBeat.ees, fw = s0.lastBeat.eesFw;
-  var pred = fw * (D.eesRv + D.esSys) / (fw + D.eesRv + D.esSys);
+  var pred = fw * (s0.e.eesRvFw + D.esSys) / (fw + s0.e.eesRvFw + D.esSys);
   t.near(bEes, pred, 1e-9, '実効の収縮末期エラスタンスが式どおり（' + bEes.toFixed(3) + ' mmHg/mL）');
   t.ok(bEes < fw, '実効の値は自由壁の値より小さい（自由壁 ' + fw.toFixed(2) + '）');
+  // つまみ eesLv は「心室全体」の意味なので、ループから読める実効の値と一致する
+  t.near(bEes, D.eesLv, 0.05 * D.eesLv, 'つまみ eesLv と実効の収縮末期エラスタンスが 5% 以内で一致');
   // 相手の心室の圧が自分に及ぶ割合（利得）＝ 自由壁 ÷（自由壁 ＋ 中隔）
-  var gainRtoL = fw / (fw + D.esSys), gainLtoR = D.eesRv / (D.eesRv + D.esSys);
+  var gainRtoL = fw / (fw + D.esSys), gainLtoR = s0.e.eesRvFw / (s0.e.eesRvFw + D.esSys);
   t.log('収縮期の利得：右室→左室 ' + gainRtoL.toFixed(3) + '、左室→右室 ' + gainLtoR.toFixed(3) +
     '（実測は 0.126〜0.146 と 0.065〜0.08）');
   t.ok(gainRtoL > 0.10 && gainRtoL < 0.17, '右室→左室の利得が実測の範囲にある（0.126〜0.146）');
@@ -114,7 +116,7 @@ module.exports = function (t, u) {
   var off = st({ septOn: 0 });
   t.ok(off.vsept === 0 && off.lastBeat.vsept.min === 0 && off.lastBeat.vsept.max === 0,
     'septOn 0 では Vs が常に 0');
-  t.near(off.lastBeat.ees, off.e.eesLv, 1e-12, 'septOn 0 では実効のエラスタンス ＝ 自由壁の値');
+  t.near(off.lastBeat.ees, off.e.eesLv, 1e-12, 'septOn 0 では実効のエラスタンス ＝ つまみの値');
   t.ok(off.lastBeat.map > 70 && off.lastBeat.flow > 4 && isFinite(off.cycle.co),
     'septOn 0 でも循環が成り立つ（血圧 ' + off.lastBeat.map.toFixed(0) + '、流量 ' + off.lastBeat.flow.toFixed(2) + ' L/分）');
   var offH = st({ septOn: 0, tbv: 4000, vent: 'ppv', effusion: 150 });
@@ -154,16 +156,23 @@ module.exports = function (t, u) {
   });
 
   t.section('速さ（中隔の連立を入れても 10 秒ぶんが 150 ミリ秒未満）');
+  /* 絶対時間の上限は「ほかに重い処理が同時に走っていない」前提の目安。
+   * 3 回測っていちばん速かった回で判定する（測定の揺れで落ちないように）。 */
   function timeIt(p) {
     var s = new Sim(p);
     s.settle(20);
-    s._septIter = 0;
-    var t0 = Date.now();
-    s.advance(10, 0.001);
-    return { ms: Date.now() - t0, iter: s._septIter / 20000, bisect: s._septBisect };
+    var ms = [], iter = 0, i, t0;
+    for (i = 0; i < 3; i++) {
+      s._septIter = 0;
+      t0 = Date.now();
+      s.advance(10, 0.001);
+      ms.push(Date.now() - t0);
+      iter = s._septIter / 20000;   // 中点法なので 1 ステップにつき 2 回解く
+    }
+    return { ms: Math.min.apply(null, ms), all: ms, iter: iter, bisect: s._septBisect };
   }
   var tOn = timeIt({}), tOff = timeIt({ septOn: 0 }), tHard = timeIt({ rap: D.rap * 8, vent: 'ppv', hr: 140 });
-  t.log('中隔あり ' + tOn.ms + ' ミリ秒（1 回の連立あたり ' + tOn.iter.toFixed(2) + ' 反復）、' +
+  t.log('中隔あり ' + tOn.all.join(' / ') + ' ミリ秒（1 回の連立あたり ' + tOn.iter.toFixed(2) + ' 反復）、' +
     '中隔なし ' + tOff.ms + ' ミリ秒、右室圧負荷＋陽圧換気＋頻脈 ' + tHard.ms + ' ミリ秒');
   t.ok(tOn.ms < 150, '中隔ありで 10 秒ぶんが 150 ミリ秒未満（' + tOn.ms + '）');
   t.ok(tHard.ms < 150, '厳しい条件でも 150 ミリ秒未満（' + tHard.ms + '）');
@@ -195,7 +204,7 @@ module.exports = function (t, u) {
     '右室の拡大は中隔ありのほうが大きい（' + (ovOn.lastBeat.rvEdv - baseOn.lastBeat.rvEdv).toFixed(1) +
     ' 対 ' + (ovOff.lastBeat.rvEdv - baseOff.lastBeat.rvEdv).toFixed(1) + ' mL）');
   // 同じ左室容量に対する拡張末期圧が高くなる（左室の拡張期の圧容量関係が上へ寄る）
-  var eOn = ovOn.e, slope = ventE(ovOff.lastBeat.edv - eOn.v0Lv + eOn.v0Lv, 0, eOn.eesLv, eOn.v0Lv, eOn.aLv, eOn.bLv);
+  var eOn = ovOn.e, slope = ventE(ovOff.lastBeat.edv - eOn.v0Lv + eOn.v0Lv, 0, eOn.eesLvFw, eOn.v0Lv, eOn.aLv, eOn.bLv);
   var edpOffAt = ovOff.lastBeat.edp + slope * (ovOn.lastBeat.edv - ovOff.lastBeat.edv);
   t.log('左室容量をそろえたときの拡張末期圧：中隔あり ' + ovOn.lastBeat.edp.toFixed(2) +
     ' 対 中隔なし ' + edpOffAt.toFixed(2) + ' mmHg');

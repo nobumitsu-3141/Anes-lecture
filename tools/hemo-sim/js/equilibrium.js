@@ -50,7 +50,7 @@
     var ventOn = e.vent !== 'none' && !e.disconnect;
     var acc = {
       V: new Float64Array(8), P: new Float64Array(8),
-      raPos: 0, pit: 0, rapEff: 0, vl: 0,
+      raPos: 0, pit: 0, rapEff: 0, vl: 0, iabp: 0, gated: false, vMin: Infinity,
       q: { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0 }
     };
     var n = 0, i, k, g = 0, nb, start;
@@ -89,6 +89,9 @@
     for (k in acc.q) r.q[k] = acc.q[k] / n;
     r.qMean = r.q;
     r.raPos = acc.raPos / n; r.pit = acc.pit / n; r.rapEff = acc.rapEff / n; r.vl = acc.vl / n;
+    r.iabp = acc.iabp / n;                 // バルーンの体積の平均（mL）
+    r.gated = acc.gated; r.vMin = isFinite(acc.vMin) ? acc.vMin : null;
+    r.planeValid = !acc.gated;
     r.rap = r.P[I.RA]; r.lap = r.P[I.LA]; r.map = r.P[I.AS];
     r.co = r.q.pul * MLS_TO_LPM;         // L/分
     r.flow = r.q.sys * MLS_TO_LPM;
@@ -107,6 +110,11 @@
     for (i = 0; i < 8; i++) { acc.V[i] += V[i]; acc.P[i] += P[i]; }
     acc.raPos += P[I.RA] > 0 ? P[I.RA] : 0;
     acc.pit += s.pit; acc.rapEff += s.rapEff; acc.vl += s.VL;
+    acc.iabp += s.vIabp || 0;
+    var vmin = V[0];
+    for (i = 1; i < 8; i++) if (V[i] < vmin) vmin = V[i];
+    if (vmin < acc.vMin) acc.vMin = vmin;
+    if (vmin < 5) acc.gated = true;        // sim.js の GBAND。絞りが働くと平面の式が崩れる
     for (k in acc.q) acc.q[k] += s.Q[k];
   }
 
@@ -141,18 +149,26 @@
     var vVasc = m.vVasc != null ? m.vVasc : 0;
     var vHeart = m.vHeart != null ? m.vHeart : 0;
     var ecmoTerm = qecmo * c.casRas;
+    // 大動脈内バルーンパンピングの項（mL）。体動脈の圧は (血液の容量 ＋ バルーンの体積)/cas で
+    // 決まるので、平均の血液量は cas·平均圧 − バルーンの体積の平均になる。
+    var iabpTerm = (m.iabp != null ? m.iabp : 0);
+    var vEff = vVasc + iabpTerm;            // 式の左辺に立つ「見かけの血管内容量」
     var pit = m.pit, lap = m.lap, raPos = m.raPos;
     var raf = raPosFn(m);
 
     var out = {
       Cs: c.Cs, Cp: c.Cp, Ws: c.Ws, Wp: c.Wp, W: c.W, Gs: c.Gs, Gp: c.Gp,
       rapEff: c.rapEff, Vvasc: vVasc, Vheart: vHeart, pit: pit, ecmoTerm: ecmoTerm,
+      iabpTerm: iabpTerm,
       // 平面の式の残差（mL）。0 に近いほど式が成り立っている。
-      residual: vVasc - (c.Cs * raPos + c.Cp * (lap - pit) + coMls * c.W + ecmoTerm),
+      residual: vEff - (c.Cs * raPos + c.Cp * (lap - pit) + coMls * c.W + ecmoTerm),
+      // この周期平均で平面の式が成り立つ状態か（どこかの部屋が空に近いと崩れる）
+      valid: m.planeValid !== false, gated: !!m.gated,
+      vMin: m.vMin != null ? m.vMin : null,
       raPosOf: raf,
       // 平均右房圧 rap・平均左房圧 lap のときに平面が示す流量（L/分）
       co: function (rap, lapArg) {
-        var q = (vVasc - ecmoTerm - c.Cs * raf(rap) - c.Cp * (lapArg - pit)) / c.W;
+        var q = (vEff - ecmoTerm - c.Cs * raf(rap) - c.Cp * (lapArg - pit)) / c.W;
         return q * MLS_TO_LPM;
       },
       // 流量と左房圧から右房圧を逆算する（表示用）。見つからなければ null。
@@ -160,7 +176,7 @@
         var want = coLpm / MLS_TO_LPM;
         var lo = -20, hi = 60, i, mid;
         var f = function (r) {
-          return (vVasc - ecmoTerm - c.Cs * raf(r) - c.Cp * (lapArg - pit)) / c.W - want;
+          return (vEff - ecmoTerm - c.Cs * raf(r) - c.Cp * (lapArg - pit)) / c.W - want;
         };
         if (f(lo) < 0 || f(hi) > 0) return null;
         for (i = 0; i < 60; i++) { mid = (lo + hi) / 2; if (f(mid) > 0) lo = mid; else hi = mid; }
@@ -208,7 +224,8 @@
     var e = m.sim.e;
     var c = coefficients(e, m);
     var pred = c.Cs * m.raPos + c.Cp * (m.lap - m.pit) + m.qMean.pul * c.W + m.qecmo * c.casRas;
-    return { residual: m.vVasc - pred, mean: m, coef: c, predicted: pred };
+    var vEff = m.vVasc + (m.iabp || 0);
+    return { residual: vEff - pred, mean: m, coef: c, predicted: pred, valid: m.planeValid !== false };
   }
 
   // ------------------------------------------------------------ 統合心拍出量曲線
@@ -246,9 +263,26 @@
    * 負荷血液量だけを変えて各点の定常状態を求める。
    * state：Sim か snapshot（Worker から呼ぶときは snapshot）。
    * opts: { deltas, dt, maxBeats, tol, trace } */
+  function now() {
+    return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  }
+
   function sweep(state, opts) {
+    var it = sweepSteps(state, opts);
+    while (!it.done) it.next();
+    return { points: it.points, ms: it.ms, beats: it.beats, base: it.base, vu: it.vu };
+  }
+
+  /* 掃引を 1 点ずつ進められる入口（第 1 版の F15）。
+   * Worker が使えない環境で、画面を止めずに小分けに計算するために使う。
+   *   var it = HemoEq.sweepSteps(sim);
+   *   function tick() { it.next(); draw(it.points); if (!it.done) requestAnimationFrame(tick); }
+   * 進める順番・刻み・判定は `sweep` とまったく同じなので、最後まで回せば結果も同じ。
+   *   it.total（点の数）、it.doneCount（終わった数）、it.points（いままでに得た点）、
+   *   it.done（終わったか）、it.ms（かかった時間）、it.base、it.vu */
+  function sweepSteps(state, opts) {
     opts = opts || {};
-    var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    var t0 = now(), elapsed = 0;
     var src = (state && state.V && state.step) ? state : Sim.fromSnapshot(state);
     var e = src.e;
     var fixed = {}, k;
@@ -256,7 +290,8 @@
     fixed.reflex = 0;                       // 反射は切る（薬の上乗せは e に含まれている）
     var seed0 = {
       p: fixed, mods: {}, V: Array.prototype.slice.call(src.V), VL: src.VL,
-      tc: src.tc, tResp: src.tResp, s: 0, mapEma: src.mapEma, seed: src.rngSeed
+      tc: src.tc, tResp: src.tResp, s: 0, mapEma: src.mapEma, seed: src.rngSeed,
+      T: src.T, rngA: src.rngA
     };
     var c = Sim.fromSnapshot(seed0);
     c.trace = !!opts.trace;
@@ -267,37 +302,108 @@
     var tol = opts.tol || 0.004;
     var base = e.tbv;
     var zero = nearestIndex(deltas, 0);
-
-    // まず現在（dv ≒ 0）で落ち着かせ、そこから上下へ順に進める（前の点から続けるので速い）
     var pts = new Array(deltas.length);
-    c.p.tbv = base + deltas[zero];
-    c.e = c.effective();
-    c.settle(maxBeats, dt, tol);
-    pts[zero] = readPoint(c, deltas[zero]);
-    var mid = c.snapshot();
+    // まず現在（dv ≒ 0）、次に増やす向き、そのあと差 0 の状態に戻して減らす向き
+    var order = [zero], i;
+    for (i = zero + 1; i < deltas.length; i++) order.push(i);
+    for (i = zero - 1; i >= 0; i--) order.push(i);
+    var firstDown = zero > 0 ? zero - 1 : -1;
+    var mid = null, idx = 0;
+    var chunkMs = opts.chunkMs != null ? opts.chunkMs : 30;   // 1 回の next() の目安（ミリ秒）
+    var cur = null;        // いま落ち着かせている点の途中経過
 
-    var i;
-    for (i = zero + 1; i < deltas.length; i++) {
-      c.p.tbv = base + deltas[i];
-      if (c.p.tbv - c.p.vu < SBV_FLOOR) { pts[i] = null; continue; }
+    /* 1 点ぶんの落ち着かせを、Sim.settle とまったく同じ手順で小分けに進める
+     * （同じ刻み・同じ判定なので、最後まで回せば sweep と同じ結果になる）。 */
+    function startPoint() {
+      var j = order[idx];
+      if (j === firstDown && mid) { c = Sim.fromSnapshot(mid, !!opts.trace); }
+      c.p.tbv = base + deltas[j];
+      if (c.p.tbv - c.p.vu < SBV_FLOOR) {
+        pts[j] = null;                    // 負荷血液量が下限を割る点は飛ばす
+        return null;
+      }
       c.e = c.effective();
-      c.settle(maxBeats, dt, tol);
-      pts[i] = readPoint(c, deltas[i]);
-    }
-    c = Sim.fromSnapshot(mid);
-    c.trace = !!opts.trace;
-    for (i = zero - 1; i >= 0; i--) {
-      c.p.tbv = base + deltas[i];
-      if (c.p.tbv - c.p.vu < SBV_FLOOR) { pts[i] = null; continue; }
-      c.e = c.effective();
-      c.settle(maxBeats, dt, tol);
-      pts[i] = readPoint(c, deltas[i]);
+      return {
+        j: j, prev: -1, stable: 0, start: c.beatCount, guard: 0,
+        nc: c.cycleCount, drift: Infinity, converged: false,
+        maxSteps: Math.ceil(maxBeats * 3.2 / dt)
+      };
     }
 
-    var out = [];
-    for (i = 0; i < pts.length; i++) if (pts[i]) out.push(pts[i]);
-    var t1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-    return { points: out, ms: t1 - t0, base: base, vu: e.vu };
+    /* 1 拍ぶん（または周期の区切り・打ち切りまで）進める。その点が終わったら true を返す。
+     * 落ち着いたかどうかの判定は周期の区切りでだけ行う（Sim.settle と同じ）。
+     * 拍の切れ目で呼び出し元へ戻るので、呼び出し 1 回の時間を短くできる
+     * （陽圧換気では 1 呼吸周期が 5 秒あり、周期の区切りまで進めると 1 回が長くなるため）。 */
+    function advanceCycle(st) {
+      var b0 = c.beatCount;
+      while (c.beatCount - st.start < maxBeats && st.guard++ < st.maxSteps) {
+        c.step(dt);
+        if (c.cycleCount !== st.nc) {
+          st.nc = c.cycleCount;
+          var co = c.cycle.co;
+          if (st.prev >= 0) st.drift = Math.abs(co - st.prev);
+          if (st.prev >= 0 && st.drift < tol * Math.max(co, 0.5)) st.stable++; else st.stable = 0;
+          st.prev = co;
+          if (st.stable >= 3) { st.converged = true; return true; }
+          return false;
+        }
+        if (c.beatCount !== b0) return false;      // 拍の切れ目でいったん返す
+      }
+      return true;
+    }
+
+    function finishPoint(st) {
+      api.beats += c.beatCount - st.start;    // 進めた拍の総数（時間に左右されない負荷の目安）
+      c.settleInfo = {
+        converged: st.converged, beats: c.beatCount - st.start,
+        drift: isFinite(st.drift) ? st.drift : null, tol: tol
+      };
+      pts[st.j] = readPoint(c, deltas[st.j]);
+    }
+
+    function collect() {
+      var out = [];
+      for (var q = 0; q < pts.length; q++) if (pts[q]) out.push(pts[q]);
+      api.points = out;
+      api.doneCount = idx;
+    }
+
+    var api = {
+      total: order.length, doneCount: 0, done: order.length === 0,
+      points: [], ms: 0, beats: 0, base: base, vu: e.vu, deltas: deltas,
+      /* 続きを少しだけ進める。1 回の呼び出しは chunkMs（既定 30 ミリ秒）を目安に返る
+       * （1 周期ぶんは必ず進めるので、重い条件では目安を超えることがある）。 */
+      next: function () {
+        if (api.done) return api;
+        var t1 = now();
+        do {
+          if (!cur) {
+            cur = startPoint();
+            if (!cur) {                    // 飛ばす点
+              idx++;
+              if (order[idx - 1] === zero) mid = c.snapshot();
+              collect();
+              if (idx >= order.length) { api.done = true; }
+              continue;
+            }
+          }
+          if (advanceCycle(cur)) {
+            finishPoint(cur);
+            idx++;
+            if (cur.j === zero) mid = c.snapshot();
+            cur = null;
+            collect();
+            if (idx >= order.length) api.done = true;
+          }
+        } while (!api.done && now() - t1 < chunkMs);
+        collect();
+        elapsed += now() - t1;
+        api.ms = elapsed;
+        if (api.done) api.ms = now() - t0;
+        return api;
+      }
+    };
+    return api;
   }
 
   function nearestIndex(arr, x) {
@@ -367,9 +473,16 @@
   // ------------------------------------------------------------ 古典的な図
 
   /* 古典的な循環平衡（右房圧と流量の 2 次元）。
-   * 静脈還流曲線：体循環だけの平均充満圧 pmsfSys から、
-   *   還流量 ＝ (pmsfSys − raPos(右房圧)) / 静脈還流抵抗
-   * 右房圧が 0 より下がると大静脈がつぶれるので頭打ちになる。 */
+   *
+   * 静脈還流曲線は、**静脈還流平面をいまの左房圧で切った線**として作る
+   *   vr(rap) ＝ surface.co(rap, いまの左房圧)
+   * これなら、補助循環（静脈脱血・動脈送血）・陽圧換気・出血・バルーンのどの条件でも、
+   * 曲線が必ずいまの平衡点（右房圧, 心拍出量）を通る（第 1 版の F07・独立検証 F2）。
+   * 体循環だけの式で別に作ると、送血のぶんや肺への血液の移動でずれる（最大 1.1 L/分）。
+   *
+   * 注記用に、体循環だけの古典的な式も `vrSys` として返す：
+   *   vrSys(rap) ＝ (pmsfSys − raPos(rap)) / 静脈還流抵抗
+   * こちらは「体循環を流れる量」を表すので、補助循環があると心拍出量とは一致しない。 */
   function guyton2d(sim, mean) {
     var e = sim.e, m = mean || sim.cycle;
     if (!m) return null;
@@ -377,12 +490,22 @@
     var pmsf = vSys / (e.cas + e.cvs);
     var rvr = e.rvs + e.ras * e.cas / (e.cas + e.cvs);
     var raf = raPosFn(m);
-    var vr = function (rap) { return (pmsf - raf(rap)) / rvr * MLS_TO_LPM; };
+    var surf = surface(sim, m);
+    var lap = m.lap;
+    var vr = function (rap) { return surf.co(rap, lap); };
+    var vrSys = function (rap) { return (pmsf - raf(rap)) / rvr * MLS_TO_LPM; };
     var pts = [], r;
-    for (r = -8; r <= 24.001; r += 0.5) pts.push({ rap: r, vr: Math.max(vr(r), 0) });
+    for (r = -8; r <= 24.001; r += 0.5) pts.push({ rap: r, vr: Math.max(vr(r), 0), vrSys: Math.max(vrSys(r), 0) });
+    // 曲線が流量 0 と交わる右房圧（この図での「平均充満圧」に当たる点）
+    var zero = surf.rapOf(0, lap);
     return {
       pmsfSys: pmsf, rvr: rvr, plateau: vr(-8),
-      vr: vr, points: pts, raPosOf: raf
+      pmsfPlane: zero != null ? zero : pmsf,
+      lap: lap, surface: surf,
+      // この図で曲線と比べるべき流量（L/分）＝ 心臓と肺を通る流量
+      coCompare: m.co != null ? m.co : 0,
+      vr: vr, vrSys: vrSys, points: pts, raPosOf: raf,
+      valid: surf.valid
     };
   }
 
@@ -393,6 +516,7 @@
     point: point,
     residual: residual,
     sweep: sweep,
+    sweepSteps: sweepSteps,
     intersect: intersect,
     distanceToCurve: distanceToCurve,
     guyton2d: guyton2d,

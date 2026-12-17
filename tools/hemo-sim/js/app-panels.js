@@ -158,6 +158,8 @@
         b.setAttribute('aria-pressed', String(state[c.id] === o.value));
         b.onclick = function () {
           state[c.id] = o.value;
+          // すでに選ばれている値をもう一度押したときも図に知らせる（押した回数。3 次元の図の「その向きへ戻す」に使う）
+          state[c.id + 'Tap'] = (state[c.id + 'Tap'] || 0) + 1;
           Array.prototype.forEach.call(seg.children, function (x) { x.setAttribute('aria-pressed', String(x === b)); });
           ui.draw(true);
         };
@@ -170,6 +172,7 @@
     btn.setAttribute('aria-pressed', String(!!state[c.id]));
     btn.onclick = function () {
       state[c.id] = !state[c.id];
+      state[c.id + 'Tap'] = (state[c.id + 'Tap'] || 0) + 1;
       btn.setAttribute('aria-pressed', String(!!state[c.id]));
       ui.draw(true);
     };
@@ -390,20 +393,44 @@
     ui.draw(true);
   }
 
+  /* 図の読み方：js/content/help.js の HemoContent.readings[図のid] を正とし、
+   * そこに無い図だけ、図のモジュールの reading を使う。 */
+  function readingOf(def) {
+    var c = ui.data && ui.data.readings ? ui.data.readings() : {};
+    return c[def.id] || def.reading || {};
+  }
+
   function openReading(def) {
-    var r = def.reading || {};
+    var r = readingOf(def);
     ui.shell.openDialog({
       title: def.name + '：この図の読み方',
       build: function (body) {
+        function list(title, items) {
+          if (!items || !items.length) return;
+          body.appendChild(el('h3', null, title));
+          var ul = el('ul', 'reading-list');
+          items.forEach(function (t) { ul.appendChild(el('li', null, typeof t === 'string' ? t : (t.text || ''))); });
+          body.appendChild(ul);
+        }
         body.appendChild(el('h3', null, 'やさしい説明'));
-        body.appendChild(el('p', null, r.simple || '（文言はこれから入ります）'));
+        body.appendChild(el('p', null, r.simple || '（この図の読み方は、これから入ります）'));
         body.appendChild(el('h3', null, '正確な説明'));
-        body.appendChild(el('p', null, r.precise || '（文言はこれから入ります）'));
-        if (r.axes) {
+        body.appendChild(el('p', null, r.precise || '（これから入ります）'));
+        if (r.axes && r.axes.length) {
           body.appendChild(el('h3', null, '軸と線'));
           var dl = el('dl');
           r.axes.forEach(function (a) { dl.appendChild(el('dt', null, a.name)); dl.appendChild(el('dd', null, a.text)); });
           body.appendChild(dl);
+        }
+        list('見どころ', r.points);
+        list('この図の限界', r.limits);
+        if (r.sources && r.sources.length) {
+          var p = ui.controls.sourceLinks(r.sources);
+          if (p) body.appendChild(p);
+          var more = el('button', 'btn small quiet', 'この図の出典を一覧で見る');
+          more.type = 'button';
+          more.onclick = function () { ui.shell.openReferences(r.sources); };
+          body.appendChild(more);
         }
       }
     });

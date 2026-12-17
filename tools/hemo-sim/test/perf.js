@@ -4,15 +4,21 @@ module.exports = function (t, u) {
   var Sim = u.Sim, Eq = u.Eq, D = Sim.DEFAULTS;
 
   t.section('進める速さ');
+  /* 絶対時間の上限は「ほかに重い処理が同時に走っていない」前提の目安。
+   * 同じ計算を 3 回測って、いちばん速かった回で判定する（ほかの処理の影響を受けにくくするため）。 */
   function timeAdvance(label, params, trace) {
     var s = new Sim(params);
     s.trace = trace;
     s.settle(20);                       // 計測前に温めておく
-    var t0 = Date.now();
-    s.advance(10, 0.001);
-    var ms = Date.now() - t0;
-    t.log(label + '：10 秒ぶんの計算に ' + ms + ' ミリ秒');
-    return ms;
+    var ms = [], i, t0;
+    for (i = 0; i < 3; i++) {
+      t0 = Date.now();
+      s.advance(10, 0.001);
+      ms.push(Date.now() - t0);
+    }
+    var best = Math.min.apply(null, ms);
+    t.log(label + '：10 秒ぶんの計算に ' + ms.join(' / ') + ' ミリ秒（いちばん速い回 ' + best + '）');
+    return best;
   }
   var msTrace = timeAdvance('時系列の記録あり（画面で使う設定）', {}, true);
   var msPlain = timeAdvance('時系列の記録なし（掃引で使う設定）', {}, false);
@@ -27,6 +33,9 @@ module.exports = function (t, u) {
     ['左心不全', { eesLv: D.eesLv * 0.3 }],
     ['出血', { tbv: 4200 }],
     ['陽圧換気', { vent: 'ppv' }],
+    ['陽圧換気＋PEEP 12', { vent: 'ppv', peepCm: 12 }],
+    ['自発呼吸', { vent: 'spont' }],
+    ['自発呼吸＋CPAP 8', { vent: 'spont', peepCm: 8 }],
     ['頻脈 150', { hr: 150 }]
   ];
   var worst = 0;
@@ -47,12 +56,13 @@ module.exports = function (t, u) {
   // 測定の揺れを見込んで 1500 ミリ秒にしてある（別スレッドで走らせる前提）。
   t.ok(worst < 1500, '掃引 1 回が 1500 ミリ秒未満（別スレッドで走らせる前提。' + worst.toFixed(0) + ' ミリ秒）');
 
-  // 前の点から続けて計算する効果（毎回まっさらから計算した場合との比較）
+  /* 前の点から続けて計算する効果。
+   * 時間どうしで比べると、ほかの処理が同時に走っているときに判定が変わるので、
+   * 「進めた拍の総数」で比べる（負荷に左右されない量。B8 の依頼）。 */
   var sb = u.settled({}, null, 160, 0.0008);
   var warm = Eq.sweep(sb, {});
-  warm = Eq.sweep(sb, {}).ms < warm.ms ? Eq.sweep(sb, {}) : warm;   // 速いほうを採る
   var t0 = Date.now();
-  var cold = [];
+  var cold = [], coldBeats = 0;
   // 比べる相手は、掃引と同じ刻み（いまの負荷血液量から作る 11 点）を
   // 毎回まっさらな Sim から計算した場合。
   Eq.defaultDeltas(sb.e).forEach(function (dv) {
@@ -62,11 +72,14 @@ module.exports = function (t, u) {
     if (c.p.tbv - c.p.vu < 300) return;
     c.e = c.effective();
     c.settle(60, 0.002, 0.004);
+    coldBeats += c.beatCount;
     cold.push(c.cycle.co);
   });
   var coldMs = Date.now() - t0;
-  t.log('前の点から続ける ' + warm.ms.toFixed(0) + ' ミリ秒 / 毎回まっさらから ' + coldMs + ' ミリ秒');
-  t.ok(warm.ms < coldMs, '前の点から続けて計算するほうが速い');
+  t.log('前の点から続ける ' + warm.beats + ' 拍（' + warm.ms.toFixed(0) +
+    ' ミリ秒）/ 毎回まっさらから ' + coldBeats + ' 拍（' + coldMs + ' ミリ秒）');
+  t.ok(warm.beats < coldBeats,
+    '前の点から続けて計算するほうが、進める拍が少なくて済む（' + warm.beats + ' 対 ' + coldBeats + ' 拍）');
 
   t.section('再現性');
   function fingerprint(params, mods, seconds) {

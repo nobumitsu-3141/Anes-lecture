@@ -48,7 +48,7 @@
   --s-vr: #009E73;            /* 静脈還流（平面・曲線）＝青緑 */
   --s-co: #D55E00;            /* 統合心拍出量曲線＝朱 */
   --s-eq: #101922;            /* 平衡点＝濃い黒 */
-  --s-aux: #6E7E8D;           /* 補助線（圧容量関係など） */
+  --s-aux: #6E7E8D;           /* 補助線（圧容積関係など） */
   --s-air: #7A6A98;           /* 気道内圧・胸腔内圧 */
   --s-a: #CC79A7;             /* 記録 A ＝赤紫（破線） */
   --s-b: #5E8C31;             /* 記録 B ＝緑（一点鎖線） */
@@ -296,9 +296,10 @@ svg { display: block; }
   position: relative;
   z-index: 20;
 }
-.brand { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; flex: 0 1 auto; }
+.brand { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; flex: 0 1 auto; overflow: hidden; }
 .brand h1 { font-size: var(--fs-5); letter-spacing: .02em; white-space: nowrap; }
 .brand .state {
+  flex: 0 1 auto;
   font-size: var(--fs-2);
   color: var(--ink-2);
   background: var(--surface-2);
@@ -430,6 +431,30 @@ svg { display: block; }
 .tile-sub { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tile-diff { display: inline-flex; align-items: center; gap: 3px; color: var(--ink); font-weight: 600; margin-left: auto; }
 .tile.out .tile-val { color: var(--danger); }
+
+/* 4.2.1 知らせの帯（反射・変化の途中・計算からの知らせ） */
+.statusbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  padding: 3px var(--sp-4);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+.status-chip {
+  font-size: var(--fs-1);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 var(--sp-2);
+  white-space: nowrap;
+}
+.status-chip.reflex { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.status-chip.reflex-part { color: var(--ink); font-variant-numeric: tabular-nums; }
+.status-chip.moving { color: var(--caution); border-color: var(--caution); }
+.status-chip.warn { color: var(--danger); border-color: var(--danger); background: var(--danger-bg); }
 
 /* 4.3 作業の面（図の舞台＋操作の欄） */
 .work {
@@ -651,6 +676,181 @@ svg { display: block; }
 .check input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
 
 .pills { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+
+/* ---- 内容から作る一覧（病態・介入・症例） ---- */
+
+/* いま効いている介入（タブを切り替えても見える） */
+.active-mods {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--line);
+  flex: 0 0 auto;
+  max-height: 25%;
+  overflow: auto;
+}
+.active-lab { font-size: var(--fs-1); color: var(--accent); font-weight: 600; letter-spacing: .04em; }
+.active-items { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.active-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-2);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 1px 2px 1px 10px;
+  max-width: 100%;
+}
+.active-tag.bolus { border-style: dashed; border-color: var(--line-strong); padding-right: 10px; }
+.active-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.active-tag .btn.small { min-height: 22px; font-size: var(--fs-1); padding: 0 6px; border-radius: 999px; }
+
+/* さがす欄 */
+.filter input, .dialog-search input {
+  font: inherit;
+  font-size: var(--fs-3);
+  width: 100%;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  min-height: var(--h-ctl);
+  padding: 2px var(--sp-3);
+}
+.filter input:focus, .dialog-search input:focus { border-color: var(--accent); }
+.dialog-search { display: flex; align-items: center; gap: var(--sp-2); }
+.dialog-search .hint { font-size: var(--fs-2); color: var(--ink-3); white-space: nowrap; }
+
+.picker { display: flex; flex-direction: column; gap: var(--sp-2); }
+.picker .knob-group.group > .inner { gap: var(--sp-2); padding-top: 2px; }
+
+/* 病態・介入の 1 件 */
+.card {
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--line);
+  border-radius: 0 var(--r-ctl) var(--r-ctl) 0;
+  background: var(--surface);
+  padding: var(--sp-2) var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.card.on { border-left-color: var(--accent); background: var(--accent-soft); }
+.card-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.card-pick { flex: 1 1 auto; justify-content: flex-start; text-align: left; white-space: normal; }
+.card .count { font-size: var(--fs-2); font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; }
+.card-sum, .card-note, .card-caution, .card-assume { font-size: var(--fs-2); color: var(--ink-2); line-height: 1.45; }
+.card-note { color: var(--ink); }
+.card-caution { color: var(--caution); }
+.card-assume { color: var(--ink-3); }
+.card-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+.level-row { display: flex; align-items: center; gap: var(--sp-2); }
+.level-lab { font-size: var(--fs-2); color: var(--ink-2); }
+
+/* 向きの札 */
+.chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--fs-1);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 var(--sp-2);
+  color: var(--ink-2);
+  background: var(--surface);
+}
+.chip-dir { font-weight: 700; }
+.chip.dir-up { color: var(--danger); border-color: var(--danger); }
+.chip.dir-down { color: var(--accent); border-color: var(--accent); }
+
+/* 見てほしい図 */
+.looks { display: flex; flex-direction: column; gap: var(--sp-1); }
+.look { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; }
+.look-text { font-size: var(--fs-2); color: var(--ink-2); flex: 1 1 10em; min-width: 0; }
+
+.sources { font-size: var(--fs-1); color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.sources-lab { letter-spacing: .04em; }
+.sources a, .ref-title { color: var(--accent); }
+
+/* 症例でたどる */
+.case-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.case-head { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.case-title { font-size: var(--fs-4); font-weight: 600; }
+.case-min { font-size: var(--fs-1); color: var(--ink-3); white-space: nowrap; }
+.case-tools { display: flex; gap: var(--sp-1); }
+.case-dots { display: flex; gap: 4px; align-items: center; }
+.case-dots .dot { width: 100%; height: 4px; border-radius: 2px; background: var(--line); flex: 1 1 0; }
+.case-dots .dot.done { background: var(--accent); opacity: .5; }
+.case-dots .dot.now { background: var(--accent); }
+.case-step { gap: var(--sp-2); }
+.case-step-title { font-size: var(--fs-4); }
+.case-say { font-size: var(--fs-3); line-height: 1.6; }
+.case-ask { font-size: var(--fs-3); display: flex; flex-direction: column; gap: 2px; border-left: 2px solid var(--accent); padding-left: var(--sp-2); }
+.ask-lab { font-size: var(--fs-1); color: var(--accent); font-weight: 600; letter-spacing: .04em; }
+.case-wrap { font-size: var(--fs-3); color: var(--ink-2); border-top: 1px solid var(--line-soft); padding-top: var(--sp-2); }
+.case-nav { display: flex; gap: var(--sp-2); justify-content: space-between; }
+.takeaways { margin: 0; padding-left: 1.2em; font-size: var(--fs-3); display: flex; flex-direction: column; gap: var(--sp-1); }
+table.grid.watch td.diff.up { color: var(--danger); }
+table.grid.watch td.diff.down { color: var(--accent); }
+
+/* 用語の「?」と、表の項目名から用語を引く */
+.term-btn {
+  font: inherit;
+  font-size: var(--fs-1);
+  line-height: 1;
+  width: 18px; height: 18px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  padding: 0;
+}
+.term-btn:hover { color: var(--accent); border-color: var(--accent); }
+.lab-wrap { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.lab-wrap label, .lab-wrap .lab { min-width: 0; }
+.row-term {
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dotted var(--line-strong);
+  padding: 0;
+  cursor: help;
+}
+.row-term:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.tile-lab.as-term { font: inherit; font-size: var(--fs-1); color: var(--ink-3); background: transparent; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.tile-lab.as-term:hover { color: var(--accent); }
+table.grid tr.group-row th { font-size: var(--fs-2); color: var(--ink); background: var(--surface-2); letter-spacing: .04em; }
+
+/* 用語集・出典のダイアログ */
+.dialog-body dl.gloss dt { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; }
+.gloss-term { font-weight: 600; }
+.gloss-en { font-size: var(--fs-2); color: var(--ink-3); font-weight: 400; }
+.gloss-see { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); }
+.gloss-see-lab { font-size: var(--fs-1); color: var(--ink-3); }
+.reading-list { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-3); }
+.ref-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.ref { display: flex; flex-direction: column; gap: 2px; border-left: 2px solid var(--line-soft); padding-left: var(--sp-3); }
+.ref.focus { border-left-color: var(--accent); }
+.ref-head { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; }
+.ref-authors { font-size: var(--fs-3); color: var(--ink); }
+.ref-level { font-size: var(--fs-1); border: 1px solid var(--line); border-radius: 999px; padding: 0 var(--sp-2); color: var(--ink-3); }
+.ref-level.lv-本文 { color: var(--good); border-color: var(--good); }
+.ref-level.lv-抄録 { color: var(--accent); border-color: var(--accent); }
+.ref-level.lv-二次 { color: var(--caution); border-color: var(--caution); }
+.ref-title { font-size: var(--fs-3); }
+.ref-journal, .ref-supports { font-size: var(--fs-2); color: var(--ink-2); }
 .panel-note, .note {
   font-size: var(--fs-2);
   color: var(--ink-2);
@@ -683,6 +883,11 @@ svg { display: block; }
 .drawer-body { overflow: auto; padding: 0 var(--sp-4) var(--sp-4); }
 .drawer[data-open="false"] .drawer-body { display: none; }
 /* 画面の高さが足りないとき、引き出しを開いているあいだは 4 枚のうち上の 2 枚だけを出す（図が潰れないように） */
+@media (min-width: 1024px) and (max-height: 820px) {
+  .stage { padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); gap: var(--sp-1); }
+  .panels { gap: var(--sp-2); }
+  .statusbar { padding: 2px var(--sp-3); }
+}
 @media (min-width: 1024px) and (max-height: 1100px) {
   body.drawer-open .panels[data-layout="4"] { grid-template-rows: minmax(150px, 1fr); }
   body.drawer-open .panels[data-layout="4"] .panel:nth-child(n+3) { display: none; }
@@ -703,6 +908,9 @@ table.grid tbody tr:hover { background: var(--surface-2); }
 table.grid.fixed3 { table-layout: fixed; }
 table.grid.fixed3 td:nth-child(2) { width: 7.5em; }
 table.grid.fixed3 td:nth-child(3) { width: 7.5em; }
+/* 操作の欄は幅が狭いので、値と単位の列を詰める（項目名が 2 段に折り返さないように） */
+.control-body table.grid.fixed3 td:nth-child(2) { width: 5em; }
+.control-body table.grid.fixed3 td:nth-child(3) { width: 4em; }
 .col2 { columns: 2 300px; column-gap: var(--sp-6); }
 .col2 table.grid { break-inside: avoid; }
 .table-scroll { overflow-x: auto; }
@@ -715,6 +923,17 @@ table.grid.compare td.now { font-weight: 600; }
 .snap-head { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); color: var(--ink); }
 .snap-label { font-weight: 400; color: var(--ink-3); font-size: var(--fs-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table.grid.compare th .btn { margin-top: 2px; }
+
+/* 入れ子の折りたたみ（くわしい設定） */
+.knob-group .knob-group.sub { background: transparent; border-style: dashed; }
+.knob-group .knob-group.sub > summary { font-size: var(--fs-2); color: var(--ink-3); padding: 4px var(--sp-2); }
+.knob-group .knob-group.sub > .inner { padding: 0 var(--sp-2) var(--sp-2); }
+
+/* 図を 4 枚並べるときは、見出しを詰めて図の高さを稼ぐ */
+.panels[data-layout="4"] .panel-head { min-height: 28px; padding: 2px var(--sp-1) 2px var(--sp-2); }
+.panels[data-layout="4"] .panel-head .pick { font-size: var(--fs-2); padding: 1px 2px; min-width: 4em; }
+.panels[data-layout="4"] .panel-head .btn.small { min-height: 22px; }
+.panels[data-layout="4"] .panel-head .opts .btn.small { font-size: var(--fs-1); padding: 0 5px; }
 
 /* ============================================================
    5. 覆い（ダイアログ、報せ）
@@ -822,6 +1041,12 @@ body.lecture .tile-lab, body.lecture .tile-foot { font-size: var(--fs-2); }
 }
 @media (max-width: 1500px) {
   .controls { flex-basis: 352px; width: 352px; }
+  /* 題名・状態の名前・曲線の知らせを合わせた幅を抑える（上の帯を 1 段に保つ。全文は title と読み上げで伝わる） */
+  .brand { max-width: 320px; }
+  .brand .state { max-width: 20ch; }
+}
+@media (max-width: 1360px) {
+  .brand { max-width: 270px; }
 }
 @media (max-width: 1360px) {
   :root { --fs-num: 23px; }

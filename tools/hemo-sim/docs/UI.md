@@ -12,7 +12,7 @@ js/sim.js          計算の本体（HemoSim）。js/equilibrium.js（HemoEq）�
 js/plot-kit.js     2 次元の図の共通部品
 js/app.js          画面の中心：状態（store）、図の登録、HemoApp（外への約束）、描画の繰り返し、起動
 js/app-engine.js   計算に触る薄い層（engine）。sim の形を知っているのはここだけ。外の計算（HemoSim・HemoEq・HemoO2）を探すのもここだけ
-js/app-data.js     定義のデータ（つまみ・病態・介入・血液量・数値の帯・すべての数値の表・入力の枠・使い方）
+js/app-data.js     内容（js/content/*.js）の読み出しと控え、数値の帯・すべての数値の表・入力の枠
 js/app-shell.js    画面の殻（ダイアログ、報せ、その他のメニュー、画像で保存、配色と好み、数値の帯、上の帯、引き出し、ページ全体のキー）
 js/app-panels.js   図の舞台（パネル、env、ポインター・キー操作の受け渡し、毎コマの描画）
 js/app-controls.js 操作の欄の中身（つまみ、病態と介入、症例、数値から始める、酸素）
@@ -46,7 +46,7 @@ js/sim.js → js/equilibrium.js → js/oxygen.js → js/patient.js
 ```js
 HemoApp.registerView({
   id: 'lv-loop',            // 一意。パネルの記憶と、仕様 6 章の id に合わせる
-  name: '圧容量ループ',      // パネルの見出しに出る名前
+  name: '圧容積ループ',      // パネルの見出しに出る名前
   group: '心室',            // 見出しの選択肢のまとまり
   kind: 'canvas',           // 'canvas'（既定）か 'dom'
   controls: [ ... ],        // 図ごとの小さな操作（2 章）
@@ -58,7 +58,7 @@ HemoApp.registerView({
 ```
 
 戻り値はない。同じ `id` を二重に登録しても、あとの登録は無視される。
-`js/views/placeholder.js` には、まだ無い図（`guyton2d`、`wiggers`、`schematic`、`trends`、`oxygen`。`eq3d` も登録してあるが、本物が入ったので置き換わる）が `placeholder: true` 付きの「準備中」として登録してある。
+`js/views/placeholder.js` には「準備中」の図が `placeholder: true` 付きで登録してある（いまは 8 つとも本物が入ったので、どれも使われない）。
 本物を同じ `id` で登録すると、**読み込みの順に関係なく本物に置き換わる**（`placeholder.js` より前でも後でもよい。`placeholder.js` を書き換える必要はない）。
 画面の組み立てのあとに登録しても、パネルの選択肢と表示が自動で更新される。
 
@@ -157,14 +157,14 @@ CSS のトークンから読み取った値が入る。テーマを切り替え�
 | `vr` | 静脈還流の平面・曲線（青緑） | `--s-vr` |
 | `co` | 統合心拍出量曲線（朱） | `--s-co` |
 | `eq` | 平衡点（濃い黒／暗い配色では白） | `--s-eq` |
-| `aux` | 補助線（圧容量関係など） | `--s-aux` |
+| `aux` | 補助線（圧容積関係など） | `--s-aux` |
 | `air` | 気道内圧・胸腔内圧 | `--s-air` |
 | `snaps[0..2]` | 記録 A・B・C（赤紫・緑・濃い灰） | `--s-a` / `--s-b` / `--s-c` |
 | `accent` / `good` / `caution` / `danger` | 操作中・良い・注意・危険 | 同名のトークン |
 
 決まり：
 
-- **役割の色は、その役割にだけ使う。** 補助の線（圧容量関係、実効動脈エラスタンス、目安の線）に部位の色を借りない。`aux`・`ink2`・`ink3` を使う。
+- **役割の色は、その役割にだけ使う。** 補助の線（圧容積関係、実効動脈エラスタンス、目安の線）に部位の色を借りない。`aux`・`ink2`・`ink3` を使う。
 - **同じ部位の 2 本目**（大動脈と左室、肺動脈と右室）は、`lv2`・`rv2` と細い線で区別する。別の部位の色を借りない。
 - **色だけに頼らない。** 記録は線種でも区別する：A は破線、B は一点鎖線、C は点線（`PlotKit.SNAP_DASH[k]` をそのまま使う）。補助の線は細い実線にして、記録と見分けられるようにする。記録の線の端には A・B・C の文字を添えるとよい。
 - 書き出し（`env.exporting`）では白地用の濃い色（`PlotKit.paperTheme()`）が入る。
@@ -252,8 +252,12 @@ reading: {
 }
 ```
 
-パネルの見出しの「?」で、ページ内のダイアログに出る（やさしい説明 → 正確な説明の 2 段）。
-文言を `js/content/` に移すときは、`reading` にその文言を渡す形にする（構造は変えない）。
+パネルの見出しの「?」で、ページ内のダイアログに出る。
+
+**文言の出どころ**：画面はまず `HemoContent.readings[図のid]`（`js/content/help.js`）を見て、そこに無い図だけ、
+図のモジュールの `reading` を使う。内容の側の形は、上の 3 つに加えて
+`points`（見どころの配列）、`limits`（この図の限界の配列）、`sources`（出典の id の配列）も出せる。
+出典は「出典」の行にリンクで出て、「この図の出典を一覧で見る」から出典の一覧が開く。
 
 ### 図ごとの小さな操作
 
@@ -268,6 +272,17 @@ controls: [
 `value` が初期値。`segment` には `label`（読み上げ用のまとまりの名前）も付けるとよい。状態は `env.opts[id]` で読む（`store.viewOpts[図のid]` と同じもの）。
 押すと自動で描き直す。見出しに並ぶので、2〜3 個までにする。
 
+**同じ値をもう一度押したとき**：`env.opts[id]` は変わらないが、`env.opts[id + 'Tap']` が 1 増える（押した回数。初めは `undefined`）。
+すでに選ばれている見出しをもう一度押したことを知りたい図は、この数を前の描画のときの値と比べる
+（3 次元の循環平衡の「その向きへ戻す」に使っている）。`toggle` でも同じように増える。
+
+```js
+draw: function (ctx, env) {
+  var tap = env.opts.viewTap || 0;
+  if (env.pointer.lastTap !== tap) { env.pointer.lastTap = tap; resetView(); }
+}
+```
+
 ## 6. 状態の読み方（HemoApp.store）
 
 | 名前 | 中身 |
@@ -278,8 +293,10 @@ controls: [
 | `store.o2` | 酸素の需給（下の 6.4） |
 | `store.eq` | 循環平衡（下の 6.3） |
 | `store.waves` | 波形のリングバッファ |
-| `store.history` | 拍ごとの履歴 `{ i, map, sbp, dbp, co, cvp, lap, pmsf, hr, sv, do2, svo2, ppv, pit }`（最大 900 拍） |
-| `store.marks` | 操作の印 `{ beat, text }` |
+| `store.history` | 拍ごとの履歴 `{ i, t, map, sbp, dbp, co, cvp, lap, pmsf, hr, sv, do2, svo2, ppv, pit }`（最大 900 拍）。`t` は**その拍が終わった時刻**（秒。`sim.lastBeat.t`） |
+| `store.marks` | 操作の印 `{ beat, text }`（最大 200）。つまみ・酸素の入力から手を離したとき（「心拍数 → 120 /分」）、病態・介入・症例の段を当てたときに 1 つ増える |
+| `store.steady` | `{ settling, drift }`。まだ落ち着いていない（周期平均の流量が動いている）あいだ `settling` が真。数値の帯の下に「変化の途中」と出る |
+| `store.warnings` | 計算が返した知らせ（`sim.warnings` があればその写し。無ければ `null`） |
 | `store.snapshots` | 記録（8 章。最大 3 つ） |
 | `store.scenario` | `{ base, adjusted }` |
 | `store.running`, `store.speed` | 進行の状態 |
@@ -303,7 +320,7 @@ co flow sv svFwd ef edv esv rvEdv rvEsv rvSv rvEf rvEsp rvEdp
 svr pvr ea ees coupling pit pperi ppv svv pmsfSys rvr swLv swRv pva
 regAo regMv regTv ecmo lvad cao2 do2 vo2 er svo2
 lvV lvP rvV rvP     （1 拍ぶんの時系列。beat.wave の vLv・pLv・vRv・pRv と同じ配列）
-lvRel rvRel         （圧容量関係 { ees, v0, a, b }。収縮末期 P = ees (V − v0)、拡張期 P = a (exp(b (V − v0)) − 1)。
+lvRel rvRel         （圧容積関係 { ees, v0, a, b }。収縮末期 P = ees (V − v0)、拡張期 P = a (exp(b (V − v0)) − 1)。
                       どちらも胸腔内圧＋心膜の圧（pit + pperi）を足して描く）
 vent                （換気の種類 'none' | 'spont' | 'ppv'）
 beatIndex           （何拍目か）
@@ -422,37 +439,56 @@ p.done();                                                   // 必ず最後に�
 書き出し（画像で保存）のときは、同じ `draw` が `env.exporting === true`、白地のテーマ、大きさ 1280 × 900（CSS 画素、2 倍の画素で書き出す）、`fs` 19、`lw` 2.4 で呼ばれる。
 動く点など「いまこの瞬間」のものは `if (!env.exporting)` で止める。
 
-## 10. つまみ・病態・介入の定義の形式
+## 10. 内容（js/content/*.js）の読み方
 
-いまは `js/app-data.js` にある（`HemoApp._ui.data` の `KNOBS`・`PATHO`・`DRUGS`・`VOLUMES`）。`js/content/` に移すときも、この形のまま渡す。
+つまみ・病態・介入・症例は **`window.HemoContent` を正**とし、画面はそれを読んで作る
+（形は `CONTRACT_CONTENT.md` の 2〜5 章。読み出しは `js/app-data.js` の `knobs()`・`oxygenKnobs()`・
+`presets()`・`interventions()`・`scenarios()`）。
+内容がまだ無い・空のときは、`js/app-data.js` の控えのつまみで動き（画面にその旨が出る）、
+病態・介入・症例は「準備中」と出る。落ちないこと。
+
+### つまみ（`HemoContent.knobs`・`oxygenKnobs`）
 
 ```js
-// つまみ：グループ → 項目
 { name: '心臓', open: true, items: [
   { key: 'hr', lab: '心拍数', unit: '/分', min: 30, max: 200, step: 1, d: 0 },
   // k: 表示の換算（画面の値 = 内部の値 × k）。例：ras は mmHg·秒/mL → dyn·秒/cm⁵ なので k: 1333
-  { key: 'ras', lab: '体血管抵抗（細動脈）', unit: 'dyn·秒/cm⁵', min: 400, max: 3200, step: 20, d: 0, k: 1333 },
+  { key: 'ras', lab: '体血管抵抗（細動脈）', unit: 'dyn·秒/cm⁵', min: 400, max: 3200, step: 20, d: 0, k: 1333,
+    help: '体血管抵抗', desc: '短い説明', adv: false },
   { key: 'vent', type: 'segment', lab: '換気',
     options: [{ value: 'none', label: '無呼吸' }, { value: 'ppv', label: '陽圧換気' }] },
-  // segment の value は文字列でも数値でもよい（反射は 0・0.35・1 の 3 段階）
-  { key: 'reflex', type: 'segment', lab: '圧受容器反射',
-    options: [{ value: 0, label: '切' }, { value: 0.35, label: '弱い' }, { value: 1, label: '入' }] },
   { key: 'disconnect', type: 'check', lab: '回路を外す', desc: '短い説明' },
   { key: 'vt', lab: '1 回換気量', unit: 'mL', min: 200, max: 900, step: 10, d: 0, perKg: 70 }
 ] }
 ```
 
-`key` は計算（`sim.p`）のキー。**計算に無いキーは画面に出さない**（これから計算に増えるキーもあらかじめ書いておける。
-いまは `septOn`・`ts`・`ps`・`pr`・`iabp`・`reflexSet` を書いてある）。
-`d` は小数の桁数、`desc` はつまみの下に出る短い説明、`perKg` は「この体重で割った値も添える」（1 回換気量の mL/kg）。
-基準値（`Sim.DEFAULTS`）の目印と「基準へ」は自動で付く。
+`key` は計算（`sim.p`）のキー。**計算に無いキーは画面に出さない**（これから増えるキーも書いておける）。
+`d` は小数の桁数、`desc` はつまみの下の短い説明、`perKg` は mL/kg も添える、
+`help` は用語集（`HemoContent.glossary`）の `term`（あると名前の横に「?」が出る）、
+`adv: true` は「くわしい設定」として畳む。基準値（`Sim.DEFAULTS`）の目印と「基準へ」は自動で付く。
+つまみから**手を離したとき**に `store.marks` へ「心拍数 → 120 /分」の印が 1 つ入る。
 
-```js
-// 病態：基準に戻してから当てる値（画面の単位。ras・rap は dyn·秒/cm⁵、弁は 0〜100）
-{ name: '出血 1 L', set: { tbv: 4000 } }
-// 介入：いまの状態に重ねる（mul は掛け算、add は足し算）
-{ name: 'ノルアドレナリン', mul: { ras: 1.5, eesLv: 1.2 }, add: { vu: -400 } }
-```
+### 病態（`HemoContent.presets`）・介入（`HemoContent.interventions`）・症例（`HemoContent.scenarios`）
+
+形は `CONTRACT_CONTENT.md` の 3〜5 章のとおり。画面の振る舞いは次のとおり。
+
+- **病態**：`group` ごとの折りたたみ＋さがす欄。選ぶと、段階（`levels`）の切り替え、その段階の `note`、
+  `expect` の札（`key` は `store.beat` の名前、`dir` は up・down・same）、`look` の「その図を見る」ボタン、
+  `sources` のリンク、`assumptions` が出る。当てるときは**基準に戻してから** `set` → `vent` → `o2` → `mods` の順に当て、
+  そのあと「落ち着くまで進める」で定常状態まで進める（進み具合は上の帯に出る）。
+  上の帯の状態の名前は `出血（中くらい）` の形になる。
+- **介入**：`kind: 'toggle'` は入切と `levels`（少・中・多）。`kind: 'bolus'` は押すたびに 1 回ぶん効き、押した回数が出る。
+  `acts` は作用の札、`caution` は注意。いま効いている介入は、操作の欄の上の帯に出る（タブを切り替えても見える。外すボタンつき）。
+- **症例**：一覧（`title`・`minutes`・`intro`）→ 段（`title`・`say`・`ask`）。「変化を見る」で `apply` を当てて落ち着くまで進め、
+  `look` と `watch`（前 → 後、差）と `wrap` を出す。前へ戻るときは**始まりの状態から当て直す**。
+  `layout` は「この並びにする」で当てられる。最後に `takeaways` と `sources`。
+  途中でつまみを触ると「症例の設定から変わっています」と出て、「この段をやり直す」で戻せる。
+
+**値の単位**：約束どおり `set`・`add` の値は**計算の内部の単位**（`sim.p` のキー）。
+ただし換算の係数 `k` を持つキー（`ras`・`rap`・`rvs`・弁・`iabp`）だけは、値の大きさを見て
+画面の単位（dyn·秒/cm⁵、弁の 0〜100）で書かれていても取り違えないようにしてある
+（`js/app-engine.js` の `toInternalAuto`。境目は内部の既定値の `k` 倍の 1/5、弁は 1.5）。
+紛らわしいので、内容の側は**内部の単位**で書くこと。
 
 ### 数値の帯と「すべての数値」の行
 
@@ -468,7 +504,20 @@ p.done();                                                   // 必ず最後に�
   when: function (b, s) { return true; } }                                  // 偽なら枠ごと出さない
 ```
 
-値が無いときは「—」を返すこと（0 を出さない）。
+値が無いときは「—」を返すこと（0 を出さない）。`term` を書くと、項目名が押せるようになり、用語集の説明が出る。
+
+「すべての数値」の行（`ALL_ROWS`）は `{ lab, get(beat, src), unit, term, when(beat, src) }`。
+まとまりは 体循環／肺循環／左室／右室／弁／循環平衡／換気／酸素／心筋の需給。
+**計算の第 2 パスで増える項目は「値があれば出す」**（`when` が偽なら行ごと出さない。`optRow` が候補のキーを順に探す）。
+
+数値の帯の下の細い帯（`#statusBar`）には、反射が働いているときの成分（`lastBeat.reflexOut` の `hrMul`・`eesMul`・
+`rasMul`・`vuAdd` から「心拍数 ＋10%」の形で）、落ち着いていないときの「変化の途中」、
+`store.warnings`（＝`sim.warnings`）・`store.fault` の知らせが出る。
+
+第 2 パスで増えた名前のうち、画面が読んでいるもの：`lastBeat.valves.{av,mv,tv,pv}`（逆流量・逆流率・平均圧較差・順流量）、
+`eesMeasured`・`eaFwd`・`eaTotal`・`couplingFwd`、`dptiSpti`・`dpti`・`spti`・`rvSupplyDemand`・`cppRv`・`rpp`、
+`cycle.ppvValid`・`ppvReason`、`cycle.vsept`、`vent.trapped`、`sim.meanFillingPressure()`（拍の集計に `pmcf` として載せる）、
+`HemoO2.compute(..., { dptiSpti })` の `subendo`。
 
 ## 11. 「数値から始める」との約束
 

@@ -108,7 +108,105 @@
       store.marks.push({ beat: store.sim.beatCount, text: name || '基準' });
     },
 
+    /* 内容（js/content/presets.js・scenarios.js）の値は、約束では計算の内部の単位（sim.p のキー）。
+     * ただし画面の単位（体血管抵抗を dyn·秒/cm⁵ で、弁を 0〜100 で書いたもの）が来ても取り違えないよう、
+     * 換算の係数を持つキーだけは、値の大きさを見てどちらかを決める（境目は内部の既定値の k 倍の 1/5）。 */
+    toInternalAuto: function (set) {
+      var out = {}, k, conv = ui.data ? ui.data.knobK : function () { return 1; };
+      for (k in set) {
+        if (!this.has(k)) continue;
+        var v = set[k], c = conv(k);
+        if (typeof v !== 'number' || c === 1) { out[k] = v; continue; }
+        var base = this.defaults[k] * c, edge = base > 0 ? base / 5 : 1.5;   // 弁（既定 0）は 1.5 を境目にする
+        out[k] = Math.abs(v) >= edge ? v / c : v;
+      }
+      return out;
+    },
+
+    /* 病態を当てる：基準に戻してから set・vent・o2・mods を当てる（反射の設定は残す）。
+     *   one = { set, vent, o2, mods }（CONTRACT_CONTENT 3 章）、name は状態の名前 */
+    applyPresetFull: function (one, name) {
+      var p = store.sim.p, k, keepReflex = p.reflex;
+      for (k in this.defaults) p[k] = this.defaults[k];
+      store.sim.mods = {};
+      var vals = this.toInternalAuto(one.set || {}), v2 = this.toInternalAuto(one.vent || {});
+      for (k in vals) p[k] = vals[k];
+      for (k in v2) p[k] = v2[k];
+      p.reflex = keepReflex;
+      if (one.o2) this.applyOxygen(one.o2);
+      if (one.mods) for (k in one.mods) store.sim.setMod(k, one.mods[k]);
+      store.scenario.base = name || '正常';
+      store.scenario.adjusted = false;
+      store.marks.push({ beat: store.sim.beatCount, text: name || '基準' });
+    },
+
+    // 酸素の入力：{ hb: 12 }（そのまま）か { add: { hb: 1 } }（足す）
+    applyOxygen: function (o) {
+      var cur = this.oxygenInput(), k;
+      if (!o) return;
+      for (k in o) {
+        if (k === 'add' || k === 'set') continue;
+        if (fin(o[k])) cur[k] = o[k];
+      }
+      if (o.set) for (k in o.set) if (fin(o.set[k])) cur[k] = o.set[k];
+      if (o.add) for (k in o.add) if (fin(o.add[k])) cur[k] = cur[k] + o.add[k];
+      cur.hb = u.clamp(cur.hb, 1, 25);
+      cur.sao2 = u.clamp(cur.sao2, 50, 100);
+      cur.vo2 = u.clamp(cur.vo2, 20, 1500);
+      this.syncOxygen();
+      var b = store.beat, r = store.o2;
+      if (b) { b.cao2 = r.cao2; b.do2 = r.do2; b.vo2 = r.vo2; b.er = r.er; b.svo2 = r.svo2; }
+    },
+
+    /* 1 回ぶんの介入（bolus）：{ add: {キー: 量}, set: {キー: 値}, o2: {…} }。値は内部の単位。 */
+    applyBolus: function (apply, o2) {
+      var p = store.sim.p, k, add = this.toInternalAuto(apply && apply.add || {}), set = this.toInternalAuto(apply && apply.set || {});
+      for (k in add) store.sim.set(k, p[k] + add[k]);
+      for (k in set) store.sim.set(k, set[k]);
+      if (o2) this.applyOxygen(o2);
+      store.scenario.adjusted = true;
+    },
+
     resetAll: function () { this.applyPreset({}, '正常'); store.sim.p.reflex = 0; },
+
+    /* 反射が、どの成分をどれだけ動かしているか（いま効いている値 ÷ つまみの値）。
+     * 反射が切のときや、差が無いときは空の配列。 */
+    reflexParts: function () {
+      var p = store.sim.p, e = store.sim.e, out = [], b = store.beat;
+      if (!p.reflex) return out;
+      var r = (b && b.reflexOut) || (typeof store.sim.reflexOutputs === 'function' ? store.sim.reflexOutputs() : null);
+      if (r) {
+        [['心拍数', r.hrMul, 'mul'], ['収縮性', r.eesMul, 'mul'], ['体血管抵抗', r.rasMul, 'mul'],
+          ['無負荷血液量', r.vuAdd, 'add']].forEach(function (c) {
+          if (!fin(c[1])) return;
+          var pct = c[2] === 'mul' ? (c[1] - 1) * 100 : (c[1] / Math.max(1, p.vu)) * 100;
+          if (Math.abs(pct) < 0.5) return;
+          out.push({ key: c[0], label: c[0], from: NaN, to: c[1], pct: pct });
+        });
+        return out;
+      }
+      [['hr', '心拍数', '/分', 0], ['eesLv', '左室の収縮性', 'mmHg/mL', 2],
+        ['ras', '体血管抵抗', '', 0], ['vu', '無負荷血液量', 'mL', 0]].forEach(function (c) {
+        var a = p[c[0]], b = e[c[0]];
+        if (!fin(a) || !fin(b) || a === 0) return;
+        var pct = (b - a) / Math.abs(a) * 100;
+        if (Math.abs(pct) < 0.5) return;
+        out.push({ key: c[0], label: c[1], from: a, to: b, pct: pct });
+      });
+      return out;
+    },
+
+    /* まだ落ち着いていない（変化の途中）か：直近の周期平均の流量の動きで見る */
+    steady: function () {
+      var c = store.cycle;
+      if (!c || !fin(c.co)) return { settling: false, drift: 0 };
+      var last = this._steadyCo;
+      this._steadyCo = c.co;
+      if (!fin(last)) return { settling: false, drift: 0 };
+      var d = Math.abs(c.co - last) / Math.max(0.5, Math.abs(c.co));
+      this._drift = (this._drift == null ? d : this._drift * 0.6 + d * 0.4);
+      return { settling: this._drift > 0.012, drift: this._drift };
+    },
 
     // 「数値から始める」の結果をそのまま当てる（値は計算の内部の単位）
     applyParams: function (params, name) {
@@ -160,7 +258,7 @@
       if (w.n < w.N) w.n++;
     },
 
-    // 圧容量関係（図が sim の内部の名前を読まなくて済むように、ここで beat に載せる）
+    // 圧容積関係（図が sim の内部の名前を読まなくて済むように、ここで beat に載せる）
     relations: function () {
       var e = store.sim.e;
       return {
@@ -188,6 +286,10 @@
       b.lvRel = rel.lv; b.rvRel = rel.rv;
       b.vent = e.vent; b.beatIndex = sim.beatCount;
       if (!fin(b.cpp)) b.cpp = m.dbp - m.edp;   // 冠灌流圧の目安（大動脈拡張期圧 − 左室拡張末期圧）
+      // 平均循環充満圧（計算が関数で出す。あれば拍の集計に載せる）
+      if (typeof sim.meanFillingPressure === 'function') {
+        try { b.pmcf = sim.meanFillingPressure(); } catch (err) { /* 無ければ出さない */ }
+      }
 
       this.syncOxygen();
       var o = store.o2;
@@ -195,7 +297,8 @@
       store.beat = b;
 
       store.history.push({
-        i: sim.beatCount, map: b.map, sbp: b.sbp, dbp: b.dbp, co: b.co,
+        // t：拍が終わった時刻（秒。図が時間の軸を作るのに使う）
+        i: sim.beatCount, t: m.t, map: b.map, sbp: b.sbp, dbp: b.dbp, co: b.co,
         cvp: b.cvp, lap: b.lap, pmsf: b.pmsfSys, hr: b.hr, sv: b.sv, do2: b.do2, svo2: b.svo2,
         ppv: b.ppv, pit: b.pit
       });
@@ -222,6 +325,9 @@
           if (eq.trail.length > TRAIL_MAX) eq.trail.splice(0, eq.trail.length - TRAIL_MAX);
         }
       }
+      store.steady = this.steady();
+      // 計算が立て直しや丸めをしたときの知らせ（計算が sim.warnings を持つようになれば、そのまま画面に出る）
+      store.warnings = (sim.warnings && sim.warnings.length) ? sim.warnings.slice() : null;
       this.watchReflex();
     },
 
@@ -234,7 +340,14 @@
       var flow = store.cycle && fin(store.cycle.flow) ? store.cycle.flow : (store.sim.lastBeat ? store.sim.lastBeat.flow : 0);
       var r = null;
       if (O2) {
-        try { r = O2.compute(flow, { hb: o.hb, sao2: o.sao2, vo2: o.vo2 }); } catch (err) { r = null; }
+        var m = store.sim.lastBeat;
+        try {
+          r = O2.compute(flow, {
+            hb: o.hb, sao2: o.sao2, vo2: o.vo2,
+            // 心筋の需給（計算が出していれば渡す。HemoO2 が心内膜下の指標を返せる）
+            dptiSpti: m && fin(m.dptiSpti) ? m.dptiSpti : undefined
+          });
+        } catch (err) { r = null; }
       }
       if (!r) {
         // 酸素の計算が無いとき：Fick の式だけの仮の値

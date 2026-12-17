@@ -60,12 +60,21 @@ module.exports = function (t, u) {
 
   t.section('左心不全では左房圧だけが大きく上がる（仕様 3.6 の 4）');
   var base = u.settled({}, null, 200, 0.0005);
-  // eesLv は第 2 パスから「左室自由壁」の値なので、同じ倍率でも心室全体の実効の
-  // 収縮性の下がり方は第 1 パスより小さい。ここは「重い左心不全」を作る節なので、
-  // 心室全体の実効のエラスタンスが基準の約 1/4 になる倍率にする。
-  var hf = u.settled({ eesLv: D.eesLv * 0.22 }, null, 200, 0.0005);
-  t.log('左心不全の実効の収縮末期エラスタンス ' + hf.lastBeat.ees.toFixed(2) +
-    ' mmHg/mL（基準 ' + base.lastBeat.ees.toFixed(2) + '、自由壁の設定 ' + hf.e.eesLv.toFixed(2) + '）');
+  /* eesLv は「心室全体の収縮末期エラスタンス」なので、倍率はそのまま心室全体に効く
+   * （第 1 パスと同じ意味。下で 5% 以内の一致を確かめる）。
+   * ここは「重い左心不全で左房圧だけが大きく上がる」ことを見る節なので、倍率は 0.22 を使う。
+   * 第 1 段の較正（rvs 0.06 → 0.02、vu 3335 → 3700）で還流の圧較差が小さくなったぶん、
+   * 同じ倍率でも左房圧の上がり方が小さくなっており、0.3 では ＋6.7 mmHg にしかならない
+   * （倍率と左房圧の上がり方：0.3 → ＋6.7、0.25 → ＋7.9、0.22 → ＋8.8 mmHg）。 */
+  var hfMul = 0.22;
+  var hf = u.settled({ eesLv: D.eesLv * hfMul }, null, 200, 0.0005);
+  t.log('左心不全（倍率 ' + hfMul + '）の実効の収縮末期エラスタンス ' + hf.lastBeat.ees.toFixed(2) +
+    ' mmHg/mL（基準 ' + base.lastBeat.ees.toFixed(2) + '、つまみの設定 ' + hf.e.eesLv.toFixed(2) + '）');
+  t.near(hf.lastBeat.ees, D.eesLv * hfMul, 0.05 * D.eesLv * hfMul,
+    '倍率がそのまま心室全体の実効の値に効く（5% 以内）');
+  var hf3 = u.settled({ eesLv: D.eesLv * 0.3 }, null, 200, 0.0005);
+  t.near(hf3.lastBeat.ees, D.eesLv * 0.3, 0.05 * D.eesLv * 0.3,
+    '倍率 0.3 でも心室全体の実効の値に 5% 以内で一致する（つまみの意味が「心室全体」に戻っている）');
   t.log('基準：右房圧 ' + base.cycle.rap.toFixed(2) + '、左房圧 ' + base.cycle.lap.toFixed(2) +
     ' → 左心不全：右房圧 ' + hf.cycle.rap.toFixed(2) + '、左房圧 ' + hf.cycle.lap.toFixed(2));
   t.ok(hf.cycle.lap - base.cycle.lap > 8, '左房圧が 8 mmHg 以上上がる（' + (hf.cycle.lap - base.cycle.lap).toFixed(2) + '）');

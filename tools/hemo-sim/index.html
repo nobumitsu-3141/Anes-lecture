@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>循環シミュレーター</title>
-<meta name="claude:search" content="麻酔科の講義で使う、教育用の循環シミュレーターです。心臓と血管のモデルを動かしながら、圧容量ループ・圧の波形・循環平衡の図で、前負荷・後負荷・収縮性・血液量・換気の影響を見られます。病態や介入のボタン、つまみ、ふだんのバイタルや心エコーの数値から状態を作り、記録して重ね描きで比べられます。白地に細い目盛りの計器のような画面に、最大 4 枚の図と、モニターのような数値の帯が並びます。">
+<meta name="claude:search" content="麻酔科の講義で使う、教育用の循環シミュレーターです。心臓と血管のモデルを動かしながら、圧容積ループ・圧の波形・循環平衡の図で、前負荷・後負荷・収縮性・血液量・換気の影響を見られます。病態や介入のボタン、つまみ、ふだんのバイタルや心エコーの数値から状態を作り、記録して重ね描きで比べられます。白地に細い目盛りの計器のような画面に、最大 4 枚の図と、モニターのような数値の帯が並びます。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600&family=B612+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -69,6 +69,8 @@
 
   <!-- 数値の帯 -->
   <section class="readout" id="readout" aria-label="いまの数値"></section>
+  <!-- 反射・変化の途中・計算からの知らせ -->
+  <div class="statusbar" id="statusBar" aria-live="polite" hidden></div>
 
   <!-- 図の舞台と操作の欄 -->
   <div class="work">
@@ -84,6 +86,8 @@
     </main>
 
     <aside class="controls" aria-label="操作">
+      <!-- いま効いている介入（どのタブでも見える） -->
+      <div class="active-mods" id="activeMods" aria-label="いま効いている介入" hidden></div>
       <div class="control-tabs" id="controlTabs" role="tablist" aria-label="操作の種類"></div>
       <div class="control-body" id="controlBody"></div>
     </aside>

@@ -2,6 +2,8 @@
  * 失敗があれば終了コード 1 を返す。 */
 'use strict';
 var path = require('path');
+var fs = require('fs');
+var cp = require('child_process');
 var util = require('./_util.js');
 
 var FILES = [
@@ -12,6 +14,8 @@ var FILES = [
   ['弁膜症・調律', 'valves.js'],
   ['補助循環・反射・心膜', 'support.js'],
   ['心室中隔を介した相互作用', 'septum.js'],
+  ['第 2 パスで直した約束', 'contract2.js'],
+  ['反射とバルーンパンピング', 'assist2.js'],
   ['循環平衡（平面の式）', 'plane.js'],
   ['循環平衡（統合心拍出量曲線・平衡点）', 'equilibrium.js'],
   ['酸素の需給', 'oxygen.js'],
@@ -38,6 +42,31 @@ FILES.forEach(function (f, i) {
   failed += ctx.fail;
   allFailures = allFailures.concat(ctx.failures);
 });
+
+/* ほかの担当が置いた `*.test.js` も、それぞれ別のプロセスで走らせる（C）。
+ * 終了コードが 0 でなければ 1 件の失敗として数える。
+ * ブラウザを使うもの（ui-smoke.js など）は名前が合わないので対象にならない。 */
+var extra = fs.readdirSync(__dirname).filter(function (f) {
+  return /\.test\.js$/.test(f);
+}).sort();
+if (extra.length) {
+  console.log('\n=== ' + (FILES.length + 1) + ') ほかの担当のテスト（*.test.js） ===');
+  extra.forEach(function (f) {
+    var r = cp.spawnSync(process.execPath, [path.join(__dirname, f)], {
+      encoding: 'utf8', timeout: 10 * 60 * 1000
+    });
+    var out = ((r.stdout || '') + (r.stderr || '')).trim();
+    total++;
+    if (r.status === 0) {
+      console.log('  OK   ' + f);
+    } else {
+      failed++;
+      allFailures.push(f + ' が失敗しました（終了コード ' + r.status + '）');
+      console.log('  NG   ' + f + '（終了コード ' + r.status + '）');
+      if (out) console.log(out.split('\n').slice(-20).map(function (x) { return '       ' + x; }).join('\n'));
+    }
+  });
+}
 
 console.log('\n========================================');
 console.log('検査 ' + total + ' 件中 合格 ' + (total - failed) + ' 件 / 失敗 ' + failed + ' 件  （' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒）');

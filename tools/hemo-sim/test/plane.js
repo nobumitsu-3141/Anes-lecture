@@ -126,8 +126,34 @@ module.exports = function (t, u) {
   t.log('体循環の平均充満圧 ' + g.pmsfSys.toFixed(1) + ' mmHg、静脈還流抵抗 ' + g.rvr.toFixed(3) +
     ' mmHg·秒/mL、頭打ちの高さ ' + g.plateau.toFixed(2) + ' L/分');
   t.near(g.rvr, s0.e.rvs + s0.e.ras * s0.e.cas / (s0.e.cas + s0.e.cvs), 1e-9, '静脈還流抵抗の式が合っている');
-  t.near(g.vr(s0.cycle.rap), s0.cycle.co, 0.6, '静脈還流曲線がいまの平衡点を通る');
+  t.near(g.vr(s0.cycle.rap), s0.cycle.co, 0.1, '静脈還流曲線がいまの平衡点を通る');
   t.ok(g.vr(s0.cycle.rap + 3) < g.vr(s0.cycle.rap), '右房圧が上がると還流量が減る');
   t.ok(g.plateau > g.vr(0), '右房圧が 0 より下がると頭打ちになる');
-  t.near(g.vr(g.pmsfSys), 0, 0.05, '右房圧が平均充満圧に等しいと還流量が 0');
+  // 曲線（平面の切り口）が流量 0 と交わる右房圧は pmsfPlane。
+  // 体循環だけの式 vrSys は pmsfSys で 0 になる（別の量なので別に確かめる）。
+  t.near(g.vr(g.pmsfPlane), 0, 0.05, '右房圧が pmsfPlane に等しいと曲線の還流量が 0');
+  t.near(g.vrSys(g.pmsfSys), 0, 0.05, '体循環だけの式は平均充満圧で還流量が 0');
+
+  t.section('古典的な図の曲線が、補助循環・換気・出血・バルーンでも平衡点を通る（独立検証 F2）');
+  // 第 1 パスは体循環だけの式で曲線を作っていたため、静脈脱血・動脈送血があると
+  // 曲線が心拍出量から最大 0.57 L/分ずれていた。
+  [['基準', {}],
+  ['静脈脱血・動脈送血 3 L/分', { eesLv: D.eesLv * 0.3, ecmo: 3 }],
+  ['静脈脱血・動脈送血 4 L/分＋出血', { eesLv: D.eesLv * 0.3, ecmo: 4, tbv: 4200 }],
+  ['静脈脱血・動脈送血 2 L/分＋左室脱血 2 L/分', { eesLv: D.eesLv * 0.3, ecmo: 2, lvad: 2 }],
+  ['静脈脱血・動脈送血 3 L/分＋陽圧換気', { eesLv: D.eesLv * 0.3, ecmo: 3, vent: 'ppv', peepCm: 8 }],
+  ['左室脱血 4 L/分', { eesLv: D.eesLv * 0.3, lvad: 4 }],
+  ['出血 1 L', { tbv: 4000 }],
+  ['陽圧換気＋PEEP 10', { vent: 'ppv', peepCm: 10 }],
+  ['大動脈内バルーンパンピング', { eesLv: D.eesLv * 0.4, iabp: 1 }]].forEach(function (c) {
+    var s = u.settled(c[1], null, 220, 0.0005);
+    var m = Eq.meanState(s, { beats: 24, cycles: 8 });
+    var gg = Eq.guyton2d(s, m);
+    var d = gg.vr(m.rap) - m.co;
+    var dSys = gg.vrSys(m.rap) - m.co;
+    t.log(u.pad(c[0], 32) + 'CO ' + m.co.toFixed(2) + ' / 体循環の流量 ' + m.flow.toFixed(2) +
+      ' / 曲線 ' + gg.vr(m.rap).toFixed(2) + '（差 ' + d.toFixed(3) + '）' +
+      ' / 体循環だけの式 ' + gg.vrSys(m.rap).toFixed(2) + '（差 ' + dSys.toFixed(3) + '）');
+    t.ok(Math.abs(d) < 0.1, c[0] + '：曲線が平衡点を通る（差 ' + d.toFixed(3) + ' L/分 < 0.1）');
+  });
 };

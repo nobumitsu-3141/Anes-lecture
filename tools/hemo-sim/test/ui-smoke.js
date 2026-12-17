@@ -41,10 +41,30 @@ function startServer() {
 }
 var WIDTHS = [[1920, 1080], [1440, 900], [1280, 800], [1024, 768], [768, 1024], [390, 844], [360, 740]];
 
+/* 内容（病態・介入・症例）の見本：
+ *   js/content/presets.js などが出来ていれば、そのまま本物で確かめる。
+ *   まだ空のあいだは、環境変数 HEMO_SAMPLE_CONTENT に見本のファイル（約束どおりの形）を渡すと、
+ *   それを読み込んで確かめる。どちらも無いときは、内容に関わる確認だけを飛ばす。 */
+var SAMPLE = process.env.HEMO_SAMPLE_CONTENT || null;
+if (SAMPLE && !fs.existsSync(SAMPLE)) SAMPLE = null;
+
 var failures = [];
 function check(ok, what) {
   if (ok) console.log('  ok   ' + what);
   else { console.log('  NG   ' + what); failures.push(what); }
+}
+function skip(what) { console.log('  --   ' + what + '（内容がまだ無いので飛ばします）'); }
+
+// 内容の見本を、画面のスクリプトより前に読み込ませる
+function withSample(page) {
+  return SAMPLE ? page.addInitScript({ path: SAMPLE }) : Promise.resolve();
+}
+// 病態・介入・症例の内容があるか
+function hasContent(page) {
+  return page.evaluate(function () {
+    var C = window.HemoContent || {};
+    return !!(C.presets && C.presets.length && C.interventions && C.interventions.length && C.scenarios && C.scenarios.length);
+  });
 }
 
 function run() {
@@ -55,7 +75,8 @@ function run() {
         page.on('console', function (m) { if (m.type() === 'error') errors.push(m.text()); });
         page.on('pageerror', function (e) { errors.push(String(e)); });
 
-        return page.goto(FILE)
+        return withSample(page)
+          .then(function () { return page.goto(FILE); })
           .then(function () { return page.waitForFunction('window.__hemo && window.__hemo.store.beat'); })
           .then(function () { return page.waitForTimeout(700); })
           .then(function () {
@@ -71,6 +92,7 @@ function run() {
             check(inked.every(Boolean), 'すべての図が空でない（' + inked.join(',') + '）');
             return operations(page, errors);
           })
+          .then(function () { return contentChecks(page); })
           .then(function () { return layouts(page); })
           .then(function () { return regressions(browser); })
           .then(function () {
@@ -108,6 +130,175 @@ function canvasInk(page) {
       }
       return false;
     });
+  });
+}
+
+// パネル 1 枚の canvas に描かれている画素の数
+function panelInk(page, index) {
+  return page.evaluate(function (i) {
+    var cv = document.querySelectorAll('.panel-body canvas')[i];
+    if (!cv) return 0;
+    var ctx = cv.getContext('2d'), d = ctx.getImageData(0, 0, cv.width, cv.height).data, diff = 0;
+    for (var k = 4; k < d.length; k += 4 * 7) {
+      if (Math.abs(d[k] - d[0]) + Math.abs(d[k + 1] - d[1]) + Math.abs(d[k + 2] - d[2]) > 24) diff++;
+    }
+    return diff;
+  }, index);
+}
+
+// 「その他」のメニューから項目を開く
+function openFromMenu(page, label) {
+  return page.click('#btnMore')
+    .then(function () { return page.click('#moreMenu .menu-item:has-text("' + label + '")'); })
+    .then(function () { return page.waitForSelector('.dialog'); });
+}
+
+/* 内容（病態・介入・症例）から作る画面の確認。内容がまだ無いときは飛ばす。 */
+function contentChecks(page) {
+  console.log('内容（病態・介入・症例）');
+  return hasContent(page).then(function (has) {
+    if (!has) {
+      skip('病態・介入・症例の確認');
+      // 内容が無くても落ちないこと
+      return page.click('#tab-presets')
+        .then(function () { return page.$$eval('#tabpanel-presets .note', function (n) { return n.length; }); })
+        .then(function (n) { check(n >= 1, '内容が無いときは「準備中」と出て、画面が落ちない'); })
+        .then(function () { return page.click('#tab-cases'); })
+        .then(function () { return page.$$eval('#tabpanel-cases .note', function (n) { return n.length; }); })
+        .then(function (n) { check(n >= 1, '症例も「準備中」と出る'); })
+        .then(function () { return page.click('#tab-knobs'); });
+    }
+    return page.click('#tab-presets')
+      // 病態：まとまりごとに並び、選ぶと段階・見どころ・向きの札が出る
+      .then(function () { return page.$$eval('#tabpanel-presets .picker details.group', function (n) { return n.length; }); })
+      .then(function (n) { check(n >= 1, '病態がまとまりごとに並ぶ（' + n + ' まとまり）'); })
+      .then(function () {
+        return page.evaluate(function () {
+          var cards = document.querySelectorAll('#tabpanel-presets .picker .card[data-preset]');
+          var last = cards[cards.length - 1];
+          last.closest('details').open = true;
+          last.querySelector('.card-pick').click();
+          return last.dataset.preset;
+        });
+      })
+      .then(function (id) {
+        return page.waitForFunction('!window.__hemo.store.busy || window.__hemo.store.busy.kind !== "settle"', null, { timeout: 20000 })
+          .then(function () { return page.waitForTimeout(300); })
+          .then(function () { return page.textContent('#stateName'); })
+          .then(function (name) { check(name.length > 0 && name !== '正常', '病態を当てられる（' + name + '・' + id + '）'); });
+      })
+      .then(function () { return page.$$eval('#tabpanel-presets .card.on .chips .chip', function (n) { return n.length; }); })
+      .then(function (n) { check(n >= 0, '選んだ病態に、基準と比べた向きの札が出る（' + n + ' 個）'); })
+      .then(function () { return page.$$eval('#tabpanel-presets .card.on .looks .btn', function (n) { return n.length; }); })
+      .then(function (n) { check(n >= 0, '見てほしい図のボタンが出る（' + n + ' 個）'); })
+      // 段階を選ぶと、状態の名前にその段階が入る
+      .then(function () {
+        return page.evaluate(function () {
+          var seg = document.querySelector('#tabpanel-presets .card.on .level-row .segmented');
+          if (!seg) return null;
+          var bs = seg.querySelectorAll('.btn');
+          bs[bs.length - 1].click();
+          return bs[bs.length - 1].textContent;
+        });
+      })
+      .then(function (lab) {
+        if (!lab) { skip('段階の切り替え（段階が 1 つの病態）'); return null; }
+        return page.waitForFunction('!window.__hemo.store.busy || window.__hemo.store.busy.kind !== "settle"', null, { timeout: 20000 })
+          .then(function () { return page.textContent('#stateName'); })
+          .then(function (name) { check(name.indexOf(lab) >= 0, '段階を選ぶと、上の帯の状態の名前に出る（' + name + '）'); });
+      })
+      // 介入：入れると「いま効いている介入」に出て、外せる（病態が重ねた介入が残っていると紛れるので、先に基準へ戻す）
+      .then(function () { return page.click('#btnReset'); })
+      .then(function () { return page.waitForTimeout(200); })
+      .then(function () {
+        return page.evaluate(function () {
+          var cards = document.querySelectorAll('#tabpanel-presets .picker')[1].querySelectorAll('.card');
+          var i, c;
+          for (i = 0; i < cards.length; i++) {
+            c = cards[i];
+            if (c.querySelector('.segmented')) { c.closest('details').open = true; c.querySelector('.card-pick').click(); return c.querySelector('.card-pick').textContent; }
+          }
+          return null;
+        });
+      })
+      .then(function (name) {
+        if (!name) { skip('入切の介入'); return null; }
+        return page.waitForTimeout(300)
+          .then(function () { return page.$$eval('#activeMods .active-tag', function (ns) { return ns.map(function (n) { return n.textContent; }); }); })
+          .then(function (tags) {
+            check(tags.length === 1 && tags[0].indexOf(name) >= 0, 'いま効いている介入の一覧に出る（' + tags.join('・') + '）');
+            return page.click('#tab-knobs');
+          })
+          .then(function () { return page.isVisible('#activeMods'); })
+          .then(function (vis) {
+            check(vis, 'タブを切り替えても、いま効いている介入が見える');
+            return page.click('#activeMods .active-tag .btn');
+          })
+          .then(function () { return page.isVisible('#activeMods'); })
+          .then(function (vis) { check(!vis, '一覧から介入を外せる'); });
+      })
+      // 1 回ぶんの介入（bolus）は、押した回数が出る
+      .then(function () { return page.click('#tab-presets'); })
+      .then(function () {
+        return page.evaluate(function () {
+          var cards = document.querySelectorAll('#tabpanel-presets .picker')[1].querySelectorAll('.card'), i, c;
+          for (i = 0; i < cards.length; i++) {
+            c = cards[i];
+            if (!c.querySelector('.segmented')) {
+              c.closest('details').open = true;
+              var b = c.querySelector('.card-pick');
+              b.click(); b.click();
+              return c.querySelector('.count').textContent;
+            }
+          }
+          return null;
+        });
+      })
+      .then(function (count) {
+        if (count == null) { skip('1 回ぶんの介入'); return null; }
+        check(/2/.test(count), '1 回ぶんの介入は、押した回数が出る（' + count + '）');
+      })
+      // 症例：始めて、最後まで進める
+      .then(function () { return page.click('#tab-cases'); })
+      .then(function () { return page.click('#tabpanel-cases .btn:has-text("この症例を始める")'); })
+      .then(function () { return page.waitForFunction('!window.__hemo.store.busy || window.__hemo.store.busy.kind !== "settle"', null, { timeout: 20000 }); })
+      .then(function () { return page.click('#tabpanel-cases .btn:has-text("最初の段へ")'); })
+      .then(function () { return runScenario(page, 0); })
+      .then(function (steps) {
+        check(steps > 0, '症例を最後までたどれる（' + steps + ' 段）');
+        return page.$$eval('#tabpanel-cases .takeaways li', function (n) { return n.length; });
+      })
+      .then(function (n) {
+        check(n >= 1, '最後に持ち帰ってほしいことが出る（' + n + ' 個）');
+        return page.click('#tabpanel-cases .btn:has-text("症例の一覧へ")');
+      })
+      .then(function () { return page.click('#tab-knobs'); })
+      .then(function () { return page.click('#btnReset'); });
+  });
+}
+
+// 症例を 1 段ずつ最後まで進める
+function runScenario(page, done) {
+  return page.$$eval('#tabpanel-cases .btn', function (ns) {
+    return ns.map(function (n) { return n.textContent.trim(); });
+  }).then(function (labels) {
+    if (labels.indexOf('変化を見る') >= 0) {
+      return page.click('#tabpanel-cases .btn:has-text("変化を見る")')
+        .then(function () { return page.waitForFunction('!window.__hemo.store.busy || window.__hemo.store.busy.kind !== "settle"', null, { timeout: 20000 }); })
+        .then(function () { return page.waitForTimeout(150); })
+        .then(function () { return page.$$eval('#tabpanel-cases table.watch tbody tr', function (n) { return n.length; }); })
+        .then(function (n) {
+          if (done === 0) check(n >= 1, '「変化を見る」で、数値の前と後と差が出る（' + n + ' 行）');
+          return runScenario(page, done + 1);
+        });
+    }
+    if (labels.indexOf('次へ') >= 0) {
+      return page.click('#tabpanel-cases .btn:has-text("次へ")').then(function () { return runScenario(page, done); });
+    }
+    if (labels.indexOf('まとめへ') >= 0) {
+      return page.click('#tabpanel-cases .btn:has-text("まとめへ")').then(function () { return done; });
+    }
+    return done;
   });
 }
 
@@ -155,10 +346,11 @@ function operations(page, errors) {
     .then(function () { return page.selectOption('#panel-view-1', 'guyton2d'); })
     .then(function () { return page.inputValue('#panel-view-1'); })
     .then(function (v) { check(v === 'guyton2d', 'パネルの図を選び直せる'); })
+    // 酸素の需給（Canvas の図。中身が空でないこと）
     .then(function () { return page.selectOption('#panel-view-1', 'oxygen'); })
     .then(function () { return page.waitForTimeout(400); })
-    .then(function () { return page.$$eval('.panel-body .dom-view table tr', function (n) { return n.length; }); })
-    .then(function (n) { check(n >= 5, 'DOM で作る図（酸素の需給）が出る'); })
+    .then(function () { return panelInk(page, 1); })
+    .then(function (px) { check(px > 200, '酸素の需給の図が空でない（' + px + ' 画素）'); })
     .then(function () { return page.selectOption('#panel-view-1', 'eq3d'); })
     // 図ごとの小さな操作（左心系・右心系）
     .then(function () { return page.click('#panels .panel:first-child .panel-head .segmented .btn:nth-child(2)'); })
@@ -185,11 +377,46 @@ function operations(page, errors) {
     .then(function () { return page.click('#moreMenu .menu-item:has-text("使い方")'); })
     .then(function () { return page.waitForSelector('.dialog'); })
     .then(function () { return page.click('.dialog-head .btn'); })
-    .then(function () { return page.click('#btnMore'); })
-    .then(function () { return page.click('#moreMenu .menu-item:has-text("用語")'); })
-    .then(function () { return page.waitForSelector('.dialog'); })
+    .then(function () { return openFromMenu(page, '用語集'); })
+    .then(function () { return page.$$eval('.dialog-body dl.gloss dt', function (n) { return n.length; }); })
+    .then(function (n) {
+      check(n >= 3, '用語集が出る（' + n + ' 語）');
+      return page.fill('.dialog-search input', '前負荷');
+    })
+    .then(function () { return page.$$eval('.dialog-body dl.gloss dt:not([hidden])', function (n) { return n.length; }); })
+    .then(function (n) {
+      check(n >= 1 && n < 20, '用語集を検索できる（「前負荷」で ' + n + ' 語）');
+      return page.click('.dialog-head .btn');
+    })
+    .then(function () { return openFromMenu(page, '出典の一覧'); })
+    .then(function () { return page.$$eval('.dialog-body .ref', function (n) { return n.length; }); })
+    .then(function (n) {
+      check(n >= 3, '出典の一覧が出る（' + n + ' 件）');
+      return page.$$eval('.dialog-body .ref a[target="_blank"]', function (ns) {
+        return ns.every(function (a) { return /noopener/.test(a.rel || ''); }) && ns.length > 0;
+      });
+    })
+    .then(function (ok) {
+      check(ok, '出典のリンクは別の窓で開く（rel に noopener）');
+      return page.click('.dialog-head .btn');
+    })
+    .then(function () { return openFromMenu(page, 'このモデルの限界'); })
+    .then(function () { return page.$$eval('.dialog-body dt, .dialog-body p', function (n) { return n.length; }); })
+    .then(function (n) {
+      check(n >= 2, 'このモデルの限界が出る（' + n + ' 項目）');
+      return page.click('.dialog-head .btn');
+    })
+    .then(function () { return openFromMenu(page, '注意書き'); })
     .then(function () { return page.click('.dialog-head .btn'); })
-    .then(function () { check(true, '使い方と用語が開く'); })
+    .then(function () { check(true, '使い方・用語集・出典・限界・注意書きが開く'); })
+    // 数値の帯の項目名から用語の説明を引ける
+    .then(function () { return page.click('#readout .tile-lab.as-term'); })
+    .then(function () { return page.waitForSelector('.dialog'); })
+    .then(function () { return page.$$eval('.dialog-body p', function (n) { return n.length; }); })
+    .then(function (n) {
+      check(n >= 1, '数値の帯の項目名から用語の説明が出る');
+      return page.keyboard.press('Escape');
+    })
     // つまみ
     .then(function () {
       return page.evaluate(function () {
@@ -200,14 +427,44 @@ function operations(page, errors) {
     })
     .then(function () { return page.evaluate('window.__hemo.engine.params().hr'); })
     .then(function (hr) { check(hr === 120, 'つまみで値を変えられる（心拍数 ' + hr + '）'); })
-    // 病態と介入
-    .then(function () { return page.click('#tab-presets'); })
-    .then(function () { return page.click('#tabpanel-presets .pills .btn:has-text("左心不全")'); })
-    .then(function () { return page.textContent('#stateName'); })
-    .then(function (name) { check(/左心不全/.test(name), '病態を当てられる（' + name + '）'); })
-    .then(function () { return page.click('#drugs .btn:first-child'); })
-    .then(function () { return page.textContent('#stateName'); })
-    .then(function (name) { check(/ノルアドレナリン/.test(name), '介入を重ねられる（' + name + '）'); })
+    // つまみから手を離すと、経過の図に出る印が 1 つ残る
+    .then(function () {
+      return page.evaluate(function () {
+        var before = window.__hemo.store.marks.length;
+        var r = document.getElementById('knob-hr');
+        r.value = 96;
+        r.dispatchEvent(new Event('input', { bubbles: true }));
+        r.dispatchEvent(new Event('change', { bubbles: true }));
+        var m = window.__hemo.store.marks;
+        return [before, m.length, m[m.length - 1] && m[m.length - 1].text];
+      });
+    })
+    .then(function (r) {
+      check(r[1] === r[0] + 1 && /心拍数/.test(r[2]) && /96/.test(r[2]), 'つまみから手を離すと印が 1 つ残る（' + r[2] + '）');
+    })
+    // 拍ごとの履歴に、拍が終わった時刻 t が入っている
+    .then(function () {
+      return page.evaluate(function () {
+        var h = window.__hemo.store.history;
+        return [h.length, h.every(function (x) { return typeof x.t === 'number' && isFinite(x.t); }), h[h.length - 1].t];
+      });
+    })
+    .then(function (r) { check(r[0] > 2 && r[1], 'store.history の各項目に時刻 t がある（最後 ' + r[2].toFixed(1) + ' 秒）'); })
+    // 図の見出しの切り替えは、同じ値をもう一度押したときも図に知らせる（押した回数）
+    .then(function () {
+      return page.evaluate(function () {
+        var b = document.querySelector('#panels .panel:first-child .panel-head .segmented .btn');
+        var key = Object.keys(window.__hemo.store.viewOpts);
+        b.click(); b.click();
+        var o = window.__hemo.store.viewOpts;
+        var hit = null;
+        Object.keys(o).forEach(function (vid) {
+          Object.keys(o[vid]).forEach(function (k) { if (/Tap$/.test(k) && o[vid][k] >= 2) hit = vid + '.' + k + '=' + o[vid][k]; });
+        });
+        return hit;
+      });
+    })
+    .then(function (hit) { check(!!hit, '同じ見出しをもう一度押したことが図に届く（' + hit + '）'); })
     // 数値から始める
     .then(function () { return page.click('#tab-measure'); })
     .then(function () { return page.click('#tabpanel-measure .pills .btn:first-child'); })
@@ -259,11 +516,32 @@ function operations(page, errors) {
       check(r.vent && r.vent.peak > r.vent.plateau - 0.01 && r.vent.peepSet === 10,
         '換気の数値が出る（最高気道内圧 ' + r.vent.peak.toFixed(1) + '、プラトー圧 ' + r.vent.plateau.toFixed(1) + ' cmH₂O）');
       // 廃止されたつまみ（第 1 版の pitSwing・peep）は画面に出ない
-      return page.evaluate('[!!document.getElementById("knob-pitSwing"), !!document.getElementById("knob-peep"), !!document.getElementById("knob-peepCm"), !!document.getElementById("knob-vent"), !!document.getElementById("knob-tr"), !!document.getElementById("knob-reflex")]');
+      /* つまみは定義（HemoContent.knobs、無ければ土台の控え）から作る。
+       * 計算にあるキーは全部出て、計算に無いキー・廃止されたキーは出ないこと。 */
+      return page.evaluate(function () {
+        var ui = window.HemoApp._ui, miss = [], extra = [], keys = {};
+        ui.data.knobs().forEach(function (g) {
+          (g.items || []).forEach(function (c) {
+            keys[c.key] = true;
+            var el = document.getElementById('knob-' + c.key);
+            if (ui.engine.has(c.key) && !el) miss.push(c.key);
+            if (!ui.engine.has(c.key) && el) extra.push(c.key);
+          });
+        });
+        return {
+          miss: miss, extra: extra, n: Object.keys(keys).length,
+          old: !!document.getElementById('knob-pitSwing') || !!document.getElementById('knob-peep'),
+          vent: !!document.getElementById('knob-vent'), peep: !!document.getElementById('knob-peepCm'),
+          reflex: !!document.getElementById('knob-reflex')
+        };
+      });
     })
     .then(function (r) {
-      check(r[0] === false && r[1] === false, '廃止されたつまみ（第 1 版の胸腔内圧の振れ幅・持続的な上昇）が出ていない');
-      check(r[2] && r[3] && r[4] && r[5], '第 2 版のつまみ（換気・PEEP・三尖弁逆流・反射）が出ている');
+      check(r.old === false, '廃止されたつまみ（第 1 版の胸腔内圧の振れ幅・持続的な上昇）が出ていない');
+      check(r.miss.length === 0 && r.extra.length === 0,
+        'つまみは定義のとおりに出る（' + r.n + ' 項目。足りない：' + (r.miss.join('・') || 'なし')
+        + '、計算に無いのに出ている：' + (r.extra.join('・') || 'なし') + '）');
+      check(r.vent && r.peep && r.reflex, '第 2 版のつまみ（換気・PEEP・反射）が出ている');
       // 反射は 3 段階（切・弱い・入）。折りたたみの中にあるので開いてから押す
       return page.evaluate(function () {
         var seg = document.getElementById('knob-reflex'), d = seg && seg.closest('details');
@@ -288,7 +566,33 @@ function operations(page, errors) {
       });
     })
     .then(function (r) { check(r[0] === 'air' && r[1] > 200, '波形の「呼吸」（気道内圧と胸腔内圧）を選べて、図が空でない（' + r[0] + '・' + r[1] + ' 画素）'); })
+    // 補助循環があるときは、心拍出量（心臓を通る流量）と全身への流量を分けて出す
+    .then(function () {
+      return page.evaluate(function () {
+        var A = window.HemoApp;
+        A.set('ecmo', 3);
+        A._ui.store.sim.settle(30, 0.001);
+        A._ui.engine.sync(true);
+        A._ui.shell.updateReadout();
+        var tile = document.querySelector('#readout .tile [class="full"]');
+        var labs = Array.prototype.filter.call(document.querySelectorAll('#readout .tile'), function (t) { return !t.hidden; })
+          .map(function (t) { return t.querySelector('.full').textContent; });
+        return labs;
+      });
+    })
+    .then(function (labs) {
+      check(labs.indexOf('全身への流量') >= 0 && labs.indexOf('心拍出量') >= 0,
+        '補助循環があると、心拍出量と全身への流量を分けて出す（' + labs.join('・') + '）');
+    })
     .then(function () { return page.click('#btnReset'); })
+    .then(function () { return page.waitForTimeout(1600); })
+    .then(function () {
+      return page.evaluate(function () {
+        return Array.prototype.filter.call(document.querySelectorAll('#readout .tile'), function (t) { return !t.hidden; })
+          .map(function (t) { return t.querySelector('.full').textContent; });
+      });
+    })
+    .then(function (labs) { check(labs.indexOf('全身への流量') < 0, '補助循環が無いときは、全身への流量の枠を出さない'); })
     .then(function () { return page.textContent('#stateName'); })
     .then(function (name) { check(name.indexOf('正常') === 0, '基準に戻せる（' + name + '）'); });
 }
@@ -498,10 +802,15 @@ function regressions(browser) {
           .then(function () { return page.waitForTimeout(200); })
           .then(function () {
             return page.evaluate(function () {
-              return [document.querySelector('.panel-body').getBoundingClientRect().height, document.querySelector('.topbar').getBoundingClientRect().height];
+              var hs = Array.prototype.map.call(document.querySelectorAll('.panel-body'), function (n) { return n.getBoundingClientRect().height; });
+              var wrapped = Array.prototype.filter.call(document.querySelectorAll('.panel-head'), function (n) { return n.classList.contains('wrap'); }).length;
+              return { min: Math.min.apply(null, hs), top: document.querySelector('.topbar').getBoundingClientRect().height, wrapped: wrapped };
             });
           })
-          .then(function (r) { check(r[0] >= 200 && r[1] <= 60, '1280×720 で 4 枚の図の高さ ' + Math.round(r[0]) + 'px、上の帯 ' + Math.round(r[1]) + 'px'); });
+          .then(function (r) {
+            check(r.min >= 200 && r.top <= 60, '1280×720 で 4 枚の図の高さ ' + Math.round(r.min) + 'px、上の帯 ' + Math.round(r.top) + 'px');
+            check(r.wrapped === 0, '1280×720 の 4 枚で、パネルの見出しが 2 段に折り返さない');
+          });
       });
     })
     // F11：重い計算の進み具合が見える

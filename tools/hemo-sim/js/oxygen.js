@@ -51,7 +51,23 @@
     dissolved: 0.003,      // mL O2 / dL / mmHg（モデルの仮定）
     // 酸素摂取率の境目。これを超えると消費量が運搬量に依存する（供給依存）。
     // Ronco 1993 の臨界の酸素摂取率 0.59〜0.61 に合わせて 0.6 とした。
-    erMax: 0.6
+    erMax: 0.6,
+    /* 心内膜下の酸素の供給と需要の目安（Hoffman & Buckberg 2014、
+     * doi:10.1161/JAHA.113.000285。まとめ役が本文で確認）。
+     *   ratioCrit         肥大のない心臓で、拡張期圧時間係数 ÷ 収縮期圧時間係数 が
+     *                     これを下回ると心内膜下虚血の可能性が高い
+     *   ratioCritHyper    心肥大・拡大が強いときの目安
+     *   corrCrit          動脈血酸素含量（mL/dL）を掛けた補正値での目安
+     *   corrCritHyper     同上（肥大・拡大が強いとき）
+     *   rvDog             右室の目安（イヌの実験値。ヒトの値ではない）：
+     *                     正常・軽〜中等度の圧負荷・重度の圧負荷 */
+    subendo: {
+      doi: '10.1161/JAHA.113.000285',
+      cite: 'Hoffman JIE, Buckberg GD. J Am Heart Assoc 2014;3:e000285',
+      ratioCrit: 0.45, ratioCritHyper: 0.8,
+      corrCrit: 9, corrCritHyper: 16,
+      rvDog: { normal: 10, moderate: 5.6, severe: 2.4 }
+    }
   };
 
   var DEFAULTS = {
@@ -131,12 +147,36 @@
       er: er, erMax: erMax,
       cvo2: cvo2, svo2: svo2 * 100, pvo2: pvo2,
       // 教育用の目安：運搬量がこの値を下回ると摂取率の上限に当たる（mL/分）
-      do2Critical: demand / erMax
+      do2Critical: demand / erMax,
+      // 心内膜下の供給と需要（opts.dptiSpti を渡したときだけ。表示用）
+      subendo: o.dptiSpti != null ? subendo(o.dptiSpti, cao2, o.hypertrophy) : null
+    };
+  }
+
+  /* 心内膜下の酸素の供給と需要（表示用）。
+   *   ratio      拡張期圧時間係数 ÷ 収縮期圧時間係数（sim の lastBeat.dptiSpti）
+   *   cao2       動脈血酸素含量（mL/dL。compute の戻り値の cao2）
+   *   hypertrophy 真なら心肥大・拡大が強いときの目安を使う
+   * 戻り値：corrected ＝ ratio × cao2（貧血や低酸素で供給側が下がることが見える）、
+   * crit・critCorrected ＝ 目安の値、low ＝ 目安を下回っているか。
+   * 冠動脈の狭窄・心筋の重さ・壁応力・収縮性は考慮していない（同論文が述べる限界）。 */
+  function subendo(ratio, cao2, hypertrophy) {
+    var c = CONST.subendo;
+    var crit = hypertrophy ? c.ratioCritHyper : c.ratioCrit;
+    var critC = hypertrophy ? c.corrCritHyper : c.corrCrit;
+    var r = isFinite(ratio) ? ratio : 0;
+    var corrected = r * (isFinite(cao2) ? cao2 : 0);
+    return {
+      ratio: r, cao2: cao2, corrected: corrected,
+      crit: crit, critCorrected: critC,
+      low: r < crit, lowCorrected: corrected < critC,
+      hypertrophy: !!hypertrophy, cite: c.cite
     };
   }
 
   return {
     compute: compute,
+    subendo: subendo,
     content: content,
     po2FromSat: po2FromSat,
     satFromPo2: satFromPo2,

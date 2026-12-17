@@ -200,7 +200,17 @@
     host.style.setProperty('--tiles', String(ui.data.TILES.length));
     ui.data.TILES.forEach(function (t) {
       var box = el('div', 'tile');
-      var lab = el('div', 'tile-lab');
+      // 項目名は、用語集に見出しがあれば押せる（押すと用語の説明が出る）
+      var lab;
+      if (ui.data.term(t.term)) {
+        lab = el('button', 'tile-lab as-term');
+        lab.type = 'button';
+        lab.title = t.lab + 'の説明';
+        lab.setAttribute('aria-label', t.lab + 'の説明');
+        lab.onclick = function () { openTerm(t.term); };
+      } else {
+        lab = el('div', 'tile-lab');
+      }
       lab.appendChild(el('span', 'full', t.lab));
       lab.appendChild(el('span', 'short', t.short || t.lab));
       box.appendChild(lab);
@@ -240,6 +250,48 @@
     });
     // 列の数は、出ている枠の数に合わせる（狭い画面では CSS の指定が優先される）
     $('readout').style.setProperty('--tiles', String(Math.max(1, shown)));
+    updateStatusBar();
+  }
+
+  /* 数値の帯の下の、細い知らせの帯
+   *   ・反射が働いているとき：どの成分がどれだけ働いているか
+   *   ・まだ落ち着いていないとき：「変化の途中」
+   *   ・計算が丸めたり立て直したりしたとき：その知らせ */
+  function updateStatusBar() {
+    var host = $('statusBar');
+    if (!host) return;
+    var items = [];
+    var st = store.steady;
+    if (st && st.settling) items.push({ cls: 'moving', text: '変化の途中（まだ落ち着いていません）', title: '周期平均の流量がまだ動いています。「落ち着くまで進める」で定常状態にできます。' });
+    var parts = ui.engine.reflexParts ? ui.engine.reflexParts() : [];
+    if (parts.length) {
+      items.push({ cls: 'reflex', text: '反射が働いています', title: '圧受容器反射が、つまみの値に上乗せしている分です。' });
+      parts.forEach(function (p) {
+        items.push({
+          cls: 'reflex-part',
+          text: p.label + ' ' + (p.pct > 0 ? '＋' : '−') + Math.abs(p.pct).toFixed(0) + '%',
+          title: isFinite(p.from)
+            ? p.label + '：つまみの値 ' + f(p.from, 2) + ' → いま効いている値 ' + f(p.to, 2)
+            : p.label + 'への上乗せ（反射の出力から）'
+        });
+      });
+    }
+    (store.warnings || []).forEach(function (w) {
+      items.push({ cls: 'warn', text: typeof w === 'string' ? w : (w.text || w.message || '計算からの知らせ'), title: '計算からの知らせ' });
+    });
+    if (store.fault) {
+      items.push({ cls: 'warn', text: '計算が拍を立て直しました（' + store.fault.reason + '）', title: '非数などが出たため、直前の健全な状態に戻しました。' });
+    }
+    var same = items.map(function (i) { return i.cls + i.text; }).join('|');
+    if (host._sig === same) return;
+    host._sig = same;
+    clear(host);
+    host.hidden = !items.length;
+    items.forEach(function (i) {
+      var s = el('span', 'status-chip ' + i.cls, i.text);
+      if (i.title) s.title = i.title;
+      host.appendChild(s);
+    });
   }
 
   /* ============================================================
@@ -397,6 +449,7 @@
   function setSpeed(v) { store.speed = v; savePrefs(); syncTopbar(); }
   function resetAll() {
     ui.engine.resetAll();
+    ui.controls.resetUiState();
     ui.controls.syncKnobs(); syncTopbar(); ui.controls.onParamChange(null);
     toast('すべて基準に戻しました。');
   }
@@ -472,7 +525,10 @@
     lec.setAttribute('aria-pressed', String(!!store.prefs.lecture));
     var s3 = menuSection(menu, '説明');
     menuBtn(s3, '使い方', openHelp);
-    menuBtn(s3, '用語', openGlossary);
+    menuBtn(s3, '用語集', function () { openGlossary(); });
+    menuBtn(s3, '出典の一覧', openReferences);
+    menuBtn(s3, 'このモデルの限界', openLimits);
+    menuBtn(s3, '注意書き', openNotice);
   }
 
   /* ============================================================
@@ -484,15 +540,168 @@
     rows.forEach(function (r) { dl.appendChild(el('dt', null, r[0])); dl.appendChild(el('dd', null, r[1])); });
     body.appendChild(dl);
   }
+
   function openHelp() {
     openDialog({ title: '使い方', build: function (body) {
-      body.appendChild(el('p', null, 'つまみや病態のボタンで条件を変えると、図と数値がその場で変わります。文言はこれから増えます。'));
-      defList(body, ui.data.HELP);
+      defList(body, ui.data.howto().map(function (t) {
+        return Array.isArray(t) ? t : [t.title, t.text];
+      }));
+      body.appendChild(el('p', 'note', ui.data.notice()));
     } });
   }
-  function openGlossary() {
-    openDialog({ title: '用語', build: function (body) {
-      defList(body, ui.data.glossary().map(function (t) { return [t.term, t.text]; }));
+
+  function openLimits() {
+    var list = ui.data.limitsText();
+    openDialog({ title: 'このモデルの限界', build: function (body) {
+      body.appendChild(el('p', null, 'このシミュレーターが表していないこと、単純化していることです。'));
+      if (!list) { body.appendChild(el('p', 'note', '限界の文言（js/content/help.js）はまだ入っていません。')); return; }
+      defList(body, list.map(function (t) { return Array.isArray(t) ? t : [t.title, t.text]; }));
+    } });
+  }
+
+  function openNotice() {
+    openDialog({ title: '注意書き', build: function (body) {
+      body.appendChild(el('p', null, ui.data.notice()));
+      body.appendChild(el('p', 'note caution', '教育用のモデルです。治療を決める道具ではありません。'));
+    } });
+  }
+
+  /* 用語集（検索の欄つき。見出し・英語・略語・説明から探せる） */
+  function openGlossary(focusTerm) {
+    openDialog({ title: '用語集', build: function (body) {
+      var list = ui.data.glossary();
+      var search = el('div', 'dialog-search');
+      var inp = el('input');
+      inp.type = 'search';
+      inp.placeholder = '用語をさがす';
+      inp.setAttribute('aria-label', '用語をさがす');
+      search.appendChild(inp);
+      var hit = el('span', 'hint', list.length + ' 語');
+      search.appendChild(hit);
+      body.appendChild(search);
+      var dl = el('dl', 'gloss');
+      var rows = list.map(function (g) {
+        var dt = el('dt');
+        dt.id = 'gloss-' + encodeURIComponent(g.term);
+        dt.appendChild(el('span', 'gloss-term', g.term));
+        if (g.en) dt.appendChild(el('span', 'gloss-en', g.en + (g.abbr ? '：' + g.abbr : '')));
+        var dd = el('dd');
+        dd.appendChild(el('span', null, g.text));
+        var see = seeRow(g, function (q) { inp.value = q; apply(q); });
+        if (see) dd.appendChild(see);
+        dl.appendChild(dt); dl.appendChild(dd);
+        return { g: g, dt: dt, dd: dd };
+      });
+      body.appendChild(dl);
+      function apply(q) {
+        var n = 0;
+        rows.forEach(function (r) {
+          var hay = r.g.term + ' ' + (r.g.en || '') + ' ' + (r.g.abbr || '') + ' ' + r.g.text;
+          var on = !q || hay.toLowerCase().indexOf(q.toLowerCase()) >= 0;
+          r.dt.hidden = !on; r.dd.hidden = !on;
+          if (on) n++;
+        });
+        hit.textContent = n + ' 語';
+      }
+      inp.oninput = function () { apply(inp.value.trim()); };
+      if (focusTerm) {
+        inp.value = focusTerm;
+        apply(focusTerm);
+        setTimeout(function () {
+          var t = document.getElementById('gloss-' + encodeURIComponent(focusTerm));
+          if (t && t.scrollIntoView) t.scrollIntoView({ block: 'start' });
+        }, 0);
+      }
+    } });
+  }
+
+  /* 用語の `see`：出典の id なら出典のリンク、ほかの用語なら用語へ飛ぶボタンにする */
+  function seeRow(g, onTerm) {
+    if (!g.see || !g.see.length) return null;
+    var refs = [], terms = [];
+    g.see.forEach(function (x) {
+      if (ui.data.reference(x)) refs.push(x);
+      else if (ui.data.term(x)) terms.push(x);
+    });
+    if (!refs.length && !terms.length) return null;
+    var row = el('div', 'gloss-see');
+    if (terms.length) {
+      row.appendChild(el('span', 'gloss-see-lab', '関連'));
+      terms.forEach(function (t) {
+        var b = el('button', 'btn small quiet', t);
+        b.type = 'button';
+        b.onclick = function () { if (onTerm) onTerm(t); else openTerm(t); };
+        row.appendChild(b);
+      });
+    }
+    if (refs.length) {
+      var p = ui.controls.sourceLinks(refs);
+      if (p) row.appendChild(p);
+    }
+    return row;
+  }
+
+  /* 1 つの用語の説明（数値の帯やつまみの「?」から） */
+  function openTerm(name) {
+    var g = ui.data.term(name);
+    if (!g) { openGlossary(name); return; }
+    openDialog({ title: g.term + (g.abbr ? '（' + g.abbr + '）' : ''), build: function (body) {
+      if (g.en) body.appendChild(el('p', 'gloss-en', g.en));
+      body.appendChild(el('p', null, g.text));
+      var see = seeRow(g, null);
+      if (see) body.appendChild(see);
+      var all = el('button', 'btn small quiet', '用語集をすべて見る');
+      all.type = 'button';
+      all.onclick = function () { openGlossary(g.term); };
+      body.appendChild(all);
+    } });
+  }
+
+  /* 出典の一覧（HemoContent.references と Patient.references を 1 つにまとめたもの） */
+  function openReferences(ids) {
+    var focusIds = Array.isArray(ids) ? ids : null;      // メニューから呼ばれたときはボタンが渡るので無視する
+    openDialog({ title: '出典', build: function (body) {
+      var list = ui.data.references();
+      if (!list.length) { body.appendChild(el('p', 'note', '出典の一覧（js/content/references.js）はまだ入っていません。')); return; }
+      body.appendChild(el('p', 'note',
+        '確認の段階：「本文」は論文の本文で、「抄録」は抄録で、「二次」は教科書や総説で確かめたものです。'));
+      var search = el('div', 'dialog-search');
+      var inp = el('input');
+      inp.type = 'search';
+      inp.placeholder = '出典をさがす';
+      inp.setAttribute('aria-label', '出典をさがす');
+      search.appendChild(inp);
+      var hit = el('span', 'hint', list.length + ' 件');
+      search.appendChild(hit);
+      body.appendChild(search);
+      var wrap = el('ul', 'ref-list');
+      var rows = list.map(function (r) {
+        var li = el('li', 'ref' + (focusIds && focusIds.indexOf(r.id) >= 0 ? ' focus' : ''));
+        var head = el('div', 'ref-head');
+        head.appendChild(el('span', 'ref-authors', (r.authors || '') + (r.year ? '（' + r.year + '）' : '')));
+        if (r.level) head.appendChild(el('span', 'ref-level lv-' + r.level, r.level));
+        li.appendChild(head);
+        if (r.url) {
+          var a = el('a', 'ref-title', r.title || r.url);
+          a.href = r.url; a.target = '_blank'; a.rel = 'noopener';
+          li.appendChild(a);
+        } else li.appendChild(el('div', 'ref-title', r.title || ''));
+        if (r.journal) li.appendChild(el('div', 'ref-journal', r.journal));
+        if (r.supports) li.appendChild(el('div', 'ref-supports', r.supports));
+        wrap.appendChild(li);
+        return { r: r, li: li };
+      });
+      body.appendChild(wrap);
+      inp.oninput = function () {
+        var q = inp.value.trim().toLowerCase(), n = 0;
+        rows.forEach(function (x) {
+          var hay = [x.r.authors, x.r.title, x.r.journal, x.r.supports, x.r.id].join(' ').toLowerCase();
+          var on = !q || hay.indexOf(q) >= 0;
+          x.li.hidden = !on;
+          if (on) n++;
+        });
+        hit.textContent = n + ' 件';
+      };
     } });
   }
 
@@ -547,14 +756,41 @@
     tb.appendChild(tr);
   }
 
+  // 項目名のセル（用語集に見出しがあれば、押すと 1 行の定義と説明が出る）
+  function nameCell(r) {
+    var td = el('td');
+    var g = r.term ? ui.data.term(r.term) : null;
+    if (!g) { td.textContent = r.lab; return td; }
+    var b = el('button', 'row-term', r.lab);
+    b.type = 'button';
+    b.title = g.text.length > 90 ? g.text.slice(0, 88) + '…' : g.text;
+    b.setAttribute('aria-label', r.lab + 'の説明');
+    b.onclick = function () { openTerm(r.term); };
+    td.appendChild(b);
+    return td;
+  }
+
+  // 「値があれば出す」行（計算の第 2 パスで増える項目）は、値が無ければ出さない
+  function visibleRows(sec, beat, src) {
+    return sec.rows.filter(function (r) { return !r.when || r.when(beat, src); });
+  }
+
   function renderAllNumbers(host) {
     var b = store.beat;
     clear(host);
     if (!b) return;
     var wrap = el('div', 'col2');
     ui.data.ALL_ROWS.forEach(function (sec) {
+      var rows = visibleRows(sec, b, store);
+      if (!rows.length) return;
       var t = gridTable(sec.g, 'fixed3'), tb = el('tbody');
-      sec.rows.forEach(function (r) { row3(tb, r[0], r[1](b, store), r[2]); });
+      rows.forEach(function (r) {
+        var tr = el('tr');
+        tr.appendChild(nameCell(r));
+        tr.appendChild(el('td', 'num', r.get(b, store)));
+        tr.appendChild(el('td', 'unit', r.unit));
+        tb.appendChild(tr);
+      });
       t.appendChild(tb);
       wrap.appendChild(t);
     });
@@ -590,14 +826,24 @@
     thead.appendChild(tr);
     t.appendChild(thead);
     var tb = el('tbody'), rows = [];
-    ui.data.ALL_ROWS.forEach(function (sec) { rows = rows.concat(sec.rows); });
-    rows.forEach(function (r) {
-      var row = el('tr');
-      row.appendChild(el('td', null, r[0]));
-      row.appendChild(el('td', 'num now', r[1](store.beat, store)));
-      store.snapshots.forEach(function (s) { row.appendChild(el('td', 'num', r[1](s.beat, s))); });
-      row.appendChild(el('td', 'unit', r[2]));
-      tb.appendChild(row);
+    ui.data.ALL_ROWS.forEach(function (sec) {
+      var list = visibleRows(sec, store.beat, store);
+      if (!list.length) return;
+      var head = el('tr', 'group-row');
+      var th = el('th', null, sec.g);
+      th.colSpan = 2 + store.snapshots.length;
+      head.appendChild(th);
+      head.appendChild(el('th', 'unit', ''));
+      tb.appendChild(head);
+      rows = rows.concat(list);
+      list.forEach(function (r) {
+        var row = el('tr');
+        row.appendChild(nameCell(r));
+        row.appendChild(el('td', 'num now', r.get(store.beat, store)));
+        store.snapshots.forEach(function (s) { row.appendChild(el('td', 'num', r.get(s.beat, s))); });
+        row.appendChild(el('td', 'unit', r.unit));
+        tb.appendChild(row);
+      });
     });
     t.appendChild(tb);
     var wrap = el('div', 'table-scroll');
@@ -690,6 +936,9 @@
 
   ui.shell = {
     openDialog: openDialog, toast: toast, exportPanel: exportPanel, EXPORT: EXPORT,
+    openHelp: openHelp, openGlossary: openGlossary, openTerm: openTerm,
+    openReferences: openReferences, openLimits: openLimits, openNotice: openNotice,
+    updateStatusBar: updateStatusBar,
     colors: function () { return colors; },
     initTheme: initTheme, syncTheme: syncTheme, applyTheme: applyTheme, setLecture: setLecture,
     loadPrefs: loadPrefs, savePrefs: savePrefs,
