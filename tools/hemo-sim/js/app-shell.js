@@ -197,6 +197,7 @@
   function buildReadout() {
     var host = $('readout');
     clear(host);
+    host.style.setProperty('--tiles', String(ui.data.TILES.length));
     ui.data.TILES.forEach(function (t) {
       var box = el('div', 'tile');
       var lab = el('div', 'tile-lab');
@@ -213,26 +214,32 @@
       foot.appendChild(sub); foot.appendChild(diff);
       box.appendChild(foot);
       host.appendChild(box);
-      tileEls[t.id] = { num: num, sub: sub, diff: diff };
+      tileEls[t.id] = { box: box, num: num, sub: sub, diff: diff };
     });
   }
 
   function updateReadout() {
     var b = store.beat;
     if (!b) return;
-    var snap = store.snapshots[0];
+    var snap = store.snapshots[0], shown = ui.data.TILES.length;
     ui.data.TILES.forEach(function (t) {
       var e = tileEls[t.id];
-      e.num.textContent = t.get(b);
-      e.sub.textContent = t.sub ? t.sub(b) : '';
+      // when が偽の枠は出さない（脈圧変動は換気しているときだけ）
+      e.box.hidden = !!(t.when && !t.when(b, store));
+      if (e.box.hidden) { shown--; return; }
+      e.num.textContent = t.get(b, store);
+      e.sub.textContent = t.sub ? t.sub(b, store) : '';
       clear(e.diff);
-      if (snap) {
-        var d = t.diff(b) - t.diff(snap.beat), r = Math.abs(d) < Math.pow(10, -t.dd) / 2 ? 0 : d;
+      var dn = t.diff(b, store), ds = snap ? t.diff(snap.beat, snap) : NaN;
+      if (snap && isFinite(dn) && isFinite(ds)) {
+        var d = dn - ds, r = Math.abs(d) < Math.pow(10, -t.dd) / 2 ? 0 : d;
         e.diff.appendChild(snapMark(0));
         e.diff.appendChild(el('span', null, 'A ' + (r > 0 ? '＋' : r < 0 ? '−' : '±') + f(Math.abs(d), t.dd)));
         e.diff.title = '記録 A（' + snap.label + '）との差' + (t.diffLab ? '（' + t.diffLab + '）' : '');
       } else e.diff.removeAttribute('title');
     });
+    // 列の数は、出ている枠の数に合わせる（狭い画面では CSS の指定が優先される）
+    $('readout').style.setProperty('--tiles', String(Math.max(1, shown)));
   }
 
   /* ============================================================
@@ -240,11 +247,11 @@
      ============================================================ */
 
   function scenarioName() {
-    var mods = Object.keys(ui.engine.mods());
+    var mods = Object.keys(ui.engine.mods()), r = ui.engine.params().reflex;
     return store.scenario.base
       + (store.scenario.adjusted ? '（調整）' : '')
       + (mods.length ? '＋' + mods.join('＋') : '')
-      + (ui.engine.params().reflex ? '＋反射' : '');
+      + (r ? (r < 0.8 ? '＋反射（弱い）' : '＋反射') : '');
   }
 
   function syncTopbar() {
@@ -268,7 +275,8 @@
   // 重い計算の進み具合は「落ち着くまで進める」のボタンの中に出す（目線が動かない）
   function syncBusy() {
     var btn = $('btnSettle'), lab = btn.querySelector('.label'), live = $('busy');
-    if (store.busy) {
+    syncCurveBadge();
+    if (store.busy && store.busy.kind === 'settle') {
       lab.textContent = '進めています ' + Math.round(store.busy.ratio * 100) + '%';
       btn.setAttribute('aria-busy', 'true');
       btn.classList.add('working');
@@ -279,6 +287,27 @@
       btn.removeAttribute('aria-busy');
       btn.classList.remove('working');
       live.textContent = '';
+    }
+  }
+
+  // 曲線を計算し直している間の小さな表示（数値の帯の右上）。終わったら消える。
+  function syncCurveBadge() {
+    var badge = $('curveBadge');
+    if (!badge) return;
+    var c = store.eq && store.eq.curve, err = store.curveInfo.error;
+    if (c && c.pending) {
+      var b = store.busy && store.busy.kind === 'curve' ? store.busy : null;
+      badge.textContent = '曲線を計算中' + (b ? ' ' + Math.round(b.ratio * 100) + '%' : '');
+      badge.hidden = false;
+      badge.classList.remove('err');
+      badge.title = '統合心拍出量曲線を計算し直しています。そのあいだ、図には前の曲線が薄く出ます。';
+    } else if (err) {
+      badge.textContent = '曲線を求められませんでした';
+      badge.title = err;
+      badge.classList.add('err');
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
     }
   }
 
@@ -315,7 +344,8 @@
       beat: cap.beat,
       params: cap.params,
       curve: store.curve && !info.pending ? store.curve.slice() : null,
-      curveJob: info.pending ? ui.engine.curveJob : null      // 計算し直しの最中なら、届いたときに入れる
+      eq: cap.eq, cycle: cap.cycle, o2: cap.o2, vent: cap.vent,
+      curveJob: info.pending ? ui.engine.pinCurve() : null      // 計算し直しの最中なら、届いたときに入れる
     });
     snapshotsChanged();
     toast('いまの状態を記録 ' + store.snapshots[store.snapshots.length - 1].name + ' にしました。条件を変えると、図に重ねて比べられます。');
@@ -330,9 +360,9 @@
   }
 
   function settle(done) {
-    if (store.busy) return;
+    if (ui.engine.settling()) return;
     ui.engine.settleChunks(function () {
-      ui.engine.requestCurve();
+      ui.engine.requestCurve(0);
       afterBeat(); ui.draw(true);
       if (done) done();
     });
@@ -360,6 +390,7 @@
     });
     store.on(function (what) {
       if (what === 'busy') syncBusy();
+      else if (what === 'curve') syncCurveBadge();
     });
   }
 
@@ -523,7 +554,7 @@
     var wrap = el('div', 'col2');
     ui.data.ALL_ROWS.forEach(function (sec) {
       var t = gridTable(sec.g, 'fixed3'), tb = el('tbody');
-      sec.rows.forEach(function (r) { row3(tb, r[0], r[1](b), r[2]); });
+      sec.rows.forEach(function (r) { row3(tb, r[0], r[1](b, store), r[2]); });
       t.appendChild(tb);
       wrap.appendChild(t);
     });
@@ -558,12 +589,13 @@
     tr.appendChild(el('th', 'unit', '単位'));
     thead.appendChild(tr);
     t.appendChild(thead);
-    var tb = el('tbody'), rows = ui.data.ALL_ROWS[0].rows.concat(ui.data.ALL_ROWS[1].rows);
+    var tb = el('tbody'), rows = [];
+    ui.data.ALL_ROWS.forEach(function (sec) { rows = rows.concat(sec.rows); });
     rows.forEach(function (r) {
       var row = el('tr');
       row.appendChild(el('td', null, r[0]));
-      row.appendChild(el('td', 'num now', r[1](store.beat)));
-      store.snapshots.forEach(function (s) { row.appendChild(el('td', 'num', r[1](s.beat))); });
+      row.appendChild(el('td', 'num now', r[1](store.beat, store)));
+      store.snapshots.forEach(function (s) { row.appendChild(el('td', 'num', r[1](s.beat, s))); });
       row.appendChild(el('td', 'unit', r[2]));
       tb.appendChild(row);
     });
@@ -590,7 +622,14 @@
       ['反射の出力（−0.6〜1）', f(it.reflex, 2), ''],
       ['いま効いている心拍数', f(it.hr), '/分'],
       ['いま効いている左室の収縮性', f(it.eesLv, 2), 'mmHg/mL'],
-      ['いま効いている体血管抵抗', f(it.svr), 'dyn·秒/cm⁵']
+      ['いま効いている体血管抵抗', f(it.svr), 'dyn·秒/cm⁵'],
+      ['静脈還流平面の係数 W', f(it.W, 2), 'mmHg·秒/mL'],
+      ['平面の式の残差', f(it.residual, 1), 'mL'],
+      ['流れ以外で出入りした量（0 のはず）', f(it.volLeak, 3), 'mL'],
+      ['曲線の計算', (store.eq.curve.pending ? '計算中' : '済み')
+        + '（' + (store.curveInfo.via === 'worker' ? '別スレッド' : store.curveInfo.via === 'main' ? '画面側で 1 点ずつ' : '混在')
+        + '・' + f(store.curveInfo.ms) + ' ミリ秒）', ''],
+      ['計算が拍を捨てた回数の最後の理由', store.fault ? store.fault.reason : 'なし', '']
     ].forEach(function (r) { row3(tb, r[0], r[1], r[2]); });
     t.appendChild(tb);
     host.appendChild(t);

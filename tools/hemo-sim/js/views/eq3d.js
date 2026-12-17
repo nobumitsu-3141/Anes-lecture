@@ -38,7 +38,8 @@
     { id: 'curve', label: '曲線', key: '2' },
     { id: 'proj', label: '壁への投影', key: '3' },
     { id: 'trail', label: '軌跡', key: '4' },
-    { id: 'snaps', label: '記録', key: '5' }
+    { id: 'snaps', label: '記録', key: '5' },
+    { id: 'card', label: '式', key: '6' }
   ];
 
   /* ---------- 図ごとの状態（向き・表示する層・滑らかに追従する値） ---------- */
@@ -49,7 +50,7 @@
     return {
       az: PRESETS.oblique.az, el: PRESETS.oblique.el, zoom: 1,
       anim: null, preset: null,
-      layers: { surface: true, curve: true, proj: true, trail: true, snaps: true },
+      layers: { surface: true, curve: true, proj: true, trail: true, snaps: true, card: true },
       disp: null, lastT: 0,
       range: null,
       curve: null,
@@ -189,10 +190,52 @@
       return [-D.gs * d, -D.gp];
     };
   }
-  function heightOfSurface(surf) {
-    var pl = planeOf(surf);
-    if (!pl) return null;
-    return function (x, y) { return pl.A - pl.gs * pl.raPos(x) - pl.gp * y; };
+
+  /* 記録（A・B・C）の面と曲線は変わらないので、記録ごとにためておく。
+   * 面の高さ（raPos は重いので表にする）・確かめ済みの曲線の点・平衡点・箱で切った面の縁。 */
+  var snapMemo = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+  function snapData(se) {
+    var m = snapMemo && snapMemo.get(se);
+    var cps = se.curve && se.curve.points;
+    if (m && m.surf === se.surface && m.curve === se.curve && m.cps === cps && m.ptRef === se.point) return m;
+    var pl = planeOf(se.surface), sh = null;
+    if (pl) {
+      var tab = tabulate(pl.raPos);
+      sh = function (x, y) { return pl.A - pl.gs * tab(x) - pl.gp * y; };
+    }
+    var pts = [];
+    if (cps && cps.forEach) cps.forEach(function (p) { if (p && fin(p.rap) && fin(p.lap) && fin(p.co)) pts.push([p.rap, p.lap, p.co]); });
+    var sp = se.point;
+    m = { surf: se.surface, curve: se.curve, cps: cps, ptRef: sp, sh: sh, pts: pts,
+      point: sp && fin(sp.rap) && fin(sp.lap) && fin(sp.co) ? [sp.rap, sp.lap, sp.co] : null,
+      edgesKey: null, edges: null };
+    if (snapMemo) snapMemo.set(se, m);
+    return m;
+  }
+  function snapEdges(m, lo, hi) {
+    var key = lo.concat(hi).map(function (v) { return v.toFixed(3); }).join(',');
+    if (m.edgesKey !== key) { m.edges = surfaceEdges(m.sh, lo, hi); m.edgesKey = key; }
+    return m.edges;
+  }
+  // 古典的な静脈還流曲線を、奥の壁（右房圧–流量）の上の点の列にする（周期ごとの値と範囲が変わったときだけ作り直す）
+  function guytonLine(S, g, lo, hi) {
+    var key = lo[0].toFixed(2) + ',' + hi[0].toFixed(2);
+    if (S.guySrc === g && S.guyKey === key) return S.guyPts;
+    var pts = [], i, n = 64;
+    for (i = 0; i <= n; i++) {
+      var x = lo[0] + (hi[0] - lo[0]) * i / n, v = g.vr(x);
+      if (fin(v)) pts.push([x, 0, v]);
+    }
+    S.guySrc = g; S.guyKey = key; S.guyPts = pts.length > 1 ? pts : null;
+    return S.guyPts;
+  }
+
+  // 記録 A・B・C の線種（PlotKit.SNAP_DASH：A 破線・B 一点鎖線・C 点線）を線の太さに合わせて伸ばす
+  var SNAP_DASH_DEF = [[7, 4], [11, 3, 2, 3], [2, 3]];
+  function snapDash(env, si, w) {
+    var base = (env.plot && env.plot.SNAP_DASH) || SNAP_DASH_DEF, d = base[si % base.length] || SNAP_DASH_DEF[0];
+    var k = Math.max(1, w / 1.6);
+    return d.map(function (v) { return v * k; });
   }
 
   /* ---------- 統合心拍出量曲線の差し替え（形を変えながら） ---------- */
@@ -356,7 +399,7 @@
     ctx.font = legendFs + 'px ' + FU;
     var snapsN = (env.snapshots || []).length;
     var leg = LAYERS.filter(function (it) { return it.id !== 'snaps' || snapsN > 0; });
-    if (env.exporting) leg = leg.filter(function (it) { return L[it.id]; });
+    if (env.exporting) leg = leg.filter(function (it) { return L[it.id] && it.id !== 'card'; });
     var rightW = 0, resetLabel = '向きを戻す', pendingLabel = '曲線を計算中';
     var showReset = !env.exporting && !atPreset(S, env) && !S.anim;
     var showPending = !env.exporting && (!C || (C && C.pending)) && !!eq;
@@ -381,16 +424,21 @@
     var footH = footNote ? fs * 1.5 : 0;
 
     /* ----- 式の札の大きさ ----- */
-    var card = buildCard(D, eq, env, fs, W);
-    ctx.font = card.fs + 'px ' + FU;
-    card.w = 0;
-    card.lines.forEach(function (ln) {
-      ctx.font = (ln.bold ? '600 ' : '') + card.fs + 'px ' + (ln.mono ? FN : FU);
-      var lw0 = ctx.measureText(ln.text).width + (ln.value ? ctx.measureText(ln.value).width + card.fs * 1.2 : 0) + (ln.swatch ? card.fs * 1.4 : 0);
-      if (lw0 > card.w) card.w = lw0;
-    });
-    card.w += card.fs * 1.4;
-    card.h = card.lines.length * card.fs * 1.45 + card.fs * 0.8;
+    // 段階：0 ＝ 全部、1 ＝ 短い形、2 ＝ 式だけ。狭い図・講義モード（文字が大きい）では短い形から始める。
+    function measureCard(level) {
+      var c = buildCard(D, eq, env, fs, level);
+      c.w = 0;
+      c.lines.forEach(function (ln) {
+        ctx.font = (ln.bold ? '600 ' : '') + c.fs + 'px ' + (ln.mono ? FN : FU);
+        var lw0 = ctx.measureText(ln.text).width + (ln.value ? ctx.measureText(ln.value).width + c.fs * 1.2 : 0) + (ln.swatch ? c.fs * 1.4 : 0);
+        if (lw0 > c.w) c.w = lw0;
+      });
+      c.w += c.fs * 1.4;
+      c.h = c.lines.length * c.fs * 1.45 + c.fs * 0.8;
+      return c;
+    }
+    var cardLevel = env.exporting ? 0 : ((W < 680 || H < 400 || (env.lecture && W < 1000)) ? 1 : 0);
+    var card = measureCard(cardLevel);
 
     /* ----- 箱を収める枠（文字の余白を取る） ----- */
     var mL = fs * 3.4, mR = fs * 2.6, mT = legendH + fs * 1.6, mB = fs * 3.2 + footH;
@@ -453,27 +501,51 @@
     }
 
     // 式の札を置く隅を選ぶ。箱と大きく重なるなら、箱の枠を縮めて場所を空ける。
-    var showCard = !!D && card.lines.length > 0 && (L.surface || env.exporting);
+    var showCard = !!D && card.lines.length > 0 && L.surface && L.card, staleCard = false;
     var cardPos = null;
-    if (showCard) {
+    // 縮める前の箱の縮尺（札のために箱をどこまで小さくしてよいかの基準）
+    function scaleFor(r) { return P.view({ box: { x: R.x, y: R.y, z: R.z }, size: BOX_SIZE, az: az, el: el, zoom: 1, rect: r }).scale; }
+    var baseRect = { x: rect.x, y: rect.y, w: rect.w, h: rect.h }, baseScale = scaleFor(baseRect);
+    while (showCard) {
+      if (card.w > W - pad * 2 || card.h > H - legendH - footH - pad) {
+        if (cardLevel < 2) { card = measureCard(++cardLevel); continue; }
+        showCard = false; break;
+      }
       // 置き場所の計算は重いので、向き・範囲・大きさ・曲線が変わったときだけやり直す
-      var ckey = [Math.round(az), Math.round(el), zoom.toFixed(2), W, H, R.x[0].toFixed(1), R.x[1].toFixed(1), R.y[0].toFixed(1), R.y[1].toFixed(1), R.z[1].toFixed(1),
-        C ? C.stamp : '-', L.curve, L.proj, L.surface, card.w.toFixed(0), card.h.toFixed(0), (env.snapshots || []).length,
+      // 回している間（向きだけが変わる間）は、0.15 秒に 1 回だけ選び直す
+      var vkey = [Math.round(az), Math.round(el), zoom.toFixed(2)].join('|');
+      var ckey = [W, H, R.x[0].toFixed(1), R.x[1].toFixed(1), R.y[0].toFixed(1), R.y[1].toFixed(1), R.z[1].toFixed(1),
+        C ? C.stamp : '-', L.curve, L.proj, L.surface, L.snaps, L.trail, card.w.toFixed(0), card.h.toFixed(0), (env.snapshots || []).length,
         D ? (D.rap.toFixed(1) + D.lap.toFixed(1) + D.co.toFixed(1)) : ''].join('|');
-      if (!env.exporting && S.cardCache && S.cardCache.key === ckey) cardPos = S.cardCache.pos;
+      var cc = S.cardCache;
+      if (!env.exporting && cc && cc.key === ckey && (cc.vkey === vkey || (t - cc.t < 150 && cc.pos.content <= 0.02))) {
+        cardPos = cc.pos;
+        if (cc.vkey !== vkey) staleCard = true;   // 止まったあとで選び直すため、もう一度描く
+      }
       else {
         cardPos = chooseCorner(V, card, W, H, legendH, footH, pad, contentOf(V), S, axisRects());
-        if (!env.exporting) S.cardCache = { key: ckey, pos: cardPos };
+        if (!env.exporting) S.cardCache = { key: ckey, vkey: vkey, pos: cardPos, t: t };
       }
-      if (cardPos.content > 0.02) {
-        // どこに置いても中身と重なる：箱の枠を縮めて場所を空ける
-        if (W / H >= 1.2) rect.w = Math.max(40, rect.w - card.w - pad);
-        else { rect.h = Math.max(40, rect.h - card.h - pad); }
-        setup();
-        cardPos = W / H >= 1.2
-          ? { x: W - pad - card.w, y: legendH + pad * 0.4, score: 0, content: 0, key: 'side' }
-          : { x: pad, y: H - footH - pad - card.h, score: 0, content: 0, key: 'below' };
-      }
+      if (cardPos.content <= 0.02) break;
+      // どこに置いても中身と重なる：札の分だけ箱の枠を空ける。
+      // 横を空ける（札の幅だけ）か、上を空ける（札の高さだけ）か、箱が大きく残るほうにする。
+      var top = legendH + pad * 0.4;
+      var rSide = { x: baseRect.x, y: baseRect.y, w: Math.max(40, W - card.w - pad * 2 - baseRect.x - fs * 0.6), h: baseRect.h };
+      var yTop = top + card.h + fs * 1.6;
+      var rTop = { x: baseRect.x, y: yTop, w: baseRect.w, h: Math.max(40, baseRect.y + baseRect.h - yTop) };
+      var sSide = scaleFor(rSide), sTop = scaleFor(rTop), useTop = sTop >= sSide;
+      var sBest = Math.max(sSide, sTop);
+      // 箱が小さくなりすぎるなら、札を短くする。いちばん短くしても足りなければ札を出さない（図を優先）。
+      if (sBest < baseScale * 0.75 && cardLevel < 2) { card = measureCard(++cardLevel); continue; }
+      if (sBest < baseScale * 0.55) { showCard = false; cardPos = null; break; }
+      var nr = useTop ? rTop : rSide;
+      rect.x = nr.x; rect.y = nr.y; rect.w = nr.w; rect.h = nr.h;
+      setup();
+      cardPos = { x: W - pad - card.w, y: top, score: 0, content: 0, key: useTop ? 'top' : 'side' };
+      break;
+    }
+    if (!showCard) cardPos = null;
+    if (showCard && cardPos) {
       if (!env.exporting) S.cardKey = cardPos.key;
       placed.push({ x: cardPos.x, y: cardPos.y, w: card.w, h: card.h });
     }
@@ -512,23 +584,31 @@
         }
       }
       (env.snapshots || []).forEach(function (sn) {
-        var se = sn && sn.eq, sp = se && se.point;
-        if (sp) pts.push(V0.project([sp.rap, sp.lap, sp.co]));
-        if (se && se.curve && se.curve.points && L.snaps && L.curve) {
-          P.clipPolyline(se.curve.points.map(function (p) { return [p.rap, p.lap, p.co]; }), lo, hi).forEach(addPts);
-        }
-        if (sp && D && L.snaps) addPts([[sp.rap, sp.lap, sp.co], [D.rap, D.lap, D.co]]);
+        var se = sn && sn.eq;
+        if (!se) return;
+        var m = snapData(se), sp = m.point;
+        if (sp) pts.push(V0.project(sp));
+        if (m.pts.length > 1 && L.snaps && L.curve) P.clipPolyline(m.pts, lo, hi).forEach(addPts);
+        if (sp && D && L.snaps) addPts([sp, [D.rap, D.lap, D.co]]);
       });
       var tr = eq && eq.trail;
       if (tr && tr.length > 1 && L.trail) {
         P.clipPolyline(tr.map(function (p) { return [p.rap, p.lap, p.co]; }), lo, hi).forEach(addPts);
       }
       if (eq && eq.measured && fin(eq.measured.rap)) pts.push(V0.project([eq.measured.rap, eq.measured.lap, eq.measured.co]));
-      return { pts: pts, polys: polys };
+      var boxes = polys.map(function (pl) {
+        var b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+        pl.forEach(function (q) { b.x0 = Math.min(b.x0, q.x); b.x1 = Math.max(b.x1, q.x); b.y0 = Math.min(b.y0, q.y); b.y1 = Math.max(b.y1, q.y); });
+        return b;
+      });
+      return { pts: pts, polys: polys, boxes: boxes };
     }
 
 
     /* ===== 1. 床と奥の壁 ===== */
+    // 中身は上の帯（凡例）と下の注記にかからないよう切り取る（拡大したときに凡例へ描き込まない）
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, legendH, W, Math.max(0, H - legendH - footH)); ctx.clip();
     var gridC = th.grid, axisC = th.axis;
     var gw = Math.max(1, lw * 0.55);
     function face(poly, vis) {
@@ -573,6 +653,7 @@
       ctx.fillStyle = th.ink3; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(msg, cxm, cym);
       placed.push({ x: cxm - mw / 2, y: cym - mh / 2, w: mw, h: mh });
+      ctx.restore();   // 切り取りを外す
       drawAxes();
       drawLegend();
       ctx.restore();
@@ -588,6 +669,7 @@
     var curvePts = C && C.pts ? C.pts : null;
     var curveAlpha = C && C.pending ? 0.38 : 1;
     var hoverables = [];     // ホバーで名前を出すもの
+    var guyLabel = null;     // 古典的な静脈還流曲線の名札を付ける線
     if (L.proj) {
       var shadowC = th.co, sliceC = th.vr, sw = Math.max(1.2, lw * 0.95);
       var xs = [], k, n = 64;
@@ -599,6 +681,18 @@
         var sl = xs.map(function (x) { return [x, yw, h(x, D.lap)]; });
         clipStroke(sl, sliceC, sw, 0.85, [lw * 3, lw * 2]);
         hoverables.push({ kind: 'line', pts: sl, name: '面をいまの左房圧（' + fmt(D.lap, 1) + ' mmHg）で切った線', sub: '奥の壁：右房圧と流量' });
+        // 古典的な静脈還流曲線（HemoEq.guyton2d：体循環の血液量をいまの値に固定して右房圧だけを変えた線）。
+        // 面の切り口（左房圧を固定）とは傾きが少し違う（流量が変わると肺の血管の血液量が変わり、その分が体循環とのあいだで移る）。
+        // 右房圧と流量の向き（古典的な図の向き）に近いほど濃く描く。補助循環のときは計算の前提が合わないので描かない。
+        var gEq = eq && eq.guyton, gA = clamp((Math.abs(vdN[1]) - 0.8) / 0.15, 0, 1);
+        if (gEq && typeof gEq.vr === 'function' && gA > 0.02 && !(eff.ecmo > 0)) {
+          var gl0 = guytonLine(S, gEq, lo, hi), gl = gl0 && gl0.map(function (p) { return [p[0], yw, p[2]]; });
+          if (gl) {
+            clipStroke(gl, th.ink2, sw, 0.85 * gA, [lw * 0.5, lw * 2.4]);
+            hoverables.push({ kind: 'line', pts: gl, name: '古典的な静脈還流曲線（体循環の血液量を固定）', sub: '奥の壁：右房圧と流量' });
+            if (gA > 0.8) guyLabel = gl;
+          }
+        }
         if (curvePts && L.curve) {
           var cs = curvePts.map(function (p) { return [p[0], yw, p[2]]; });
           clipStroke(cs, shadowC, sw, 0.6 * curveAlpha);
@@ -645,7 +739,7 @@
       opt = opt || {};
       var parts = P.clipPolyline(pts, lo, hi);
       parts.forEach(function (part) {
-        var sub = subdivide(part, V, 0.05);
+        var sub = subdivide(part, V, opt.step || 0.05);
         var pieces = useSurface ? P.splitBySign(sub, side) : [{ pts: sub, sign: 1 }];
         pieces.forEach(function (pc) {
           var list = pc.sign > 0 ? front : back;
@@ -735,37 +829,39 @@
     }
 
     // 記録（A・B・C）
-    var snapLabels = [];
+    var snapLabels = [], snapCurveScreen = [];
     if (L.snaps) {
       (env.snapshots || []).forEach(function (sn, si) {
         var se = sn && sn.eq;
         if (!se) return;
-        var col = th.snaps[si % 3], dash = [lw * 3, lw * 2.2];
-        var sh = heightOfSurface(se.surface), sp0 = se.point;
+        var m = snapData(se);
+        var col = th.snaps[si % 3], dash = snapDash(env, si, lw), dashThin = snapDash(env, si, lw * 0.8);
+        var sh = m.sh, sq = m.point;
+        // 記録の線は細かい前後の判定をしない（粗く分けるだけ。重さを抑える）
+        var coarse = { step: 0.14 };
         if (sh) {
           // 斜めからは面の輪郭。真横に近い向きでは輪郭が帯になって読みにくいので、
           // 記録の点を通る切り口（その時の右房圧・左房圧で面を切った線）に替える。
           if (sideness < 0.9) {
-            surfaceEdges(sh, lo, hi).forEach(function (pl) {
-              addLine(pl, { color: col, w: Math.max(1, lw * 0.8), alpha: 0.75 * (1 - sideness * 0.6), dash: [lw * 1.2, lw * 2.2] });
+            snapEdges(m, lo, hi).forEach(function (pl) {
+              addLine(pl, { color: col, w: Math.max(1, lw * 0.8), alpha: 0.75 * (1 - sideness * 0.6), dash: dashThin }, coarse);
             });
           }
-          if (sideness > 0.6 && sp0 && fin(sp0.rap)) {
+          if (sideness > 0.6 && sq) {
             var a1 = clamp((sideness - 0.6) / 0.3, 0, 1), k2, lnx = [], lny = [];
-            for (k2 = 0; k2 <= 48; k2++) { var xx3 = lo[0] + (hi[0] - lo[0]) * k2 / 48; lnx.push([xx3, sp0.lap, sh(xx3, sp0.lap)]); }
-            for (k2 = 0; k2 <= 16; k2++) { var yy3 = lo[1] + (hi[1] - lo[1]) * k2 / 16; lny.push([sp0.rap, yy3, sh(sp0.rap, yy3)]); }
+            for (k2 = 0; k2 <= 48; k2++) { var xx3 = lo[0] + (hi[0] - lo[0]) * k2 / 48; lnx.push([xx3, sq[1], sh(xx3, sq[1])]); }
+            for (k2 = 0; k2 <= 16; k2++) { var yy3 = lo[1] + (hi[1] - lo[1]) * k2 / 16; lny.push([sq[0], yy3, sh(sq[0], yy3)]); }
             // 右房圧と流量の向きでは「その時の左房圧での切り口」、左房圧と流量の向きでは「その時の右房圧での切り口」
-            if (Math.abs(vdN[1]) > 0.6 || Math.abs(vdN[2]) > 0.6) addLine(lnx, { color: col, w: Math.max(1, lw * 0.85), alpha: 0.85 * a1, dash: [lw * 1.2, lw * 2.2] });
-            if (Math.abs(vdN[0]) > 0.6 || Math.abs(vdN[2]) > 0.6) addLine(lny, { color: col, w: Math.max(1, lw * 0.85), alpha: 0.85 * a1, dash: [lw * 1.2, lw * 2.2] });
+            if (Math.abs(vdN[1]) > 0.6 || Math.abs(vdN[2]) > 0.6) addLine(lnx, { color: col, w: Math.max(1, lw * 0.85), alpha: 0.85 * a1, dash: dashThin }, coarse);
+            if (Math.abs(vdN[0]) > 0.6 || Math.abs(vdN[2]) > 0.6) addLine(lny, { color: col, w: Math.max(1, lw * 0.85), alpha: 0.85 * a1, dash: dashThin }, coarse);
           }
         }
-        var spts = se.curve && se.curve.points;
-        if (spts && spts.length > 1 && L.curve) {
-          addLine(spts.map(function (p) { return [p.rap, p.lap, p.co]; }), { color: col, w: Math.max(1.1, lw * 0.95), alpha: 0.95, dash: dash });
+        if (m.pts.length > 1 && L.curve) {
+          addLine(m.pts, { color: col, w: Math.max(1.1, lw * 0.95), alpha: 0.95, dash: dash }, coarse);
+          snapCurveScreen.push(m.pts);
         }
-        var sp = se.point;
-        if (sp && fin(sp.rap)) {
-          var q = [sp.rap, sp.lap, sp.co];
+        if (sq) {
+          var q = sq;
           // 記録の点から現在の点への矢印
           var dist = Math.hypot(S2(q).x - S2(EP).x, S2(q).y - S2(EP).y);
           if (dist > lw * 8) addArrow(q, EP, col, si);
@@ -817,6 +913,32 @@
       front.push({ d: V.depth(EP), layer: 9, draw: function () { sphere(S2(EP), eqR); } });
     }
     hoverables.push({ kind: 'point', p: EP, name: '循環平衡点', r: 14, eq: true });
+    // 広げられる上限をこえて範囲の外にあるとき：箱の縁に、点のある向きの矢印と札を出す（黙って消さない）
+    var outInfo = null;
+    if (!inBox(EP)) {
+      var qc = [clamp(EP[0], lo[0], hi[0]), clamp(EP[1], lo[1], hi[1]), clamp(EP[2], lo[2], hi[2])], outParts = [];
+      if (EP[0] < lo[0] || EP[0] > hi[0]) outParts.push('右房圧 ' + fmt(EP[0], 1) + ' mmHg');
+      if (EP[1] < lo[1] || EP[1] > hi[1]) outParts.push('左房圧 ' + fmt(EP[1], 1) + ' mmHg');
+      if (EP[2] < lo[2] || EP[2] > hi[2]) outParts.push((eff.ecmo > 0 ? '心臓を通る流量 ' : '心拍出量 ') + fmt(EP[2], 2) + ' L/分');
+      outInfo = { q: qc, text: '平衡点は表示の範囲の外（' + outParts.join('・') + '）', vals: outParts.join('・') };
+      front.push({ d: V.depth(qc), layer: 9, draw: function () {
+        var s0 = S2(qc), s1 = S2(EP), ang = Math.atan2(s1.y - s0.y, s1.x - s0.x), hl = Math.max(9, lw * 5.5);
+        var far = Math.hypot(s1.x - s0.x, s1.y - s0.y) > 2;
+        ctx.save();
+        ctx.strokeStyle = th.eq; ctx.fillStyle = th.eq; ctx.lineWidth = Math.max(1.5, lw);
+        ctx.beginPath(); ctx.arc(s0.x, s0.y, eqR * 0.8, 0, 6.2832); ctx.stroke();
+        if (far) {
+          var tx = s0.x + Math.cos(ang) * (eqR * 0.8 + hl), ty = s0.y + Math.sin(ang) * (eqR * 0.8 + hl);
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(tx - hl * Math.cos(ang - 0.45), ty - hl * Math.sin(ang - 0.45));
+          ctx.lineTo(tx - hl * Math.cos(ang + 0.45), ty - hl * Math.sin(ang + 0.45));
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      } });
+      hoverables.push({ kind: 'point', p: qc, name: outInfo.text, r: 14, out: true });
+    }
 
     function sphere(s, r) {
       ctx.save();
@@ -824,7 +946,7 @@
       ctx.fillStyle = th.paper;
       ctx.beginPath(); ctx.arc(s.x, s.y, r + Math.max(1.5, lw * 0.8), 0, 6.2832); ctx.fill();
       var g = ctx.createRadialGradient(s.x - r * 0.35, s.y - r * 0.4, r * 0.1, s.x, s.y, r);
-      if (dark) { g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.5, th.eq); g.addColorStop(1, rgba(th.ink3, 1)); }
+      if (dark) { g.addColorStop(0, th.ink); g.addColorStop(0.5, th.eq); g.addColorStop(1, rgba(th.ink3, 1)); }
       else { g.addColorStop(0, rgba(th.ink3, 1)); g.addColorStop(0.55, th.eq); g.addColorStop(1, th.eq); }
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, 6.2832); ctx.fill();
@@ -839,27 +961,97 @@
 
     P.sortByDepth(front).forEach(function (it) { it.draw(); });
 
+    ctx.restore();   // 切り取りを外す
+
     /* ===== 5. 文字 ===== */
     drawAxes();
-    // 記録と測定値の札
+    // 記録と測定値の札：ほかの文字に加えて、曲線（現在と記録）の線にも重ならない所を選ぶ
+    var lineScreen = null;
+    function lineHit(r) {
+      if (!lineScreen) {
+        lineScreen = [];
+        var lists = snapCurveScreen.slice();
+        if (L.curve && curvePts) lists.push(curvePts);
+        lists.forEach(function (list) {
+          P.clipPolyline(list, lo, hi).forEach(function (part) {
+            for (var i = 1; i < part.length; i++) {
+              var a = S2(part[i - 1]), b = S2(part[i]);
+              var n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 4));
+              for (var k = 0; k <= n; k++) lineScreen.push(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n);
+            }
+          });
+        });
+      }
+      for (var j = 0; j < lineScreen.length; j += 2) {
+        var x = lineScreen[j], y = lineScreen[j + 1];
+        if (x > r.x - 1 && x < r.x + r.w + 1 && y > r.y - 1 && y < r.y + r.h + 1) return true;
+      }
+      return false;
+    }
     snapLabels.forEach(function (sl) {
       if (!inBox(sl.p)) return;
       var s = S2(sl.p);
       ctx.font = '600 ' + (fs * 0.85) + 'px ' + FU;
-      var tw = ctx.measureText(sl.text).width, bh = fs * 1.25;
-      var cands = [[s.x + fs * 0.6, s.y - bh - fs * 0.2], [s.x - tw - fs * 1.3, s.y - bh - fs * 0.2], [s.x + fs * 0.6, s.y + fs * 0.3], [s.x - tw - fs * 1.3, s.y + fs * 0.3]];
-      for (var ci = 0; ci < cands.length; ci++) {
-        var r = { x: cands[ci][0], y: cands[ci][1], w: tw + fs * 0.7, h: bh };
-        if (!overlaps(r) && r.x > 0 && r.x + r.w < W && r.y > legendH && r.y + r.h < H) {
-          placed.push(r);
-          ctx.fillStyle = rgba(th.paper, 0.85); ctx.fillRect(r.x, r.y, r.w, r.h);
-          ctx.fillStyle = sl.color; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-          ctx.fillText(sl.text, r.x + fs * 0.35, r.y + bh / 2);
-          break;
+      var tw = ctx.measureText(sl.text).width, bh = fs * 1.25, g = fs * 0.6;
+      var cands = [[s.x + g, s.y - bh - fs * 0.2], [s.x - tw - fs * 1.3, s.y - bh - fs * 0.2], [s.x + g, s.y + fs * 0.3], [s.x - tw - fs * 1.3, s.y + fs * 0.3],
+        [s.x + g, s.y - bh / 2], [s.x - tw - fs * 1.3, s.y - bh / 2], [s.x - (tw + fs * 0.7) / 2, s.y - bh - fs * 0.6], [s.x - (tw + fs * 0.7) / 2, s.y + fs * 0.6]];
+      var chosen = null;
+      for (var pass = 0; pass < 2 && !chosen; pass++) {
+        for (var ci = 0; ci < cands.length; ci++) {
+          if (pass === 1 && ci >= 4) break;
+          var r = { x: cands[ci][0], y: cands[ci][1], w: tw + fs * 0.7, h: bh };
+          if (overlaps(r) || !(r.x > 0 && r.x + r.w < W && r.y > legendH && r.y + r.h < H)) continue;
+          if (pass === 0 && lineHit(r)) continue;
+          chosen = r; break;
         }
       }
+      if (chosen) {
+        var r2 = chosen;
+        placed.push(r2);
+        ctx.fillStyle = rgba(th.paper, 0.85); ctx.fillRect(r2.x, r2.y, r2.w, r2.h);
+        ctx.fillStyle = sl.color; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(sl.text, r2.x + fs * 0.35, r2.y + bh / 2);
+      }
     });
+    // 古典的な静脈還流曲線の名札（右房圧と流量の向きのとき）
+    if (guyLabel) {
+      var gtext = '古典的な静脈還流曲線', gfs = fs * 0.8;
+      ctx.font = gfs + 'px ' + FU;
+      var gtw = ctx.measureText(gtext).width + gfs * 0.6, gth = gfs * 1.35, fr = [0.12, 0.22, 0.32, 0.45, 0.6, 0.75], gi;
+      for (gi = 0; gi < fr.length; gi++) {
+        var gp3 = guyLabel[Math.round(fr[gi] * (guyLabel.length - 1))];
+        if (!inBox(gp3)) continue;
+        var gs2 = S2(gp3);
+        var gr = { x: gs2.x + gfs * 0.3, y: gs2.y - gth - gfs * 0.3, w: gtw, h: gth };
+        if (gr.x + gr.w > W - 2 || gr.y < legendH || overlaps(gr) || lineHit(gr)) continue;
+        placed.push(gr);
+        ctx.fillStyle = rgba(th.paper, 0.8); ctx.fillRect(gr.x, gr.y, gr.w, gr.h);
+        ctx.fillStyle = th.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(gtext, gr.x + gfs * 0.3, gr.y + gth / 2);
+        break;
+      }
+    }
     if (showCard && cardPos) drawCard(cardPos);
+    // 範囲の外の平衡点の札（2 行。札より後に描いて、重なっても読めるようにする）
+    if (outInfo) {
+      var os = S2(outInfo.q), ofs = fs * 0.85, ol1 = '平衡点は表示の範囲の外', ol2 = outInfo.vals;
+      ctx.font = '600 ' + ofs + 'px ' + FU;
+      var otw = Math.max(ctx.measureText(ol1).width, ctx.measureText(ol2).width) + ofs * 0.8, oth = ofs * 2.7;
+      var ocands = [[os.x - otw / 2, os.y + eqR + ofs * 0.4], [os.x - otw / 2, os.y - eqR - oth - ofs * 0.4], [os.x + eqR + ofs * 0.5, os.y - oth / 2], [os.x - eqR - otw - ofs * 0.5, os.y - oth / 2]];
+      for (var oi = 0; oi < ocands.length; oi++) {
+        var orr = { x: clamp(ocands[oi][0], 2, Math.max(2, W - otw - 2)), y: clamp(ocands[oi][1], legendH + 2, Math.max(legendH + 2, H - footH - oth - 2)), w: otw, h: oth };
+        if (oi < ocands.length - 1 && overlaps(orr)) continue;
+        placed.push(orr);
+        ctx.fillStyle = rgba(th.paper, 0.94); ctx.strokeStyle = th.eq; ctx.lineWidth = 1;
+        roundRect(orr.x, orr.y, orr.w, orr.h, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = th.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(ol1, orr.x + ofs * 0.4, orr.y + ofs * 0.8);
+        ctx.font = ofs + 'px ' + FU; ctx.fillStyle = th.ink2;
+        ctx.fillText(ol2, orr.x + ofs * 0.4, orr.y + ofs * 1.95);
+        break;
+      }
+    }
+
     if (footNote) {
       ctx.font = (fs * 0.82) + 'px ' + FU; ctx.fillStyle = th.ink3; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
       ctx.fillText(footNote, pad, H - pad * 0.5);
@@ -875,7 +1067,7 @@
     ctx.restore();
 
     if (!env.exporting) S.frame = { V: V, legendH: legendH, D: D, curve: C && C.raw, lo: lo, hi: hi, card: cardPos && { x: cardPos.x, y: cardPos.y, w: card.w, h: card.h }, labels: placed.slice() };
-    if (!env.exporting && (animating || (D && D.moving) || (C && C.from) || RR.moving)) queueRedraw(env);
+    if (!env.exporting && (animating || staleCard || (D && D.moving) || (C && C.from) || RR.moving)) queueRedraw(env);
 
     /* ---------- 面 ---------- */
     function addPoly(sp) {
@@ -986,6 +1178,8 @@
         var dx = 0, dy = 0;
         if (r.x < 2) dx = 2 - r.x; if (r.x + r.w > W - 2) dx = W - 2 - (r.x + r.w);
         if (r.y < legendH) dy = legendH - r.y; if (r.y + r.h > H - 2 - footH) dy = H - 2 - footH - (r.y + r.h);
+        // 目盛りの数字と平衡点の札は、位置そのものが値を表すので、大きく押し込むなら描かない（画面の外の目盛り）
+        if (opts.noPush && (Math.abs(dx) > fs * 0.6 || Math.abs(dy) > fs * 0.6)) return null;
         r.x += dx; r.y += dy;
         if (!opts.force && overlaps(r)) return null;
         if (opts.hull && rectInHull(r)) return null;
@@ -1002,6 +1196,9 @@
       var tickFont = tickFs + 'px ' + FN, nameFont = nameFs + 'px ' + FU, tagFont = '600 ' + tickFs + 'px ' + FN;
       var off = fs * 0.55;
       var hasD = !!D;
+      // 仰角が 0 に近い斜めの向きでは、右房圧と左房圧の目盛りが同じ高さの 1 行に並んで混ざるので、左房圧を 1 段下げる
+      var lowEl = Math.abs(vdN[2]) < 0.25 && Math.abs(vdN[0]) > 0.12 && Math.abs(vdN[1]) > 0.12;
+      var offY = off + (lowEl ? tickFs * 1.35 : 0);
 
       // 右房圧（x）：床の手前の縁
       var xEdgeOk = lenX > 40;
@@ -1020,15 +1217,15 @@
         var tagBg = th.eq, tagInk = th.paper;
         if (xEdgeOk && D.rap >= lo[0] && D.rap <= hi[0]) {
           var sx = S2([D.rap, yf, zf]);
-          label(fmt(D.rap, 1), sx.x + ux.x * off, sx.y + ux.y * off, ux, tagFont, tagInk, { tag: tagBg, force: true });
+          label(fmt(D.rap, 1), sx.x + ux.x * off, sx.y + ux.y * off, ux, tagFont, tagInk, { tag: tagBg, force: true, noPush: true });
         }
         if (yEdgeOk && D.lap >= lo[1] && D.lap <= hi[1]) {
           var sy = S2([xf, D.lap, zf]);
-          label(fmt(D.lap, 1), sy.x + uy.x * off, sy.y + uy.y * off, uy, tagFont, tagInk, { tag: tagBg, force: true });
+          label(fmt(D.lap, 1), sy.x + uy.x * offY, sy.y + uy.y * offY, uy, tagFont, tagInk, { tag: tagBg, force: true, noPush: true });
         }
         if (zEdgeOk && D.co >= lo[2] && D.co <= hi[2]) {
           var sz = S2([zc[0], zc[1], D.co]);
-          label(fmt(D.co, 2), sz.x + uz.x * off, sz.y + uz.y * off, uz, tagFont, tagInk, { tag: tagBg, force: true });
+          label(fmt(D.co, 2), sz.x + uz.x * off, sz.y + uz.y * off, uz, tagFont, tagInk, { tag: tagBg, force: true, noPush: true });
           // 壁の上で、平衡点の影から流量の軸へ
           if (!dry && L.proj && wallYVis && zc[1] === yf) stroke(clipSeg([D.rap, yw, D.co], [zc[0], yw, D.co]), guideC, guideW * 0.8, 0.3, guideDash);
           if (!dry && L.proj && wallXVis && zc[0] === xf) stroke(clipSeg([xw, D.lap, D.co], [xw, zc[1], D.co]), guideC, guideW * 0.8, 0.3, guideDash);
@@ -1039,7 +1236,8 @@
       function widest(vals, st) { var m = 0; vals.forEach(function (v) { m = Math.max(m, ctx.measureText(fmt(v, st < 1 ? 1 : 0)).width); }); return m; }
       var tickH = tickFs * 1.15;
       // 名前の置き場所の候補を順に試す：箱の見かけ（凸包）の外で、ほかの文字と重ならない所
-      function placeName(text, a, b, u, tickW, isZ) {
+      function placeName(text, a, b, u, tickW, isZ, off2) {
+        var off = off2 || fs * 0.55;
         var sa = S2(a), sb = S2(b), ex = sb.x - sa.x, ey = sb.y - sa.y;
         var tp = sa.y < sb.y ? sa : sb, bt = sa.y < sb.y ? sb : sa;
         var vertical = Math.abs(ey) > Math.abs(ex) * 1.2;
@@ -1066,12 +1264,13 @@
         return null;
       }
       if (xEdgeOk) placeName('右房圧（mmHg）', [lo[0], yf, zf], [hi[0], yf, zf], ux, widest(TX, stepX));
-      if (yEdgeOk) placeName('左房圧（mmHg）', [xf, lo[1], zf], [xf, hi[1], zf], uy, widest(TY, stepY));
+      if (yEdgeOk) placeName('左房圧（mmHg）', [xf, lo[1], zf], [xf, hi[1], zf], uy, widest(TY, stepY), false, offY);
       if (zEdgeOk) placeName(eff.ecmo > 0 ? '心臓を通る流量（L/分）' : '心拍出量（L/分）', [zc[0], zc[1], lo[2]], [zc[0], zc[1], hi[2]], uz, widest(TZ, stepZ), true);
 
-      if (xEdgeOk) TX.forEach(function (v) { var s = S2([v, yf, zf]); label(fmt(v, stepX < 1 ? 1 : 0), s.x + ux.x * off, s.y + ux.y * off, ux, tickFont, th.ink3); });
-      if (yEdgeOk) TY.forEach(function (v) { var s = S2([xf, v, zf]); label(fmt(v, stepY < 1 ? 1 : 0), s.x + uy.x * off, s.y + uy.y * off, uy, tickFont, th.ink3); });
-      if (zEdgeOk) TZ.forEach(function (v) { var s = S2([zc[0], zc[1], v]); label(fmt(v, stepZ < 1 ? 1 : 0), s.x + uz.x * off, s.y + uz.y * off, uz, tickFont, th.ink3); });
+      var tickOpt = { noPush: true };
+      if (xEdgeOk) TX.forEach(function (v) { var s = S2([v, yf, zf]); label(fmt(v, stepX < 1 ? 1 : 0), s.x + ux.x * off, s.y + ux.y * off, ux, tickFont, th.ink3, tickOpt); });
+      if (yEdgeOk) TY.forEach(function (v) { var s = S2([xf, v, zf]); label(fmt(v, stepY < 1 ? 1 : 0), s.x + uy.x * offY, s.y + uy.y * offY, uy, tickFont, th.ink3, tickOpt); });
+      if (zEdgeOk) TZ.forEach(function (v) { var s = S2([zc[0], zc[1], v]); label(fmt(v, stepZ < 1 ? 1 : 0), s.x + uz.x * off, s.y + uz.y * off, uz, tickFont, th.ink3, tickOpt); });
     }
 
     function roundRect(x, y, w, h0, r) {
@@ -1086,7 +1285,7 @@
     function drawCard(pos) {
       var f = card.fs, x = pos.x, y = pos.y;
       ctx.save();
-      ctx.fillStyle = rgba(th.paper, 0.9);
+      ctx.fillStyle = rgba(th.paper, 0.96);
       ctx.strokeStyle = th.line; ctx.lineWidth = 1;
       roundRect(x, y, card.w, card.h, 6); ctx.fill(); ctx.stroke();
       var ty = y + f * 0.4 + f * 0.72;
@@ -1118,7 +1317,7 @@
         ctx.save();
         ctx.globalAlpha = on ? 1 : 0.45;
         var col = li.it.id === 'surface' ? th.vr : li.it.id === 'curve' ? th.co : li.it.id === 'proj' ? th.vr
-          : li.it.id === 'trail' ? th.eq : th.snaps[0];
+          : li.it.id === 'trail' ? th.eq : li.it.id === 'card' ? th.ink3 : th.snaps[0];
         ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(1.5, lw);
         if (li.it.id === 'surface') {
           ctx.globalAlpha = on ? 0.35 : 0.15; ctx.fillRect(kx, cy - fs * 0.38, keyW, fs * 0.76);
@@ -1132,8 +1331,15 @@
           var gr = ctx.createLinearGradient(kx, 0, kx + keyW, 0);
           gr.addColorStop(0, rgba(th.eq, 0.1)); gr.addColorStop(1, rgba(th.eq, 0.85));
           ctx.strokeStyle = gr; ctx.beginPath(); ctx.moveTo(kx, cy + fs * 0.2); ctx.quadraticCurveTo(kx + keyW / 2, cy - fs * 0.5, kx + keyW, cy); ctx.stroke();
+        } else if (li.it.id === 'card') {
+          // 式の札：小さな札の形
+          ctx.fillStyle = th.paper; ctx.strokeStyle = th.ink3; ctx.lineWidth = 1;
+          roundRect(kx + 1, cy - fs * 0.42, keyW - 2, fs * 0.84, 3); ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = th.ink3; ctx.beginPath();
+          ctx.moveTo(kx + keyW * 0.22, cy - fs * 0.12); ctx.lineTo(kx + keyW * 0.78, cy - fs * 0.12);
+          ctx.moveTo(kx + keyW * 0.22, cy + fs * 0.14); ctx.lineTo(kx + keyW * 0.6, cy + fs * 0.14); ctx.stroke();
         } else {
-          ctx.setLineDash([lw * 2.5, lw * 1.8]); ctx.beginPath(); ctx.moveTo(kx, cy); ctx.lineTo(kx + keyW, cy); ctx.stroke();
+          ctx.setLineDash(snapDash(env, 0, lw)); ctx.beginPath(); ctx.moveTo(kx, cy); ctx.lineTo(kx + keyW, cy); ctx.stroke();
         }
         ctx.setLineDash([]);
         ctx.globalAlpha = on ? 1 : 0.55;
@@ -1227,7 +1433,7 @@
           return {
             title: hit[0] < D.knee ? '静脈還流平面（頭打ちの領域）' : '静脈還流平面',
             rows: [['右房圧', fmt(hit[0], 1) + ' mmHg'], ['左房圧', fmt(hit[1], 1) + ' mmHg'], ['還流量', fmt(hit[2], 2) + ' L/分']],
-            note: hit[0] < D.knee ? '右房圧が 0 より低いと大静脈がつぶれ、還流は増えない' : ''
+            note: hit[0] < D.knee ? '右房圧が 0 付近より低いと大静脈がつぶれ、還流はほとんど増えない' : ''
           };
         }
       }
@@ -1241,6 +1447,7 @@
         if (eq && eq.point && fin(eq.point.map)) rows.push(['平均動脈圧', fmt(eq.point.map, 0) + ' mmHg']);
         return { title: '循環平衡点（周期平均）', rows: rows };
       }
+      if (it.out) return { title: it.name, rows: [], note: '箱の縁の矢印の先にあります' };
       if (it.kind === 'point') {
         rows = [['右房圧', fmt(p[0], 1) + ' mmHg'], ['左房圧', fmt(p[1], 1) + ' mmHg'], ['流量', fmt(p[2], 2) + ' L/分']];
         if (fin(it.dv)) rows.unshift(['負荷血液量の差', (it.dv > 0 ? '＋' : '') + fmt(it.dv, 0) + ' mL']);
@@ -1349,13 +1556,16 @@
   }
 
   /* 式の札の中身。狭い図では短くする。 */
-  function buildCard(D, eq, env, fs, W) {
+  function buildCard(D, eq, env, fs, level) {
     var f = env.exporting ? fs * 0.82 : Math.max(10, fs * 0.8);
     if (!D) return { lines: [], fs: f };
-    var compact = !env.exporting && (W < 680 || env.h < 400);
     var eqText = '流量 ＝ ' + fmt(D.Atrue, 1) + ' − ' + fmt(D.gs, 2) + '×右房圧 − ' + fmt(D.gp, 2) + '×左房圧';
+    if (level >= 2) {
+      // いちばん短い形：式だけ（文字も少し小さく）
+      return { lines: [{ text: eqText, swatch: 'plane' }], fs: Math.max(10, f * 0.92), compact: true, level: 2 };
+    }
     var lines = [{ text: '静脈還流平面', bold: true, swatch: 'plane' }];
-    if (compact) {
+    if (level === 1) {
       lines.push({ text: eqText, mono: false });
       lines.push({ text: '血管内の負荷血液量', value: fmtInt(D.Vvasc) + ' mL' });
       lines.push({ text: '大静脈がつぶれて頭打ち', swatch: 'knee', weak: true });
@@ -1394,11 +1604,21 @@
         if (c.x < q.x + q.w && c.x + card.w > q.x && c.y < q.y + q.h && c.y + card.h > q.y) { c.content = 1; return 5; }
       }
       var n = 0, hitC = 0, hitH = 0, i, j, k;
+      // 札の近く（10 px 以内）にある点と、外接の四角が札にかかる多角形だけを調べる（回している間の重さを抑える）
+      var near = [], polys = [];
+      for (k = 0; k < occ.pts.length; k++) {
+        var op = occ.pts[k];
+        if (op.x > c.x - 10 && op.x < c.x + card.w + 10 && op.y > c.y - 10 && op.y < c.y + card.h + 10) near.push(op);
+      }
+      for (k = 0; k < occ.polys.length; k++) {
+        var bb = occ.boxes[k];
+        if (bb.x0 < c.x + card.w && bb.x1 > c.x && bb.y0 < c.y + card.h && bb.y1 > c.y) polys.push(occ.polys[k]);
+      }
       for (i = 0; i <= 8; i++) for (j = 0; j <= 5; j++) {
         var x = c.x + card.w * i / 8, y = c.y + card.h * j / 5, hit = false;
         n++;
-        for (k = 0; k < occ.polys.length && !hit; k++) if (P.pointInPolygon(x, y, occ.polys[k])) hit = true;
-        for (k = 0; k < occ.pts.length && !hit; k++) { var dx = occ.pts[k].x - x, dy = occ.pts[k].y - y; if (dx * dx + dy * dy < R2) hit = true; }
+        for (k = 0; k < polys.length && !hit; k++) if (P.pointInPolygon(x, y, polys[k])) hit = true;
+        for (k = 0; k < near.length && !hit; k++) { var dx = near[k].x - x, dy = near[k].y - y; if (dx * dx + dy * dy < R2) hit = true; }
         if (hit) hitC++;
         if (P.pointInPolygon(x, y, hull)) hitH++;
       }
@@ -1505,7 +1725,7 @@
     var eq = env && env.store && env.store.eq, p = eq && eq.point;
     if (!p || !fin(p.rap)) return '値を待っています。';
     return '平衡点は右房圧 ' + fmt(p.rap, 1) + ' mmHg、左房圧 ' + fmt(p.lap, 1) +
-      ' mmHg、心拍出量 ' + fmt(p.co, 1) + ' L/分。矢印キーで回転、＋と−で拡大縮小、Home で向きを戻す、1〜5 で層の表示を切り替え。';
+      ' mmHg、心拍出量 ' + fmt(p.co, 1) + ' L/分。矢印キーで回転、＋と−で拡大縮小、Home で向きを戻す、1〜6 で層の表示を切り替え（6 は式の札）。';
   }
 
   App.registerView({
@@ -1529,18 +1749,20 @@
         + '青緑の面（静脈還流平面）は、血管がどれだけ血液を心臓へ戻せるかを表します。右房圧や左房圧が高いほど戻りにくいので、面はそれぞれの圧が高い側へ向かって下がります。'
         + '朱色の線（統合心拍出量曲線）は、心臓がどれだけ送り出せるかを表します。面と線の交わる所の球が、いまの循環の落ち着き先（平衡点）です。'
         + '輸液や出血では面が上下に平行に動き、球は線に沿って動きます。左心不全では線が左房圧の高い側へ曲がり、右房圧はあまり上がらないのに左房圧が上がります。'
-        + 'ドラッグで回し、見出しの「右房圧」を選ぶと、昔からある 2 次元の図（右房圧と流量）と同じ向きになります。',
-      precise: '静脈還流平面は CO ＝ V/W − Gs·P_RA − Gp·P_LA（Uemura ら 2004、doi:10.1152/ajpheart.00654.2003）。'
+        + 'ドラッグで回し、見出しの「右房圧」を選ぶと、昔からある 2 次元の図（右房圧と流量）と同じ向きになります。そのとき奥の壁の灰色の点線が、昔からある静脈還流曲線です。',
+      precise: '静脈還流平面は 心拍出量（CO）＝ V/W − Gs·右房圧（P_RA）− Gp·左房圧（P_LA）（Uemura ら 2004、doi:10.1152/ajpheart.00654.2003）。'
         + 'このモデルでは周期平均について厳密に成り立ち、V は血管内の負荷血液量、Gs ＝（体循環のコンプライアンスの和）/W、Gp ＝（肺循環のコンプライアンスの和）/W、'
         + 'W は体循環と肺循環の「流量 1 あたりに溜まる容量」の和です。右房圧の項は max(右房圧, 0) の周期平均で、0 付近より低い側では大静脈がつぶれて流量が頭打ちになります（灰色の領域）。'
         + '統合心拍出量曲線は、いま効いている心臓と血管の値（薬を含み、反射は止める）を固定し、負荷血液量だけを変えたときの定常状態を結んだものです。'
         + '奥の壁には曲線の影（右心の心機能曲線）と、面をいまの左房圧で切った線を、横の壁には曲線の影（左心の曲線）と、面をいまの右房圧で切った線を描いています。影どうしの交点が平衡点の影です。'
+        + '右房圧と流量の向きでは、奥の壁に古典的な静脈還流曲線（灰色の点線）も重ねます。古典的な曲線は体循環の血液量をいまの値に固定したもの、面の切り口は左房圧を固定したもので、'
+        + '後者では流量が変わると肺の血管にたまる血液量が変わり、その分が体循環とのあいだで移るため、傾きと頭打ちの高さが少し違います。どちらも平衡点で曲線の影と交わります（補助循環のときは古典的な曲線を描きません）。'
         + '補助循環（静脈脱血・動脈送血）があるときの縦軸は、心臓と肺を通る流量です。',
       axes: [
         { name: '横（右房圧）', text: '平均右房圧（mmHg）。中心静脈圧とほぼ同じです。' },
         { name: '奥行き（左房圧）', text: '平均左房圧（mmHg）。肺動脈楔入圧の目安です。' },
         { name: '高さ（心拍出量）', text: '肺を通る流量の周期平均（L/分）。換気中は呼吸 1 周期の平均です。' },
-        { name: '操作', text: 'ドラッグで回転、ホイールかピンチで拡大縮小、ダブルクリックで向きを戻す。上の帯の項目を押すと、その層を隠したり出したりできます。' }
+        { name: '操作', text: 'ドラッグで回転、ホイールかピンチで拡大縮小、ダブルクリックで向きを戻す。上の帯の項目を押すと、その層を隠したり出したりできます（「式」で式の札も隠せます）。' }
       ]
     },
     draw: draw,

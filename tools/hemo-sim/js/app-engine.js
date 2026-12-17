@@ -365,6 +365,7 @@
       function fallback() {
         if (settled) return;
         settled = true;
+        if (job !== self.curveJob) return;     // 打ち切った依頼の待ち時間切れは、Worker のせいではない
         self.dropWorker(w);
         idle(function () { self.pointOnMain(job, i, snap, d, cb); });
       }
@@ -380,6 +381,13 @@
       w.onerror = function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); clearTimeout(timer); fallback(); };
       try { w.postMessage({ type: 'sweep', id: id, snapshot: snap, opts: { deltas: [d] } }); }
       catch (err) { clearTimeout(timer); fallback(); }
+    },
+
+    // 記録するときに計算し直しの最中なら、待たずにすぐ始めて、その依頼の番号を返す（届いたら記録に入れる）
+    pinCurve: function () {
+      if (!store.eq.curve.pending) return null;
+      if (this.curveTimer || !this.curveRun) this.requestCurve(0);
+      return this.curveJob;
     },
 
     finishCurve: function (job, run, err, t0) {

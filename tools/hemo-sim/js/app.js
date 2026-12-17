@@ -45,6 +45,10 @@
   var store = {
     sim: null,                 // 計算の本体（engine 以外からは触らない）
     beat: null,                // 直近の拍の集計（docs/UI.md 6 章の名前）
+    cycle: null,               // 周期平均（換気中は呼吸 1 周期。docs/UI.md 6 章）
+    vent: null,                // 換気の表示用（peak・plateau・peepI・driving など）
+    o2: null,                  // 酸素の需給（入力つき）
+    eq: null,                  // 循環平衡 { point, surface, curve, guyton, trail, measured }
     waves: makeWaves(),        // 波形の記録（リングバッファ）
     history: [],               // 拍ごとの履歴（最大 900 拍）
     marks: [],                 // 操作の印 { beat, text }
@@ -127,8 +131,8 @@
     redraw: function () { draw(true); },
     scenarioName: function () { return ui.shell.scenarioName(); },
     // 心機能（統合心拍出量）曲線の点 [{ rap, co, flow }, ...]（mmHg、L/分）。まだ届いていなければ null。
-    curve: function () { if (!store.curve && !store.curveInfo.pending) ui.engine.requestCurve(); return store.curve; },
-    requestCurve: function () { ui.engine.requestCurve(); },
+    curve: function () { if (!store.curve && !store.curveInfo.pending) ui.engine.requestCurve(0); return store.curve; },
+    requestCurve: function () { ui.engine.requestCurve(0); },
     colors: function () { return ui.shell.colors(); },
     waveAt: function (key, index) { return store.waves[key][index]; },
     // 波形のリングバッファを古い順にたどる

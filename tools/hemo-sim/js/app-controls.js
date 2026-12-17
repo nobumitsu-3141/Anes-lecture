@@ -126,6 +126,8 @@
     clear(out);
     out.appendChild(document.createTextNode(v.toFixed(c.d)));
     if (c.unit) out.appendChild(el('span', 'unit', c.unit));
+    // 1 回換気量は mL/kg も添える（体重は仕様の成人 70 kg）
+    if (c.perKg) out.appendChild(el('span', 'unit', '（' + (v / c.perKg).toFixed(1) + ' mL/kg）'));
   }
 
   function syncKnobs() {
@@ -152,13 +154,12 @@
   }
 
   // つまみを動かすたびに曲線を計算し直す。連続で動かしたときは、手が止まってから 1 回だけ。
-  var curveTimer = null;
   function onParamChange(markText) {
     if (markText) store.marks.push({ beat: store.sim.beatCount, text: markText });
     ui.shell.syncTopbar();
     store.emit('params');
-    if (curveTimer) clearTimeout(curveTimer);
-    curveTimer = setTimeout(function () { curveTimer = null; engine().requestCurve(); }, 450);
+    // 曲線の計算し直しは engine が間を置いてまとめる（手が止まってから 1 回だけ）
+    engine().requestCurve(450);
   }
 
   /* ============================================================
@@ -307,6 +308,7 @@
 
   function clearMeasure() {
     var k;
+    store.eq.measured = null;
     for (k in measureInputs) measureInputs[k].value = '';
     for (k in measureChoice) {
       if (k.charAt(0) === '_') Array.prototype.forEach.call(measureChoice[k].children, function (x) { x.setAttribute('aria-pressed', 'false'); });
@@ -366,6 +368,20 @@
     return out;
   }
 
+  /* 入力した測定値の点（右房圧・左房圧・流量が 3 つそろったときだけ）を循環平衡の図に渡す。
+   * 左房圧は肺動脈楔入圧で代用する（CONTRACT_V2 4 章の store.eq.measured）。 */
+  function setMeasuredPoint(v, derived) {
+    var co = v.coTd;
+    if (co == null) {
+      derived.forEach(function (d) { if (d.key === 'co' && co == null) co = d.value; });
+    }
+    var lap = v.pawp != null ? v.pawp : v.lap;
+    var rap = v.cvp;
+    store.eq.measured = (rap != null && lap != null && co != null && isFinite(co))
+      ? { rap: rap, lap: lap, co: co } : null;
+    ui.draw(true);
+  }
+
   function runFit() {
     var v = measureValues(), out = $('measureOut');
     clear(out);
@@ -374,6 +390,7 @@
     if (window.Patient && window.Patient.derive) {
       try { derived = window.Patient.derive(v) || derived; } catch (e) { /* 失敗したら直接計算の分だけ */ }
     }
+    setMeasuredPoint(v, derived);
     out.appendChild(el('h3', 'section-title', '入力から直接求めた量（開くと求め方が出ます）'));
     derived.forEach(function (d) {
       var det = el('details', 'knob-group');
@@ -442,16 +459,22 @@
      4. 酸素
      ============================================================ */
 
+  function oxygenKnobs() {
+    return (window.HemoContent && window.HemoContent.oxygenKnobs) || [
+      { key: 'hb', lab: 'ヘモグロビン', unit: 'g/dL', min: 4, max: 20, step: 0.5, d: 1,
+        desc: '動脈血に運べる酸素の量を決めます。下げると、同じ流量でも運搬量が減ります。' },
+      { key: 'sao2', lab: '動脈血酸素飽和度', unit: '%', min: 70, max: 100, step: 1, d: 0 },
+      { key: 'vo2', lab: '酸素の需要', unit: 'mL/分', min: 100, max: 800, step: 10, d: 0,
+        desc: '体が必要とする量です。運搬量に対して摂取率の上限まで取り出しても足りないと、供給依存になります。' }
+    ];
+  }
+
   function buildOxygen(host) {
     host.appendChild(el('p', 'note', window.HemoO2
-      ? '酸素の運搬量と消費量の釣り合いを見ます。'
+      ? '酸素の運搬量と消費量の釣り合いを見ます。値はいまの「全身への流量（補助循環を含む）」から求めています。'
       : '酸素の運搬量と消費量の釣り合いを見ます。酸素の計算（js/oxygen.js）が入るまでは、Fick の式だけを使った仮の値です。'));
-    var o = store.oxyInput || (store.oxyInput = { hb: 14, sao2: 98, vo2: 250 });
-    [
-      { key: 'hb', lab: 'ヘモグロビン', unit: 'g/dL', min: 4, max: 20, step: 0.5, d: 1 },
-      { key: 'sao2', lab: '動脈血酸素飽和度', unit: '%', min: 70, max: 100, step: 1, d: 0 },
-      { key: 'vo2', lab: '酸素の需要', unit: 'mL/分', min: 100, max: 800, step: 10, d: 0 }
-    ].forEach(function (c) {
+    var o = ui.engine.oxygenInput();
+    oxygenKnobs().forEach(function (c) {
       var row = el('div', 'knob');
       var id = 'oxy-' + c.key;
       var lab = el('label', null, c.lab);
@@ -467,9 +490,8 @@
       r.setAttribute('aria-label', c.lab + '（' + c.unit + '）');
       showKnobValue(c, out, o[c.key]);
       r.oninput = function () {
-        o[c.key] = parseFloat(r.value);
+        engine().setOxygen(c.key, parseFloat(r.value));
         showKnobValue(c, out, o[c.key]);
-        engine().sync();
         ui.shell.updateReadout();
         ui.draw(true);
         renderOxyNumbers();
@@ -477,6 +499,7 @@
       rail.appendChild(r);
       track.appendChild(rail);
       row.appendChild(track);
+      if (c.desc) row.appendChild(el('div', 'desc', c.desc));
       host.appendChild(row);
     });
     var box = el('div');
@@ -487,16 +510,18 @@
 
   function renderOxyNumbers() {
     var box = $('oxyNumbers');
-    if (!box || !store.beat || box.offsetParent === null) return;
-    var b = store.beat;
+    if (!box || !store.o2 || box.offsetParent === null) return;
+    var o = store.o2;
     clear(box);
     var t = el('table', 'grid fixed3'), tb = el('tbody');
     [
-      ['動脈血酸素含量', f(b.cao2, 1), 'mL/dL'],
-      ['酸素運搬量', f(b.do2), 'mL/分'],
-      ['酸素消費量', f(b.vo2), 'mL/分'],
-      ['酸素摂取率', f(b.er * 100), '%'],
-      ['混合静脈血酸素飽和度', f(b.svo2), '%']
+      ['全身への流量', f(o.flow != null ? o.flow : (store.cycle ? store.cycle.flow : 0), 2), 'L/分'],
+      ['動脈血酸素含量', f(o.cao2, 1), 'mL/dL'],
+      ['酸素運搬量', f(o.do2), 'mL/分'],
+      ['酸素消費量', f(o.vo2), 'mL/分'],
+      ['酸素摂取率', f(o.er * 100), '%'],
+      ['混合静脈血酸素飽和度', f(o.svo2), '%'],
+      ['供給依存になる運搬量', f(o.do2Critical), 'mL/分']
     ].forEach(function (r) {
       var tr = el('tr');
       tr.appendChild(el('td', null, r[0]));
@@ -506,6 +531,11 @@
     });
     t.appendChild(tb);
     box.appendChild(t);
+    if (o.limited) {
+      box.appendChild(el('p', 'note caution',
+        '摂取率が上限に達しています。消費量が運搬量に依存している状態（供給依存）で、'
+        + '需要に対して ' + f(o.deficit) + ' mL/分 足りていません。'));
+    }
   }
 
   /* ============================================================

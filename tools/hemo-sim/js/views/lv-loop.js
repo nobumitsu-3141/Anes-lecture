@@ -19,9 +19,14 @@
     if (!b) return;
     var left = env.opts.side !== 'rv';
     var th = env.theme, plot = env.plot, st = env.pointer;
-    var Vs = left ? b.lvV : b.rvV, Ps = left ? b.lvP : b.rvP;
+    // 1 拍ぶんの時系列（第 2 版では beat.wave の vLv・pLv／vRv・pRv。第 1 版の別名も見る）
+    var wv = b.wave || {};
+    var Vs = left ? (b.lvV || wv.vLv) : (b.rvV || wv.vRv);
+    var Ps = left ? (b.lvP || wv.pLv) : (b.rvP || wv.pRv);
+    if (!Vs || !Ps || !Vs.length) return;
     var edv = left ? b.edv : b.rvEdv, esv = left ? b.esv : b.rvEsv;
-    var esp = left ? b.esp : b.rvEsp, edp = left ? b.edp : null;
+    var esp = left ? b.esp : b.rvEsp;
+    var edp = left ? b.edp : (b.rvEdp != null ? b.rvEdp : null);
     var rel = left ? b.lvRel : b.rvRel;
     var off = b.pit + b.pperi;                  // 胸腔内圧と心膜の圧のぶんだけ持ち上がる
     var col = left ? th.lv : th.rv;
@@ -78,10 +83,16 @@
     // 記録のループ（線種と色で区別し、端に A・B・C の文字を添える）
     var snapLabels = [];
     env.snapshots.forEach(function (s, k) {
-      var sv = left ? s.beat.lvV : s.beat.rvV, sp = left ? s.beat.lvP : s.beat.rvP;
+      var sw = s.beat.wave || {};
+      var sv = left ? (s.beat.lvV || sw.vLv) : (s.beat.rvV || sw.vRv);
+      var sp = left ? (s.beat.lvP || sw.pLv) : (s.beat.rvP || sw.pRv);
       if (!sv || !sv.length) return;
       p.line(loopPoints(sv, sp), { color: th.snaps[k], dash: plot.SNAP_DASH[k], lw: env.lw * 1.1, close: true });
-      snapLabels.push({ v: left ? s.beat.edv : s.beat.rvEdv, pr: left ? s.beat.edp : 0, name: s.name, color: th.snaps[k] });
+      snapLabels.push({
+        v: left ? s.beat.edv : s.beat.rvEdv,
+        pr: (left ? s.beat.edp : s.beat.rvEdp) || 0,
+        name: s.name, color: th.snaps[k]
+      });
     });
 
     // いまのループ

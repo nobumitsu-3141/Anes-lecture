@@ -1,0 +1,529 @@
+/* 図：古典的な循環平衡（右房圧と流量）
+ *
+ * 静脈還流曲線（store.eq.guyton）と心機能曲線（統合心拍出量曲線 store.eq.curve.points を右房圧–流量に投影したもの）、
+ * その交点＝いまの平衡点（store.eq.point）を描く。
+ * 切り替え「左房圧」では、左心の曲線（同じ点列を左房圧–流量に投影）と、
+ * 静脈還流平面（store.eq.surface.co）をいまの右房圧で切った線を描く。
+ *
+ * 図は読むだけ。式は作り直さない（静脈還流曲線は guyton.vr、ひざは guyton.raPosOf のとおり）。
+ * 約束は docs/UI.md と、第 2 版の store.eq の形。
+ */
+(function () {
+  'use strict';
+  var App = window.HemoApp;
+
+  var MLS = 60 / 1000;            // mL/秒 → L/分
+  var GRID_LO = -12, GRID_HI = 48, GRID_ST = 0.1;   // 静脈還流曲線を表にする範囲（mmHg）
+  var NOVAL = '—';
+
+  function fin(v) { return typeof v === 'number' && isFinite(v); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function fmt(v, d) { return fin(v) ? v.toFixed(d).replace('-', '−') : NOVAL; }
+  function now() { return (typeof performance !== 'undefined' ? performance : Date).now(); }
+  // 幅に入らない文字列を省略記号で切る
+  function fitText(ctx, text, maxW) {
+    if (ctx.measureText(text).width <= maxW) return text;
+    var t = text;
+    while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+    return t + '…';
+  }
+  function reducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+
+  /* ---------- 曲線の下ごしらえ ---------- */
+
+  // 点列 [[x, y], ...] を、x が増える向きの単調な 3 次補間で滑らかにする（x が単調でなければ折れ線のまま）。
+  // 掃引の点は 11〜12 個なので、折れ線のままだと教科書の滑らかな曲線に見えない。
+  function smoothMono(pts) {
+    var n = pts.length, i;
+    if (n < 3) return pts;
+    for (i = 1; i < n; i++) if (!(pts[i][0] > pts[i - 1][0])) return pts;
+    var dx = [], s = [], m = new Array(n);
+    for (i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; s[i] = (pts[i + 1][1] - pts[i][1]) / dx[i]; }
+    m[0] = s[0]; m[n - 1] = s[n - 2];
+    for (i = 1; i < n - 1; i++) m[i] = s[i - 1] * s[i] <= 0 ? 0 : (s[i - 1] + s[i]) / 2;
+    for (i = 0; i < n - 1; i++) {          // Fritsch–Carlson：行き過ぎ（こぶ）を作らない
+      if (s[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+      var a = m[i] / s[i], b = m[i + 1] / s[i], h = a * a + b * b;
+      if (h > 9) { var tt = 3 / Math.sqrt(h); m[i] = tt * a * s[i]; m[i + 1] = tt * b * s[i]; }
+    }
+    var out = [], k, SUB = 10;
+    for (i = 0; i < n - 1; i++) {
+      for (k = 0; k < SUB; k++) {
+        var u = k / SUB, u2 = u * u, u3 = u2 * u;
+        var h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+        out.push([pts[i][0] + u * dx[i],
+          h00 * pts[i][1] + h10 * dx[i] * m[i] + h01 * pts[i + 1][1] + h11 * dx[i] * m[i + 1]]);
+      }
+    }
+    out.push(pts[n - 1]);
+    return out;
+  }
+
+  // 統合心拍出量曲線の点から、横軸（rap か lap）と流量（co）の点列を作る。値の無い点は捨てる。
+  function curveXY(points, xKey) {
+    var out = [], i, p;
+    if (!points || !points.length) return out;
+    for (i = 0; i < points.length; i++) {
+      p = points[i];
+      if (p && fin(p[xKey]) && fin(p.co)) out.push([p[xKey], p.co]);
+    }
+    out.sort(function (a, b) { return a[0] - b[0]; });
+    return out;
+  }
+
+  // 折れ線の x での値（範囲の外は null）
+  function interpAt(pts, x) {
+    if (!pts || pts.length < 2 || x < pts[0][0] || x > pts[pts.length - 1][0]) return null;
+    for (var i = 1; i < pts.length; i++) {
+      if (pts[i][0] >= x) {
+        var a = pts[i - 1], b = pts[i], w = b[0] > a[0] ? (x - a[0]) / (b[0] - a[0]) : 0;
+        return a[1] + (b[1] - a[1]) * w;
+      }
+    }
+    return null;
+  }
+
+  // 静脈還流曲線を固定の格子で表にする（guyton の差し替えごとに 1 回）
+  function vrTable(g) {
+    if (!g || typeof g.vr !== 'function') return null;
+    var n = Math.round((GRID_HI - GRID_LO) / GRID_ST), t = new Float64Array(n + 1), i, v;
+    for (i = 0; i <= n; i++) {
+      v = g.vr(GRID_LO + i * GRID_ST);
+      if (!fin(v)) return null;
+      t[i] = v;
+    }
+    return t;
+  }
+  // 静脈還流平面をいまの右房圧で切った線（左房圧の格子）
+  function sliceTable(surf, rap) {
+    if (!surf || typeof surf.co !== 'function' || !fin(rap)) return null;
+    var n = Math.round((GRID_HI - GRID_LO) / GRID_ST), t = new Float64Array(n + 1), i, v;
+    for (i = 0; i <= n; i++) {
+      v = surf.co(rap, GRID_LO + i * GRID_ST);
+      if (!fin(v)) return null;
+      t[i] = v;
+    }
+    return t;
+  }
+  function tableAt(t, x) {
+    if (!t) return null;
+    var u = (x - GRID_LO) / GRID_ST, k = Math.floor(u);
+    if (k < 0 || k >= t.length - 1) return null;
+    return t[k] + (t[k + 1] - t[k]) * (u - k);
+  }
+  function tablePts(t, xa, xb, yFloor) {
+    var out = [], i, x, n = t ? t.length : 0;
+    for (i = 0; i < n; i++) {
+      x = GRID_LO + i * GRID_ST;
+      if (x < xa - GRID_ST || x > xb + GRID_ST) continue;
+      out.push([x, yFloor != null ? Math.max(t[i], yFloor) : t[i]]);
+    }
+    return out;
+  }
+
+  // ひざの位置：raPosOf の傾きが 0.5 になる右房圧（頭打ちの領域の境目の目安）
+  function kneeOf(raf) {
+    if (typeof raf !== 'function') return 0;
+    for (var r = -12; r <= 10; r += 0.1) {
+      var d = (raf(r + 0.05) - raf(r - 0.05)) / 0.1;
+      if (fin(d) && d >= 0.5) return r;
+    }
+    return 0;
+  }
+
+  /* ---------- 平衡点と線の滑らかな追従（0.3〜0.5 秒） ---------- */
+
+  var redrawQueued = false;
+  function queueRedraw() {
+    if (redrawQueued || typeof requestAnimationFrame === 'undefined' || !App || !App.redraw) return;
+    redrawQueued = true;
+    requestAnimationFrame(function () { redrawQueued = false; App.redraw(); });
+  }
+
+  // tgt（Float64Array か null）へ disp を近づける。戻り値は「まだ動いているか」
+  function blendArr(S, key, tgt, k) {
+    if (!tgt) { S[key] = null; return false; }
+    var d = S[key];
+    if (!d || d.length !== tgt.length || k >= 1) { S[key] = new Float64Array(tgt); return false; }
+    var moving = false, i, diff;
+    for (i = 0; i < tgt.length; i++) {
+      diff = tgt[i] - d[i];
+      d[i] += diff * k;
+      if (diff > 0.004 || diff < -0.004) moving = true;
+    }
+    if (!moving) d.set(tgt);
+    return moving;
+  }
+  function blendNum(o, key, v, k) {
+    if (!fin(v)) { o[key] = null; return false; }
+    if (!fin(o[key]) || k >= 1) { o[key] = v; return false; }
+    var diff = v - o[key];
+    o[key] += diff * k;
+    if (Math.abs(diff) < 0.003) { o[key] = v; return false; }
+    return true;
+  }
+
+  /* ---------- 描画 ---------- */
+
+  function draw(ctx, env) {
+    var th = env.theme, plot = env.plot, S = env.pointer, fs = env.fs, lw = env.lw;
+    var store = env.store || {}, eq = store.eq || null;
+    var lapMode = env.opts && env.opts.axis === 'lap';
+    var g = eq && eq.guyton, pt = eq && eq.point, surf = eq && eq.surface;
+    var cur = eq && eq.curve;
+    var pts = cur && cur.points, pending = !!(cur && cur.pending);
+    if (!pts && env.curve && env.curve.length) {                  // 第 1 版の形（store.curve）への備え
+      pts = env.curve; pending = !!(store.curveInfo && store.curveInfo.pending);
+    }
+    var cyc = store.cycle || null, beat = env.beat || null;
+    var ecmo = cyc && fin(cyc.ecmo) ? cyc.ecmo : beat && fin(beat.ecmo) ? beat.ecmo : 0;
+    var assist = ecmo > 0.05;
+    var snaps = env.snapshots || [];
+
+    /* --- 表の作り直し（差し替わったときだけ） --- */
+    if (S.gObj !== g) { S.gObj = g; S.vrT = vrTable(g); S.knee = g ? kneeOf(g.raPosOf) : 0; }
+    var sliceKey = surf && pt ? surf : null;
+    if (S.sObj !== sliceKey || S.sRap !== (pt && pt.rap)) {
+      S.sObj = sliceKey; S.sRap = pt && pt.rap;
+      S.slT = sliceKey ? sliceTable(surf, pt.rap) : null;
+    }
+    if (S.cObj !== pts) {
+      S.cObj = pts;
+      S.cRap = smoothMono(curveXY(pts, 'rap'));
+      S.cLap = smoothMono(curveXY(pts, 'lap'));
+    }
+    snaps.forEach(function (s, k) {
+      var c = S['snap' + k] || (S['snap' + k] = {});
+      var se = s && s.eq;
+      if (c.src !== se) {
+        c.src = se;
+        c.vrT = se ? vrTable(se.guyton) : null;
+        c.slT = se && se.surface && se.point ? sliceTable(se.surface, se.point.rap) : null;
+        var sp = se && se.curve && se.curve.points;
+        c.cRap = smoothMono(curveXY(sp, 'rap'));
+        c.cLap = smoothMono(curveXY(sp, 'lap'));
+      }
+    });
+
+    /* --- 滑らかな追従 --- */
+    var t = now(), D = S.disp || (S.disp = {});
+    var dt = D.t ? clamp((t - D.t) / 1000, 0, 0.25) : 1;
+    var k = env.exporting || reducedMotion() || !D.t ? 1 : 1 - Math.exp(-dt / 0.12);
+    var moving = false;
+    if (!env.exporting) D.t = t;
+    // 書き出しでは、表示中の値ではなく目標の値で描く（動きの途中を残さない）
+    var vrShow = S.vrT, slShow = S.slT, ptShow = pt ? { rap: pt.rap, lap: pt.lap, co: pt.co } : null;
+    if (!env.exporting) {
+      moving = blendArr(D, 'vr', S.vrT, k) || moving;
+      moving = blendArr(D, 'sl', S.slT, k) || moving;
+      if (pt) {
+        moving = blendNum(D, 'rap', pt.rap, k) || moving;
+        moving = blendNum(D, 'lap', pt.lap, k) || moving;
+        moving = blendNum(D, 'co', pt.co, k) || moving;
+        ptShow = { rap: D.rap, lap: D.lap, co: D.co };
+      } else { D.rap = D.lap = D.co = null; }
+      vrShow = D.vr; slShow = D.sl;
+      if (moving) queueRedraw();
+    }
+    var ptOk = ptShow && fin(ptShow.co) && fin(lapMode ? ptShow.lap : ptShow.rap);
+
+    /* --- 軸の範囲 --- */
+    var cXY = lapMode ? S.cLap : S.cRap;
+    var pmsf = g && fin(g.pmsfSys) ? g.pmsfSys : null;
+    var xLo, xHi, yHi, i;
+    var needX = 0, needY = 0, minX = 0;
+    if (!lapMode) {
+      needX = Math.max(pmsf || 0, ptOk ? ptShow.rap + 3 : 0);
+      snaps.forEach(function (s) { var sg = s.eq && s.eq.guyton; if (sg && fin(sg.pmsfSys)) needX = Math.max(needX, sg.pmsfSys); });
+      minX = -4;
+      if (cXY.length) minX = Math.min(minX, cXY[0][0] - 0.5);
+      xLo = -plot.autoMax(S, 'gxLo', -Math.max(minX, -10), 2, 4);
+      xHi = plot.autoMax(S, 'gxHi', needX + 1.5, 2, 12);
+      if (g && fin(g.plateau)) needY = g.plateau;
+    } else {
+      needX = Math.max(ptOk ? ptShow.lap * 1.5 : 0, ptOk ? ptShow.lap + 8 : 0, 18);
+      snaps.forEach(function (s) { var sp = s.eq && s.eq.point; if (sp && fin(sp.lap)) needX = Math.max(needX, sp.lap + 8); });
+      minX = 0;
+      if (cXY.length) minX = Math.min(0, cXY[0][0] - 0.5);
+      xLo = minX < 0 ? -plot.autoMax(S, 'lxLo', -Math.max(minX, -10), 2, 2) : 0;
+      xHi = plot.autoMax(S, 'lxHi', needX, 5, 20);
+      if (slShow) needY = Math.max(needY, tableAt(slShow, xLo) || 0);
+    }
+    if (ptOk) needY = Math.max(needY, ptShow.co);
+    for (i = 0; i < cXY.length; i++) if (cXY[i][0] <= xHi) needY = Math.max(needY, cXY[i][1]);
+    snaps.forEach(function (s) {
+      var sp = s.eq && s.eq.point, sg = s.eq && s.eq.guyton;
+      if (sp && fin(sp.co)) needY = Math.max(needY, sp.co);
+      if (!lapMode && sg && fin(sg.plateau)) needY = Math.max(needY, sg.plateau);
+    });
+    yHi = plot.autoMax(S, lapMode ? 'lyHi' : 'gyHi', needY * 1.14 + 0.2, 1, 6);
+
+    /* --- 凡例 --- */
+    var cAlpha = pending ? 0.35 : 1;
+    var legend = [];
+    if (!lapMode) legend.push({ text: '静脈還流曲線', color: th.vr, lw: lw * 1.7 });
+    else legend.push({ text: '静脈還流平面の切り口', color: th.vr, lw: lw * 1.7 });
+    legend.push({ text: lapMode ? '左心の曲線' : '心機能曲線', color: th.co, lw: lw * 1.7 });
+    legend.push({ text: '平衡点', color: th.eq, marker: 'dot' });
+    snaps.forEach(function (s, kk) {
+      legend.push({ text: '記録 ' + s.name + (s.label ? '（' + s.label + '）' : ''), color: th.snaps[kk], dash: plot.SNAP_DASH[kk], lw: lw * 1.1 });
+    });
+
+    var yLabel = assist ? '心臓を通る流量（L/分）' : '流量（L/分）';
+    var p = plot.plot(ctx, {
+      w: env.w, h: env.h, theme: th, fs: fs, lw: lw,
+      x: { min: xLo, max: xHi, label: lapMode ? '左房圧（mmHg）' : '右房圧（mmHg）', fmt: function (v) { return fmt(v, 0); } },
+      y: { min: 0, max: yHi, label: yLabel },
+      legend: legend
+    });
+    if (!p) return;
+    var small = (p.x1 - p.x0) < 300 || (p.y0 - p.y1) < 170;
+    var nf = fs * (small ? 0.78 : 0.86);
+
+    if (!eq || (!g && !pt && !pts)) {
+      p.note((xLo + xHi) / 2, yHi / 2, '循環平衡の値を待っています', { color: th.ink3, anchor: 'above' });
+      p.done();
+      return;
+    }
+
+    p.clip();
+
+    /* 頭打ちの領域（右房圧の図だけ） */
+    var knee = S.knee;
+    if (!lapMode && vrShow && knee > xLo) {
+      p.band('x', xLo, knee, { color: th.aux, alpha: 0.08 });
+    }
+
+    /* 記録（細い線。線種と色で区別） */
+    var snapMarks = [];
+    snaps.forEach(function (s, kk) {
+      var c = S['snap' + kk], col = th.snaps[kk], dash = plot.SNAP_DASH[kk];
+      if (!c) return;
+      if (!lapMode && c.vrT) p.line(tablePts(c.vrT, xLo, xHi, 0), { color: col, dash: dash, lw: lw * 1.1 });
+      if (lapMode && c.slT) p.line(tablePts(c.slT, xLo, xHi, 0), { color: col, dash: dash, lw: lw * 1.1 });
+      var cc = lapMode ? c.cLap : c.cRap;
+      if (cc && cc.length > 1) p.line(cc, { color: col, dash: dash, lw: lw * 1.1 });
+      var sp = s.eq && s.eq.point;
+      if (sp && fin(sp.co) && fin(lapMode ? sp.lap : sp.rap)) {
+        p.dot(lapMode ? sp.lap : sp.rap, sp.co, { color: col, r: lw * 1.7, shape: 'diamond' });
+        snapMarks.push({ x: lapMode ? sp.lap : sp.rap, y: sp.co, name: s.name, color: col });
+      }
+    });
+
+    /* 平衡点のたどった道筋（直近のぶん。薄い点線） */
+    var trail = eq.trail;
+    if (!env.exporting && trail && trail.length > 2) {
+      var tp = [];
+      for (i = 0; i < trail.length; i++) {
+        var q = trail[i];
+        if (q && fin(q.co) && fin(lapMode ? q.lap : q.rap)) tp.push([lapMode ? q.lap : q.rap, q.co]);
+      }
+      if (tp.length > 2) p.line(tp, { color: th.ink3, lw: lw * 0.7, dash: [1.5, 3], alpha: 0.8 });
+    }
+
+    /* 静脈還流曲線（右房圧の図）／静脈還流平面の切り口（左房圧の図） */
+    var vrLine = null;
+    if (!lapMode && vrShow) {
+      vrLine = tablePts(vrShow, xLo, Math.min(xHi, (pmsf != null ? pmsf : xHi) + 0.15), 0);
+      // 平均体血管充満圧より右は流量 0（逆向きには流れない）。横軸の上を細く延ばす
+      p.line(vrLine, { color: th.vr, lw: lw * 1.9 });
+      if (pmsf != null && pmsf < xHi) p.line([[pmsf, 0], [xHi, 0]], { color: th.vr, lw: lw * 0.9, alpha: 0.7 });
+    }
+    if (lapMode && slShow) {
+      vrLine = tablePts(slShow, xLo, xHi, 0);
+      p.line(vrLine, { color: th.vr, lw: lw * 1.9 });
+    }
+
+    /* 心機能曲線（計算中は前の曲線を薄く） */
+    if (cXY.length > 1) p.line(cXY, { color: th.co, lw: lw * 1.9, alpha: cAlpha });
+
+    /* 平衡点から軸への補助線 */
+    if (ptOk) {
+      var px = lapMode ? ptShow.lap : ptShow.rap;
+      p.line([[px, 0], [px, ptShow.co], [xLo, ptShow.co]], { color: th.ink3, lw: 1, dash: [3, 3] });
+    }
+
+    /* 平均体血管充満圧の印と「還流を押す圧の差」のかっこ（右房圧の図だけ） */
+    var bracket = null;
+    if (!lapMode && pmsf != null && pmsf > xLo && pmsf < xHi) {
+      p.dot(pmsf, 0, { color: th.vr, r: lw * 1.9, shape: 'square' });
+      if (ptOk && pmsf > ptShow.rap + 0.3) {
+        var yb = yHi * (small ? 0.08 : 0.07);
+        var bx0 = p.X(Math.max(ptShow.rap, xLo)), bx1 = p.X(pmsf), by = p.Y(yb), tick = fs * 0.35;
+        ctx.save();
+        ctx.strokeStyle = th.ink2; ctx.lineWidth = Math.max(1, lw * 0.7);
+        ctx.beginPath();
+        ctx.moveTo(bx0, by - tick); ctx.lineTo(bx0, by + tick);
+        ctx.moveTo(bx1, by - tick); ctx.lineTo(bx1, by + tick);
+        ctx.moveTo(bx0, by); ctx.lineTo(bx1, by);
+        // 両端の矢じり
+        var ah = Math.min(fs * 0.45, (bx1 - bx0) / 3);
+        ctx.moveTo(bx0 + ah, by - ah * 0.55); ctx.lineTo(bx0, by); ctx.lineTo(bx0 + ah, by + ah * 0.55);
+        ctx.moveTo(bx1 - ah, by - ah * 0.55); ctx.lineTo(bx1, by); ctx.lineTo(bx1 - ah, by + ah * 0.55);
+        ctx.stroke();
+        ctx.restore();
+        bracket = { x: (ptShow.rap + pmsf) / 2, y: yb, d: pmsf - ptShow.rap, wpx: bx1 - bx0 };
+      }
+    }
+
+    /* 平衡点 */
+    if (ptOk) p.dot(lapMode ? ptShow.lap : ptShow.rap, ptShow.co, { color: th.eq, r: lw * 2.6 });
+
+    /* ホバーの読み取り */
+    var probe = null;
+    if (env.hover && !env.exporting) {
+      var hx = p.invX(env.hover.x), hy = env.hover.y;
+      if (hx >= xLo && hx <= xHi && hy >= p.y1 && hy <= p.y0) {
+        var vrv = lapMode ? tableAt(slShow, hx) : tableAt(vrShow, hx);
+        if (vrv != null && !lapMode && pmsf != null && hx > pmsf) vrv = 0;
+        if (vrv != null) vrv = Math.max(0, vrv);
+        var cv = interpAt(cXY, hx), labs = [];
+        if (vrv != null) labs.push({ value: vrv, color: th.vr });
+        if (cv != null) labs.push({ value: cv, color: th.co });
+        p.probe(hx, labs);
+        probe = { x: hx, vr: vrv, c: cv };
+      }
+    }
+    p.unclip();
+
+    /* --- 注記（重ならない位置に置く） --- */
+    if (ptOk) {
+      p.note(lapMode ? ptShow.lap : ptShow.rap, ptShow.co,
+        small ? '平衡点' : '平衡点 ' + fmt(lapMode ? ptShow.lap : ptShow.rap, 1) + ' mmHg・' + fmt(ptShow.co, 1) + ' L/分',
+        { color: th.ink, weight: 600, box: true, size: nf, anchor: small ? 'auto' : 'auto' });
+    }
+    if (!lapMode) {
+      if (pmsf != null && pmsf > xLo && pmsf < xHi) {
+        p.note(pmsf, 0, (small ? '平均体血管充満圧 ' : '平均体血管充満圧 ') + fmt(pmsf, 1) + ' mmHg',
+          { color: th.ink2, box: true, size: nf, anchor: 'above', offset: fs * 1.6 });
+      }
+      if (bracket) {
+        ctx.save();
+        ctx.font = nf + 'px ' + p.FONT_UI;
+        var long = '還流を押す圧の差（平均体血管充満圧 − 右房圧）' + fmt(bracket.d, 1) + ' mmHg';
+        var mid = '還流を押す圧の差 ' + fmt(bracket.d, 1) + ' mmHg';
+        var txt = ctx.measureText(long).width < (p.x1 - p.x0) * 0.62 ? long : mid;
+        ctx.restore();
+        p.note(bracket.x, bracket.y, txt, { color: th.ink2, box: true, size: nf, anchor: 'above', offset: fs * 0.45 });
+      }
+      // 傾き ＝ −1／静脈還流抵抗
+      if (g && fin(g.rvr) && g.rvr > 0 && vrShow && ptOk) {
+        var rvrMin = g.rvr * 1000 / 60;             // mmHg·秒/mL → mmHg·分/L
+        var xs = Math.max(xLo + 0.5, Math.max(S.knee, ptShow.rap - 0.25 * Math.max(1, (pmsf || ptShow.rap + 4) - ptShow.rap)));
+        xs = Math.min(xs, (pmsf || xHi) - 0.5);
+        var ys = tableAt(vrShow, xs);
+        if (ys != null && ys > 0) {
+          p.note(xs, ys, small ? '傾き −1／静脈還流抵抗' : '傾き ＝ −1／静脈還流抵抗（' + fmt(rvrMin, 2) + ' mmHg·分/L）',
+            { color: th.vr, box: true, size: nf * 0.95, anchor: 'below', offset: fs * 0.9 });
+        }
+      }
+      // 頭打ちの領域
+      if (vrShow && knee > xLo + 0.8 && g && fin(g.plateau)) {
+        p.note(xLo + 0.2, Math.min(g.plateau, yHi * 0.95), small ? '頭打ち' : '頭打ち（右房圧が 0 未満では大静脈がつぶれる）',
+          { color: th.ink3, size: nf * 0.92, anchor: 'above', offset: fs * 0.5, box: true });
+      }
+    } else if (pt && fin(pt.rap) && slShow) {
+      var xl = xLo + (xHi - xLo) * 0.7, yl = tableAt(slShow, xl);
+      if (yl != null && yl > 0) {
+        p.note(xl, yl, small ? '右房圧 ' + fmt(pt.rap, 1) + ' mmHg で切った線' : '静脈還流平面を、いまの右房圧 ' + fmt(pt.rap, 1) + ' mmHg で切った線',
+          { color: th.vr, box: true, size: nf * 0.95, anchor: 'above' });
+      }
+    }
+    // 凡例が落ちたときは、線のそばに名前を直接書く
+    if (p.legendDropped) {
+      if (vrLine && vrLine.length > 4) {
+        var a = vrLine[Math.floor(vrLine.length * 0.25)];
+        p.note(a[0], a[1], lapMode ? '静脈還流' : '静脈還流曲線', { color: th.vr, size: nf, box: true });
+      }
+      if (cXY.length > 4) {
+        var b2 = cXY[Math.floor(cXY.length * 0.8)];
+        if (b2[0] < xHi) p.note(b2[0], b2[1], lapMode ? '左心の曲線' : '心機能曲線', { color: th.co, size: nf, box: true });
+      }
+    }
+    snapMarks.forEach(function (m) { p.note(m.x, m.y, m.name, { color: m.color, weight: 600, box: true, size: nf }); });
+
+    // 補助循環：縦軸の意味を書く
+    var foot = [];
+    if (assist) foot.push('縦軸は心臓を通る流量（静脈脱血・動脈送血の ' + fmt(ecmo, 1) + ' L/分 は含まない）');
+    if (pending || !pts) foot.push(pts ? '心機能曲線を計算中（薄い線は前の曲線）' : '心機能曲線を計算中');
+    if (foot.length) {
+      ctx.save();
+      ctx.font = (nf * 0.95) + 'px ' + p.FONT_UI;
+      ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+      var fy = p.y1 + fs * 0.3;
+      foot.forEach(function (s) {
+        var w = ctx.measureText(s).width;
+        var s2 = fitText(ctx, s, p.x1 - p.x0 - fs * 0.6);
+        ctx.globalAlpha = 0.85; ctx.fillStyle = th.paper;
+        var tw = Math.min(w, p.x1 - p.x0 - fs * 0.6);
+        ctx.fillRect(p.x1 - fs * 0.4 - tw - fs * 0.25, fy - fs * 0.12, tw + fs * 0.5, nf * 1.35);
+        ctx.globalAlpha = 1; ctx.fillStyle = th.ink2;
+        ctx.fillText(s2, p.x1 - fs * 0.4, fy);
+        fy += nf * 1.45;
+      });
+      ctx.restore();
+    }
+
+    // ホバーの読み取りの値
+    if (probe) {
+      var lines = [(lapMode ? '左房圧 ' : '右房圧 ') + fmt(probe.x, 1) + ' mmHg'];
+      if (probe.vr != null) lines.push((lapMode ? '静脈還流の切り口 ' : '静脈還流 ') + fmt(probe.vr, 2) + ' L/分');
+      if (probe.c != null) lines.push((lapMode ? '左心の曲線 ' : '心機能曲線 ') + fmt(probe.c, 2) + ' L/分');
+      ctx.save();
+      var pf = fs * 0.82;
+      ctx.font = pf + 'px ' + p.FONT_UI;
+      var bw = 0;
+      lines.forEach(function (s) { bw = Math.max(bw, ctx.measureText(s).width); });
+      bw += pf * 1.2;
+      var bh = lines.length * pf * 1.4 + pf * 0.5;
+      var bxp = env.hover.x + fs; if (bxp + bw > p.x1) bxp = env.hover.x - fs - bw;
+      var byp = clamp(env.hover.y - bh - fs * 0.5, p.y1 + 2, p.y0 - bh - 2);
+      ctx.fillStyle = th.paper; ctx.globalAlpha = 0.92;
+      ctx.fillRect(bxp, byp, bw, bh);
+      ctx.globalAlpha = 1; ctx.strokeStyle = th.line; ctx.lineWidth = 1;
+      ctx.strokeRect(bxp + 0.5, byp + 0.5, bw - 1, bh - 1);
+      ctx.fillStyle = th.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      lines.forEach(function (s, j) { ctx.fillStyle = j === 0 ? th.ink : th.ink2; ctx.fillText(s, bxp + pf * 0.6, byp + pf * 0.35 + j * pf * 1.4); });
+      ctx.restore();
+    }
+    p.done();
+  }
+
+  function describe(env) {
+    var eq = env && env.store && env.store.eq, pt = eq && eq.point, g = eq && eq.guyton;
+    if (!pt || !fin(pt.co)) return '値を待っています。';
+    var lap = env.opts && env.opts.axis === 'lap';
+    var s = lap
+      ? '左心の曲線と、静脈還流平面をいまの右房圧で切った線の交点は、左房圧 ' + fmt(pt.lap, 1) + ' mmHg、流量 ' + fmt(pt.co, 1) + ' L/分。'
+      : '静脈還流曲線と心機能曲線の交点は、右房圧 ' + fmt(pt.rap, 1) + ' mmHg、流量 ' + fmt(pt.co, 1) + ' L/分。';
+    if (!lap && g && fin(g.pmsfSys)) s += '平均体血管充満圧 ' + fmt(g.pmsfSys, 1) + ' mmHg。';
+    return s;
+  }
+
+  App.registerView({
+    id: 'guyton2d',
+    name: '古典的な循環平衡',
+    group: '循環平衡',
+    kind: 'canvas',
+    controls: [
+      { id: 'axis', type: 'segment', label: '横軸', value: 'rap',
+        options: [{ value: 'rap', label: '右房圧と流量' }, { value: 'lap', label: '左房圧と流量' }] }
+    ],
+    pointer: { hover: true },
+    describe: describe,
+    reading: {
+      simple: '横が右房圧、縦が流量です。青緑の線（静脈還流曲線）は、血管が心臓へ血液を戻せる量で、右房圧が上がるほど戻りにくくなります。'
+        + '朱色の線（心機能曲線）は、心臓が送り出せる量で、右房圧（前負荷）が上がるほど増えます。2 本の線の交わる点が、いまの循環の落ち着き先です。',
+      precise: '静脈還流 ＝（平均体血管充満圧 − 右房圧）／静脈還流抵抗。右房圧が 0 未満では大静脈がつぶれて頭打ちになります（ひざは拍の中の右房圧の揺れから求めた滑らかな形）。'
+        + '心機能曲線は、いま効いている心臓と血管の値を固定し、負荷血液量だけを変えた定常状態を右房圧–流量に投影したものです。'
+        + '「左房圧と流量」では、同じ点列を左房圧–流量に投影した左心の曲線と、静脈還流平面をいまの右房圧で切った線を描きます。',
+      axes: [
+        { name: '横軸', text: '平均右房圧（mmHg）。切り替えると平均左房圧。' },
+        { name: '縦軸', text: '流量の周期平均（L/分）。補助循環があるときは心臓を通る流量。' }
+      ]
+    },
+    draw: draw
+  });
+})();

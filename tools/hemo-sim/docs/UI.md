@@ -8,6 +8,7 @@
 ```
 index.html         骨組み（上の帯・数値の帯・図の舞台・操作の欄・下の引き出し）
 css/app.css        トークンと配置。色は必ず :root のトークン経由
+js/sim.js          計算の本体（HemoSim）。js/equilibrium.js（HemoEq）・js/oxygen.js（HemoO2）・js/worker.js
 js/plot-kit.js     2 次元の図の共通部品
 js/app.js          画面の中心：状態（store）、図の登録、HemoApp（外への約束）、描画の繰り返し、起動
 js/app-engine.js   計算に触る薄い層（engine）。sim の形を知っているのはここだけ。外の計算（HemoSim・HemoEq・HemoO2）を探すのもここだけ
@@ -19,8 +20,16 @@ js/views/*.js      図のモジュール（1 ファイル 1 図。HemoApp.regist
 js/content/*.js    文言と内容（病態・介入・症例・用語・読み方・出典）
 ```
 
-読み込みの順は `index.html` の末尾のとおり。
-`sim.js`（計算）→ `plot-kit.js` → `app.js` → `app-engine.js` → `app-data.js` → `app-shell.js` → `app-panels.js` → `app-controls.js` → `js/views/*.js`。
+読み込みの順は `index.html` の末尾のとおり。図と内容の担当は、`index.html` を触らずに自分のファイルを書くだけでよい（行はもう入っている）。
+
+```
+js/sim.js → js/equilibrium.js → js/oxygen.js → js/patient.js
+→ js/content/references.js → glossary.js → help.js → knobs.js → presets.js → interventions.js → scenarios.js
+→ js/plot-kit.js → js/proj3d.js
+→ js/app.js → app-engine.js → app-data.js → app-shell.js → app-panels.js → app-controls.js
+→ js/views/lv-loop.js → waves.js → eq3d.js → guyton2d.js → wiggers.js → schematic.js → oxygen.js → trends.js
+→ js/views/placeholder.js（最後。先に本物が登録されていれば、同じ id の「準備中」は無視される）
+```
 `app-*.js` どうしは `HemoApp._ui`（内部用）でつながる。図と内容のモジュールは `_ui` を使わず、4 章の `HemoApp` の操作だけを使う。
 計算を第 2 版に差し替える担当が直すのは、原則として `app-engine.js` だけ（`store.beat` の名前は変えない）。
 `app.js` は読み込まれた時点で `window.HemoApp` を作るので、図のモジュールはそのまま `HemoApp.registerView` を呼んでよい。
@@ -96,7 +105,7 @@ DOM の図は「画像で保存」ができない（押すとその旨を伝え�
 | `waves` | 波形のリングバッファ（7 章） |
 | `history` | 拍ごとの履歴の配列（7 章） |
 | `snapshots` | 記録（最大 3 つ。8 章） |
-| `now` | 瞬間の値 `{ t, V, P, I, pit, pperi }`（`I` は `{LV, LA, RV, RA, AS, VS, AP, VP}` の番号） |
+| `now` | 瞬間の値（下の 2.1） |
 | `params` | つまみの値（`sim.p`。読むだけ） |
 | `effective` | 薬と反射を上乗せした「いま効いている値」（`sim.e`。読むだけ） |
 | `opts` | この図の小さな操作の状態（2 章） |
@@ -106,8 +115,27 @@ DOM の図は「画像で保存」ができない（押すとその旨を伝え�
 | `curve` | `store.curve`（4 章の曲線の点。まだ無ければ `null`） |
 | `wanted` | このパネルに出すよう頼まれた図の `id`（まだ登録されていない図なら、いま出している図と違う） |
 | `plot` | `PlotKit` そのもの |
-| `store` | 状態の全部（6 章） |
+| `store` | 状態の全部（6 章）。周期平均 `store.cycle`、換気 `store.vent`、酸素 `store.o2`、循環平衡 `store.eq` はここから読む |
 | `app` | `HemoApp`（4 章） |
+
+### 2.1 瞬間の値（env.now。毎ステップ更新される値の写し）
+
+`{ t, V, P, I, pit, pperi, Q, VL, paw, palv, ev, ea, tc, T, tResp, rapEff, vsept }`。
+
+| 名前 | 単位 | 中身 |
+|---|---|---|
+| `t` | 秒 | 経過時間 |
+| `V[0..7]` / `P[0..7]` | mL / mmHg | 各部屋の容量と圧。並びは `I` ＝ `{LV, LA, RV, RA, AS, VS, AP, VP}` |
+| `pit` / `pperi` | mmHg | 胸腔内圧 / 心嚢内圧 |
+| `Q` | mL/秒 | `{ av, mv, tv, pv, sys, vr, pul, pvla, ecmo, lvad, gas }`。弁（大動脈・僧帽・三尖・肺動脈）、体循環、静脈還流、肺循環、肺静脈 → 左房、補助循環、送気。正が順方向 |
+| `VL` | mL | 肺の気量（弛緩時の機能的残気量からの増分） |
+| `paw` / `palv` | cmH₂O | 気道内圧 / 肺胞の圧 |
+| `ev` / `ea` | 0〜1 | 心室 / 心房の活性化（収縮の強さの時間経過） |
+| `tc` / `T` / `tResp` | 秒 | 拍の中の時間 / いまの拍の長さ / 呼吸周期の中の時間 |
+| `rapEff` | mmHg·秒/mL | いまの肺気量での実効の肺血管抵抗 |
+| `vsept` | mL | 心室中隔の変位（正なら右室側へ）。計算が対応するまでは `undefined` |
+
+値が `undefined` のことがあるので、図は「無ければ描かない」で作る。
 
 ## 3. テーマの色（env.theme）
 

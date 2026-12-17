@@ -30,7 +30,9 @@
       { key: 'relax', lab: '弛緩にかかる時間', unit: '倍', min: 0.7, max: 2.5, step: 0.05, d: 2 },
       { key: 'eesRv', lab: '右室の収縮性', unit: 'mmHg/mL', min: 0.1, max: 1.6, step: 0.02, d: 2 },
       { key: 'stiffRv', lab: '右室の拡張期の硬さ', unit: '倍', min: 0.6, max: 3, step: 0.05, d: 2 },
-      { key: 'atrial', type: 'check', lab: '心房収縮' }
+      { key: 'atrial', type: 'check', lab: '心房収縮' },
+      // これから計算に増える予定のキー（計算に無いあいだは画面に出ない）
+      { key: 'septOn', type: 'check', lab: '心室中隔を介した相互作用', desc: '右室の容量が増えると中隔が左室側へ押され、左室が満たされにくくなります。' }
     ] },
     { name: '肺循環', items: [
       { key: 'rap', lab: '肺血管抵抗', unit: 'dyn·秒/cm⁵', min: 30, max: 900, step: 5, d: 0, k: 1333 },
@@ -38,16 +40,17 @@
     ] },
     { name: '呼吸と胸腔内圧', items: [
       { key: 'vent', type: 'segment', lab: '換気', options: [{ value: 'none', label: '無呼吸' }, { value: 'spont', label: '自発呼吸' }, { value: 'ppv', label: '陽圧換気' }] },
-      { key: 'peepCm', lab: '呼気終末陽圧（positive end-expiratory pressure：PEEP）', unit: 'cmH₂O', min: 0, max: 20, step: 0.5, d: 1 },
-      { key: 'vt', lab: '1 回換気量', unit: 'mL', min: 200, max: 900, step: 10, d: 0 },
+      { key: 'peepCm', lab: '呼気終末陽圧（positive end-expiratory pressure：PEEP）', unit: 'cmH₂O', min: 0, max: 20, step: 0.5, d: 1,
+        desc: '自発呼吸では持続的な陽圧（continuous positive airway pressure：CPAP）として働きます。胸腔に伝わる割合は、肺と胸壁の硬さの比で決まります。' },
+      { key: 'vt', lab: '1 回換気量', unit: 'mL', min: 200, max: 900, step: 10, d: 0, perKg: 70 },
       { key: 'rr', lab: '呼吸数', unit: '/分', min: 6, max: 35, step: 1, d: 0 },
-      { key: 'tiFrac', lab: '吸気時間の割合', unit: '', min: 0.2, max: 0.6, step: 0.01, d: 2 },
+      { key: 'tiFrac', lab: '吸気時間の割合', unit: '', min: 0.2, max: 0.6, step: 0.01, d: 2, desc: '呼吸 1 周期のうち、吸気に使う割合。大きくすると呼気の時間が足りなくなります。' },
       { key: 'cl', lab: '肺のコンプライアンス', unit: 'mL/cmH₂O', min: 20, max: 160, step: 5, d: 0 },
-      { key: 'ccw', lab: '胸壁のコンプライアンス', unit: 'mL/cmH₂O', min: 60, max: 260, step: 5, d: 0 },
-      { key: 'raw', lab: '気道抵抗', unit: 'cmH₂O·秒/L', min: 3, max: 40, step: 1, d: 0 },
-      { key: 'pitSwing', lab: '1 回の換気による胸腔内圧の振れ幅', unit: 'mmHg', min: 1, max: 12, step: 0.5, d: 1 },
-      { key: 'peep', lab: '胸腔内圧の持続的な上昇', unit: 'mmHg', min: 0, max: 14, step: 0.5, d: 1 },
-      { key: 'disconnect', type: 'check', lab: '回路を外す' }
+      { key: 'ccw', lab: '胸壁のコンプライアンス', unit: 'mL/cmH₂O', min: 60, max: 300, step: 5, d: 0 },
+      { key: 'raw', lab: '気道抵抗', unit: 'cmH₂O·秒/L', min: 3, max: 40, step: 1, d: 0, desc: '大きくすると呼気に時間がかかり、内因性 PEEP が生じます。' },
+      { key: 'pvrLungK', lab: '肺気量による肺血管抵抗の増え方', unit: '/cmH₂O', min: 0, max: 0.08, step: 0.002, d: 3, desc: 'モデルの仮定です。経肺圧 1 cmH₂O あたりの増加率。' },
+      { key: 'pitBase', lab: '弛緩時の胸腔内圧', unit: 'mmHg', min: -8, max: 2, step: 0.5, d: 1 },
+      { key: 'disconnect', type: 'check', lab: '回路を外す', desc: '送気を止め、PEEP を 0 にします。内因性 PEEP が消えるのを見られます。' }
     ] },
     { name: '心膜', items: [
       { key: 'effusion', lab: '心嚢液', unit: 'mL', min: 0, max: 450, step: 10, d: 0 }
@@ -57,15 +60,25 @@
       { key: 'ar', lab: '大動脈弁逆流', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 },
       { key: 'ms', lab: '僧帽弁狭窄', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 },
       { key: 'mr', lab: '僧帽弁逆流', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 },
-      { key: 'tr', lab: '三尖弁逆流', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 }
+      { key: 'tr', lab: '三尖弁逆流', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 },
+      // これから計算に増える予定のキー（計算に無いあいだは画面に出ない）
+      { key: 'ts', lab: '三尖弁狭窄', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 },
+      { key: 'ps', lab: '肺動脈弁狭窄', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 },
+      { key: 'pr', lab: '肺動脈弁逆流', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 }
     ] },
     { name: '補助循環', items: [
-      { key: 'ecmo', lab: '静脈から脱血して動脈へ送血', unit: 'L/分', min: 0, max: 5, step: 0.1, d: 1 },
-      { key: 'lvad', lab: '左室から脱血して大動脈へ送血', unit: 'L/分', min: 0, max: 5, step: 0.1, d: 1 }
+      { key: 'ecmo', lab: '静脈から脱血して動脈へ送血', unit: 'L/分', min: 0, max: 5, step: 0.1, d: 1,
+        desc: '心臓と肺を通らずに全身へ流れる分です。心拍出量と全身への流量が別の値になります。' },
+      { key: 'lvad', lab: '左室から脱血して大動脈へ送血', unit: 'L/分', min: 0, max: 5, step: 0.1, d: 1 },
+      { key: 'iabp', lab: '大動脈内バルーンパンピング', unit: '', min: 0, max: 100, step: 5, d: 0, k: 100 }
     ] },
     { name: '圧受容器反射', items: [
-      { key: 'reflex', type: 'check', lab: '反射を入れる', desc: '血圧の低下に、心拍数・収縮性・血管の収縮で代償します。' },
-      { key: 'mapSet', lab: '反射が目標にする平均血圧', unit: 'mmHg', min: 60, max: 110, step: 1, d: 0 }
+      // いまの計算は 0 以外を「入」として扱う。近く 0〜1 の利得になるので、3 段階で選べる形にしてある。
+      { key: 'reflex', type: 'segment', lab: '圧受容器反射',
+        options: [{ value: 0, label: '切' }, { value: 0.35, label: '弱い' }, { value: 1, label: '入' }],
+        desc: '血圧の低下に、心拍数・収縮性・血管の収縮で代償します。「弱い」は全身麻酔中の目安です。' },
+      { key: 'mapSet', lab: '反射が目標にする平均血圧', unit: 'mmHg', min: 60, max: 110, step: 1, d: 0 },
+      { key: 'reflexSet', lab: '反射の効き方の上限', unit: '', min: 0, max: 1, step: 0.05, d: 2 }
     ] }
   ];
 
@@ -79,7 +92,8 @@
   var PATHO = [
     { name: '正常', set: {} },
     { name: '出血 1 L', set: { tbv: 4000 } },
-    { name: '麻酔導入', set: { vu: 3785, ras: 930, eesLv: 2.2355, eesRv: 0.408, vent: 'ppv' } },
+    { name: '麻酔導入（陽圧換気）', set: { vu: 3785, ras: 930, eesLv: 2.2355, eesRv: 0.408, vent: 'ppv', peepCm: 5 } },
+    { name: '陽圧換気＋PEEP 10', set: { vent: 'ppv', peepCm: 10 } },
     { name: '脊髄くも膜下麻酔', set: { vu: 3935, ras: 992, vent: 'spont' } },
     { name: '敗血症', set: { ras: 620, vu: 3935, eesLv: 1.9725, hr: 105 } },
     { name: '左心不全（収縮の低下）', set: { eesLv: 0.789, tbv: 5700, hr: 85 } },
@@ -90,8 +104,9 @@
     { name: '大動脈弁逆流', set: { ar: 100 } },
     { name: '僧帽弁狭窄', set: { ms: 100 } },
     { name: '僧帽弁逆流', set: { mr: 100 } },
-    // 第 2 版の計算は rhythm、第 1 版は atrial で表す（計算に無いキーは engine が捨てる）
-    { name: '心房細動（頻脈）', set: { rhythm: 'af', atrial: 0, hr: 130 } }
+    { name: '三尖弁逆流', set: { tr: 100, rap: 400 } },
+    { name: '心房細動（頻脈）', set: { rhythm: 'af', atrial: 0, hr: 130 } },
+    { name: '補助循環（静脈脱血・動脈送血 3 L/分）', set: { eesLv: 0.789, eesRv: 0.3, ecmo: 3, vent: 'ppv', peepCm: 5 } }
   ];
   var DRUGS = [
     { name: 'ノルアドレナリン', mul: { ras: 1.5, eesLv: 1.2, eesRv: 1.2 }, add: { vu: -400 } },
@@ -119,10 +134,21 @@
     { id: 'cvp', lab: '右房圧（中心静脈圧）', short: '中心静脈圧', unit: 'mmHg', get: function (b) { return f(b.cvp, 1); }, diff: function (b) { return b.cvp; }, dd: 1 },
     { id: 'lap', lab: '左房圧', unit: 'mmHg', get: function (b) { return f(b.lap, 1); }, diff: function (b) { return b.lap; }, dd: 1 },
     { id: 'pap', lab: '肺動脈圧', unit: 'mmHg', alt: true, get: function (b) { return f(b.papSys) + '/' + f(b.papDia); }, sub: function (b) { return '平均 ' + f(b.papMean); }, diff: function (b) { return b.papMean; }, dd: 0, diffLab: '平均' },
-    { id: 'svo2', lab: '混合静脈血酸素飽和度', unit: '%', get: function (b) { return f(b.svo2); }, diff: function (b) { return b.svo2; }, dd: 0 }
+    // 混合静脈血酸素飽和度は store.o2 から（記録との差は、記録したときの store.o2 の写しと比べる）
+    { id: 'svo2', lab: '混合静脈血酸素飽和度', unit: '%',
+      get: function (b, s) { return s.o2 ? f(s.o2.svo2) : '—'; },
+      sub: function (b, s) { return s.o2 && s.o2.limited ? '供給依存' : ''; },
+      diff: function (b, s) { return s.o2 ? s.o2.svo2 : NaN; }, dd: 0 },
+    // 脈圧変動は換気しているときだけ（無呼吸では意味がないので出さない）
+    { id: 'ppv', lab: '脈圧変動', unit: '%',
+      when: function (b, s) { return !!(s.cycle || b) && (b.vent === 'ppv' || b.vent === 'spont'); },
+      get: function (b, s) { var v = s.cycle ? s.cycle.ppv : b.ppv; return isFinite(v) ? f(v) : '—'; },
+      diff: function (b, s) { return s.cycle ? s.cycle.ppv : b.ppv; }, dd: 0 }
   ];
 
-  /* ---------- すべての数値（引き出し） ---------- */
+  /* ---------- すべての数値（引き出し） ----------
+   * 行の関数は (beat, src) で呼ばれる。src は「いま」なら store、記録なら記録そのもの
+   * （どちらも cycle・vent・o2・eq を同じ名前で持つ）。 */
 
   var ALL_ROWS = [
     { g: '圧', rows: [
@@ -151,7 +177,10 @@
       ['右室の拡張末期容量', function (b) { return f(b.rvEdv); }, 'mL'],
       ['右室駆出率', function (b) { return f(b.rvEf * 100); }, '%'],
       ['大動脈弁の逆流量', function (b) { return f(b.regAo); }, 'mL'],
-      ['僧帽弁の逆流量', function (b) { return f(b.regMv); }, 'mL']
+      ['僧帽弁の逆流量', function (b) { return f(b.regMv); }, 'mL'],
+      ['三尖弁の逆流量', function (b) { return f(b.regTv); }, 'mL'],
+      ['補助循環（静脈脱血・動脈送血）', function (b) { return f(b.ecmo, 2); }, 'L/分'],
+      ['補助循環（左室脱血）', function (b) { return f(b.lvad, 2); }, 'L/分']
     ] },
     { g: '負荷と仕事', rows: [
       ['体血管抵抗', function (b) { return f(b.svr); }, 'dyn·秒/cm⁵'],
@@ -165,13 +194,50 @@
       ['1 回拍出量変動', function (b) { return f(b.svv); }, '%']
     ] },
     { g: '酸素', rows: [
-      ['動脈血酸素含量', function (b) { return f(b.cao2, 1); }, 'mL/dL'],
-      ['酸素運搬量', function (b) { return f(b.do2); }, 'mL/分'],
-      ['酸素消費量', function (b) { return f(b.vo2); }, 'mL/分'],
-      ['酸素摂取率', function (b) { return f(b.er * 100); }, '%'],
-      ['混合静脈血酸素飽和度', function (b) { return f(b.svo2); }, '%']
+      ['動脈血酸素含量', function (b, s) { return o2v(s, 'cao2', 1); }, 'mL/dL'],
+      ['酸素運搬量', function (b, s) { return o2v(s, 'do2', 0); }, 'mL/分'],
+      ['酸素の需要', function (b, s) { return o2v(s, 'vo2Demand', 0); }, 'mL/分'],
+      ['酸素消費量', function (b, s) { return o2v(s, 'vo2', 0); }, 'mL/分'],
+      ['酸素の不足分', function (b, s) { return o2v(s, 'deficit', 0); }, 'mL/分'],
+      ['酸素摂取率', function (b, s) { return s.o2 ? f(s.o2.er * 100) : '—'; }, '%'],
+      ['混合静脈血酸素飽和度', function (b, s) { return o2v(s, 'svo2', 0); }, '%'],
+      ['混合静脈血酸素分圧', function (b, s) { return o2v(s, 'pvo2', 0); }, 'mmHg'],
+      ['供給依存になる運搬量', function (b, s) { return o2v(s, 'do2Critical', 0); }, 'mL/分'],
+      ['供給依存か', function (b, s) { return s.o2 ? (s.o2.limited ? 'はい' : 'いいえ') : '—'; }, '']
+    ] },
+    { g: '換気（周期ごと）', rows: [
+      ['換気の様式', function (b) { return b.vent === 'ppv' ? '陽圧換気' : b.vent === 'spont' ? '自発呼吸' : '無呼吸'; }, ''],
+      ['最高気道内圧', function (b, s) { return ventV(s, 'peak', 1); }, 'cmH₂O'],
+      ['プラトー圧', function (b, s) { return ventV(s, 'plateau', 1); }, 'cmH₂O'],
+      ['設定した PEEP', function (b, s) { return ventV(s, 'peepSet', 1); }, 'cmH₂O'],
+      ['呼気終末の肺胞の圧（総 PEEP）', function (b, s) { return ventV(s, 'peepTotal', 1); }, 'cmH₂O'],
+      ['内因性 PEEP', function (b, s) { return ventV(s, 'peepI', 1); }, 'cmH₂O'],
+      ['駆動圧', function (b, s) { return ventV(s, 'driving', 1); }, 'cmH₂O'],
+      ['呼吸器系のコンプライアンス', function (b, s) { return ventV(s, 'crs', 0); }, 'mL/cmH₂O'],
+      ['経肺圧', function (b, s) { return ventV(s, 'pl', 1); }, 'cmH₂O'],
+      ['肺の気量（機能的残気量からの増分）', function (b, s) { return s.cycle ? f(s.cycle.vl) : '—'; }, 'mL']
+    ] },
+    { g: '循環平衡（周期平均）', rows: [
+      ['周期の長さ', function (b, s) { return s.cycle ? f(s.cycle.dur, 2) : '—'; }, '秒'],
+      ['周期に入った拍の数', function (b, s) { return s.cycle ? f(s.cycle.beats) : '—'; }, '拍'],
+      ['平均右房圧', function (b, s) { return eqv(s, 'rap', 2); }, 'mmHg'],
+      ['max(右房圧, 0) の平均', function (b, s) { return eqv(s, 'raPos', 2); }, 'mmHg'],
+      ['平均左房圧', function (b, s) { return eqv(s, 'lap', 2); }, 'mmHg'],
+      ['心臓と肺を通る流量', function (b, s) { return eqv(s, 'co', 2); }, 'L/分'],
+      ['全身へ流れる量', function (b, s) { return eqv(s, 'flow', 2); }, 'L/分'],
+      ['静脈還流平面の係数 W', function (b, s) { return s.eq && s.eq.surface ? f(s.eq.surface.W, 2) : '—'; }, 'mmHg·秒/mL'],
+      ['平面の式の残差', function (b, s) { return s.eq && s.eq.surface ? f(s.eq.surface.residual, 1) : '—'; }, 'mL'],
+      ['体循環だけの平均充満圧', function (b, s) { return s.eq && s.eq.guyton ? f(s.eq.guyton.pmsfSys, 2) : '—'; }, 'mmHg'],
+      ['統合心拍出量曲線の点の数', function (b, s) { return s.eq && s.eq.curve && s.eq.curve.points ? f(s.eq.curve.points.length) : '—'; }, '点']
     ] }
   ];
+  function o2v(s, key, d) { return s.o2 && isFinite(s.o2[key]) ? f(s.o2[key], d) : '—'; }
+  function ventV(s, key, d) { return s.vent && isFinite(s.vent[key]) ? f(s.vent[key], d) : '—'; }
+  function eqv(s, key, d) {
+    var p = s.eq && s.eq.point;
+    if (p && isFinite(p[key])) return f(p[key], d);
+    return s.cycle && isFinite(s.cycle[key]) ? f(s.cycle[key], d) : '—';
+  }
 
   /* ---------- 数値から始める：入力の枠 ----------
    * type が無ければ数値。'choice' は切り替えのボタン（value は js/patient.js の入力の欄と同じ値）。 */
