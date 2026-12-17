@@ -332,6 +332,7 @@
     var panel = panels[index];
     panel.viewId = viewId;
     panel.wanted = viewId;
+    if (panel.pick.value !== viewId) panel.pick.value = viewId;   // 外から呼ばれたときも見出しを合わせる
     store.prefs.panels[index] = viewId;
     ui.shell.savePrefs();
     mountPanelView(panel);

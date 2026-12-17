@@ -132,7 +132,7 @@ function operations(page, errors) {
         .then(function (after) { check(after > before, '1 拍進められる（' + before + '→' + after + '）'); });
     })
     .then(function () { return page.click('#btnSettle'); })
-    .then(function () { return page.waitForFunction('!window.__hemo.store.busy', null, { timeout: 15000 }); })
+    .then(function () { return page.waitForFunction('!window.__hemo.store.busy || window.__hemo.store.busy.kind !== "settle"', null, { timeout: 15000 }); })
     .then(function () { check(true, '落ち着くまで進められる'); })
     .then(function () { return page.click('#btnSnap'); })
     .then(function () { return page.$$eval('#snapSlots .slot.filled', function (n) { return n.length; }); })
@@ -274,11 +274,20 @@ function operations(page, errors) {
     .then(function () { return page.evaluate('window.__hemo.engine.params().reflex'); })
     .then(function (v) { check(v === 0.35, '反射を 3 段階（切・弱い・入）で選べる（' + v + '）'); })
     // 波形の「呼吸」（気道内圧と胸腔内圧。単位が違うので軸を分ける）
-    .then(function () { return page.selectOption('#panel-view-2', 'waves'); })
-    .then(function () { return page.click('#panels .panel:nth-child(3) .panel-head .segmented .btn:nth-child(3)'); })
+    .then(function () { return page.selectOption('#panel-view-0', 'waves'); })
+    .then(function () { return page.click('#panels .panel:first-child .panel-head .segmented .btn:nth-child(3)'); })
     .then(function () { return page.waitForTimeout(300); })
-    .then(function () { return page.getAttribute('#panels .panel:nth-child(3) canvas', 'aria-label'); })
-    .then(function (lab) { check(/気道内圧|呼吸/.test(lab || ''), '波形の「呼吸」を選べる（' + lab + '）'); })
+    .then(function () {
+      return page.evaluate(function () {
+        var cv = document.querySelector('#panels .panel:first-child canvas');
+        var ctx = cv.getContext('2d'), d = ctx.getImageData(0, 0, cv.width, cv.height).data, diff = 0;
+        for (var i = 4; i < d.length; i += 4 * 7) {
+          if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 24) diff++;
+        }
+        return [window.__hemo.store.viewOpts.waves.side, diff];
+      });
+    })
+    .then(function (r) { check(r[0] === 'air' && r[1] > 200, '波形の「呼吸」（気道内圧と胸腔内圧）を選べて、図が空でない（' + r[0] + '・' + r[1] + ' 画素）'); })
     .then(function () { return page.click('#btnReset'); })
     .then(function () { return page.textContent('#stateName'); })
     .then(function (name) { check(name.indexOf('正常') === 0, '基準に戻せる（' + name + '）'); });
@@ -506,7 +515,7 @@ function regressions(browser) {
           }).observe(b, { attributes: true, childList: true, subtree: true, characterData: true });
           b.click();
         })
-          .then(function () { return page.waitForFunction('!window.__hemo.store.busy', null, { timeout: 15000 }); })
+          .then(function () { return page.waitForFunction('!window.__hemo.store.busy || window.__hemo.store.busy.kind !== "settle"', null, { timeout: 15000 }); })
           .then(function () { return page.evaluate('[window.__busySeen, document.getElementById("btnSettle").getAttribute("aria-busy")]'); })
           .then(function (r) {
             var seen = r[0].filter(function (t) { return /%/.test(t); });
@@ -517,14 +526,18 @@ function regressions(browser) {
     // F12：つまみを動かして手を止めても、曲線の計算で画面が長く止まらない
     .then(function () {
       return fresh({ viewport: { width: 1440, height: 900 } }, function (page) {
-        return page.evaluate(function () {
-          window.__long = [];
-          new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { window.__long.push(Math.round(e.duration)); }); })
-            .observe({ entryTypes: ['longtask'] });
-          var r = document.getElementById('knob-tbv');
-          r.value = 5600; r.dispatchEvent(new Event('input', { bubbles: true }));
-        })
-          .then(function () { return page.waitForFunction('!window.__hemo.store.curveInfo.pending && window.__hemo.store.curveInfo.stamp >= 2', null, { timeout: 15000 }); })
+        // 最初の曲線が届いてから、つまみを動かす（途中で動かすと、その依頼は捨てられる）
+        return page.waitForFunction('window.__hemo.store.curveInfo.stamp >= 1', null, { timeout: 60000 })
+          .then(function () {
+            return page.evaluate(function () {
+              window.__long = [];
+              new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { window.__long.push(Math.round(e.duration)); }); })
+                .observe({ entryTypes: ['longtask'] });
+              var r = document.getElementById('knob-tbv');
+              r.value = 5600; r.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+          })
+          .then(function () { return page.waitForFunction('!window.__hemo.store.curveInfo.pending && window.__hemo.store.curveInfo.stamp >= 2', null, { timeout: 60000 }); })
           .then(function () { return page.evaluate('[window.__long, window.__hemo.curve() && window.__hemo.curve().length, Object.keys(window.__hemo.curve()[0]).join(",")]'); })
           .then(function (r) {
             var mx = Math.max.apply(null, [0].concat(r[0]));

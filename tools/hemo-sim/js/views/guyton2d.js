@@ -208,9 +208,11 @@
         var size = o.size || fs * 0.86;
         ctx.save();
         ctx.font = (o.weight ? o.weight + ' ' : '') + size + 'px ' + p.FONT_UI;
-        var tw = ctx.measureText(text).width, pad = size * 0.3, w = tw + pad * 2, h = size * 1.3 + pad;
+        var lines = String(text).split('\n'), tw = 0, li;
+        for (li = 0; li < lines.length; li++) tw = Math.max(tw, ctx.measureText(lines[li]).width);
+        var pad = size * 0.3, w = tw + pad * 2, lh = size * 1.25, h = lh * lines.length + pad;
         var dirs = o.dirs || ANCHOR_DIRS[o.anchor] || ['ur', 'r', 'u', 'ul', 'dr', 'l', 'd', 'dl'];
-        var d1 = o.offset != null ? o.offset : size * 0.6, dists = o.far === false ? [d1] : [d1, d1 + size * 2.2, d1 + size * 4.5];
+        var d1 = o.offset != null ? o.offset : size * 0.6, dists = o.far === false ? [d1] : o.near ? [d1, d1 + size * 1.1, d1 + size * 2.2] : [d1, d1 + size * 2.2, d1 + size * 4.5];
         var best = null, bestPen = Infinity, k, j, m;
         for (k = 0; k < dists.length; k++) {
           for (j = 0; j < dirs.length; j++) {
@@ -220,9 +222,13 @@
             var x = dv[0] > 0 ? cx : dv[0] < 0 ? cx - w : cx - w / 2;
             var y = dv[1] > 0 ? cy : dv[1] < 0 ? cy - h : cy - h / 2;
             var r = { x: x, y: y, w: w, h: h }, pen = k * 3 + j * 0.5;
-            if (r.x < p.x0) pen += 1000 + (p.x0 - r.x); if (r.x + r.w > p.x1) pen += 1000 + (r.x + r.w - p.x1);
-            if (r.y < p.y1) pen += 1000 + (p.y1 - r.y); if (r.y + r.h > p.y0) pen += 1000 + (r.y + r.h - p.y0);
-            for (m = 0; m < rects.length; m++) if (overlap(r, rects[m])) pen += 300;
+            // 枠からのはみ出しは、あとで内側へ押し込む（押し込む量が大きいほど不利）
+            var ov = Math.max(0, p.x0 - r.x) + Math.max(0, r.x + r.w - p.x1) + Math.max(0, p.y1 - r.y) + Math.max(0, r.y + r.h - p.y0);
+            if (ov > 0) {
+              pen += 20 + ov * 4;
+              r.x = clamp(r.x, p.x0, Math.max(p.x0, p.x1 - r.w)); r.y = clamp(r.y, p.y1, Math.max(p.y1, p.y0 - r.h));
+            }
+            for (m = 0; m < rects.length; m++) if (overlap(r, rects[m])) pen += 400;
             var hits = 0, ri = { x: r.x - 2, y: r.y - 2, w: r.w + 4, h: r.h + 4 };
             for (m = 0; m < segs.length && hits < 8; m++) if (segHit(segs[m], ri)) hits++;
             pen += hits * 60;
@@ -244,7 +250,7 @@
         }
         if (o.box !== false) { ctx.fillStyle = th.paper; ctx.globalAlpha = 0.86; ctx.fillRect(R.x, R.y, R.w, R.h); ctx.globalAlpha = 1; }
         ctx.fillStyle = o.color || th.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.fillText(text, R.x + pad, R.y + R.h / 2 + size * 0.04);
+        for (li = 0; li < lines.length; li++) ctx.fillText(lines[li], R.x + pad, R.y + pad / 2 + lh * (li + 0.5) + size * 0.04);
         ctx.restore();
         return R;
       }
@@ -344,7 +350,14 @@
       if (sp && fin(sp.co)) needY = Math.max(needY, sp.co);
       if (!lapMode && sg && fin(sg.plateau)) needY = Math.max(needY, sg.plateau);
     });
-    yHi = plot.autoMax(S, lapMode ? 'lyHi' : 'gyHi', needY * 1.14 + 0.2, 1, 6);
+    // 静脈還流の頭打ちが高すぎると、交点のあたりが下に押し込まれて読めない。心機能曲線と平衡点の 2.6 倍で頭を打つ
+    var core = 0;
+    if (ptOk) core = ptShow.co;
+    for (i = 0; i < cXY.length; i++) if (cXY[i][0] <= xHi) core = Math.max(core, cXY[i][1]);
+    snaps.forEach(function (s) { var sp = s.eq && s.eq.point; if (sp && fin(sp.co)) core = Math.max(core, sp.co); });
+    var capY = Math.max(10, core * 2.6);
+    var cutUnused = !lapMode && g && fin(g.plateau) && g.plateau * 1.05 > capY;
+    yHi = plot.autoMax(S, lapMode ? 'lyHi' : 'gyHi', Math.min(needY, capY) * 1.14 + 0.2, 1, 6);
 
     /* --- 凡例 --- */
     var cAlpha = pending ? 0.35 : 1;
@@ -396,15 +409,18 @@
       }
     });
 
-    /* 平衡点のたどった道筋（直近のぶん。薄い点線） */
+    /* 平衡点のたどった道筋（直近の 16 周期。古いほど薄い小さな点。記録の点線と紛れないよう線にしない） */
     var trail = eq.trail;
     if (!env.exporting && trail && trail.length > 2) {
-      var tp = [];
-      for (i = 0; i < trail.length; i++) {
+      var tn = Math.min(16, trail.length);
+      for (i = trail.length - tn; i < trail.length - 1; i++) {
         var q = trail[i];
-        if (q && fin(q.co) && fin(lapMode ? q.lap : q.rap)) tp.push([lapMode ? q.lap : q.rap, q.co]);
+        if (!q || !fin(q.co) || !fin(lapMode ? q.lap : q.rap)) continue;
+        var age = (trail.length - 1 - i) / tn;
+        ctx.save(); ctx.globalAlpha = 0.55 * (1 - age) + 0.1;
+        p.dot(lapMode ? q.lap : q.rap, q.co, { color: th.eq, r: lw * 0.9, ring: false });
+        ctx.restore();
       }
-      if (tp.length > 2) p.line(tp, { color: th.ink3, lw: lw * 0.7, dash: [1.5, 3], alpha: 0.8 });
     }
 
     /* 静脈還流曲線（右房圧の図）／静脈還流平面の切り口（左房圧の図） */
@@ -495,7 +511,7 @@
     }
     if (!lapMode) {
       if (pmsf != null && pmsf > xLo && pmsf < xHi) {
-        pl.place(pmsf, 0, (small ? '平均体血管充満圧 ' : '平均体血管充満圧 ') + fmt(pmsf, 1) + ' mmHg',
+        pl.place(pmsf, 0, '平均体血管充満圧' + ((p.x1 - p.x0) < 520 ? '\n' : ' ') + fmt(pmsf, 1) + ' mmHg',
           { color: th.ink2, size: nf, offset: lw * 2.6, dirs: ['ur', 'u', 'ul'] });
       }
       if (bracket) {
@@ -520,8 +536,10 @@
       }
       // 頭打ちの領域
       if (vrShow && knee > xLo + 0.8 && g && fin(g.plateau)) {
-        pl.place((xLo + knee) / 2, Math.min(g.plateau, yHi * 0.95), small ? '頭打ち' : '頭打ち（右房圧が低いと大静脈がつぶれる）',
-          { color: th.ink3, size: nf * 0.92, dirs: ['u', 'ur', 'd', 'dr'], optional: true });
+        var ptxt = small ? '頭打ち' : '頭打ち（右房圧が低いと大静脈がつぶれる）';
+        if (g.plateau > yHi) ptxt = (small ? '頭打ち ' : '頭打ちの高さ ') + fmt(g.plateau, 1) + ' L/分（図の上の外）';
+        pl.place((xLo + knee) / 2, Math.min(g.plateau, yHi * 0.93), ptxt,
+          { color: th.ink3, size: nf * 0.92, dirs: g.plateau > yHi ? ['d', 'dr', 'r'] : ['u', 'ur', 'd', 'dr'], optional: true });
       }
     } else if (pt && fin(pt.rap) && slShow) {
       var xl = xLo + (xHi - xLo) * 0.72, yl = tableAt(slShow, xl);

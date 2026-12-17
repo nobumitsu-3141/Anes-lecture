@@ -191,12 +191,17 @@ var dMr = P.derive({ hr: 70, lvedv: 150, lvesv: 50, lvotD: 2.0, lvotVti: 20, mrG
 ok(!hasWarn(dMr, '弁逆流の入力がありません') && item(dMr, 'rvolEst') && Math.abs(item(dMr, 'rvolEst').value - 37) <= 1, '弁逆流の入力があれば、差を逆流量（約 37 mL）として説明する');
 ok(hasWarn(P.derive({ pcwp: 25, paMean: 20 }), '楔入圧'), '楔入圧 ≧ 平均肺動脈圧で警告');
 ok(hasWarn(P.derive({ cvp: 15, pcwp: 4 }), '5 mmHg 以上低く'), '左房圧が右房圧より極端に低いと注意');
-ok(hasWarn(P.derive({ svo2: 99, spo2: 95 }), '混合静脈血酸素飽和度'), '混合静脈血 ≧ 動脈血の飽和度で警告');
+// 範囲の中の値で確かめる（範囲外の値だと「範囲の外」の注意の文に語が入るだけで通ってしまう）
+var dSv = P.derive({ svo2: 90, sao2: 88, hb: 12, tdCo: 5, hr: 80 });
+ok(hasWarn(dSv, '動脈血の飽和度（88%）以上です') && !hasWarn(dSv, '範囲') && item(dSv, 'vo2').value === Math.round(125 * P.REF_BODY.bsa), '混合静脈血 ≧ 動脈血の飽和度（90 対 88、どちらも範囲の中）で警告し、Fick の逆算に使わない');
 ok(hasWarn(P.derive({ vent: 'ppv', vt: 500, peep: 10, pplat: 8 }), 'プラトー圧'), 'プラトー圧 ≦ PEEP で警告');
 ok(hasWarn(P.derive({ vent: 'ppv' }), '2 割'), '陽圧換気では酸素消費量が麻酔中は 2 割ほど低い可能性を注意（自動では下げない）');
 ok(hasWarn(P.derive({ hr: 70, tdCo: 5, trGrade: 'severe' }), '熱希釈'), '高度の三尖弁逆流で熱希釈法の注意');
 var rC = P.fit({ hr: 70, sbp: 120, dbp: 70, lvedv: 150, lvesv: 50, lvotD: 2.0, lvotVti: 20 });
-ok(rC.warnings.some(function (w) { return w.text.indexOf('優先') >= 0; }) && !tgt(rC, 'esv').fitted, '矛盾があるとき、合わせ込みはドプラを優先し、収縮末期容量は比較だけにする');
+ok(rC.warnings.some(function (w) { return w.text.indexOf('左室流出路の断面積 × 速度時間積分の値を優先') >= 0 && w.text.indexOf('収縮末期容量は比較の表示だけ') >= 0; }) && !tgt(rC, 'esv').fitted && tgt(rC, 'edv').fitted, '矛盾があるとき、合わせ込みはドプラを優先し、収縮末期容量は比較だけにする（警告の文も同じことを書く）');
+// 熱希釈法と流出路の両方があるときは、選んだ熱希釈法と比べ、その名前を警告に書く
+var dTd = P.derive({ tdCo: 4.0, hr: 80, lvotD: 2.0, lvotVti: 20, lvedv: 150, lvesv: 60 });
+ok(item(dTd, 'sv').value === 50 && hasWarn(dTd, '熱希釈法の 1 回拍出量（50 mL）') && hasWarn(dTd, '熱希釈法の値を優先') && !hasWarn(dTd, '流出路の断面積 × 速度時間積分を優先'), '容量差の警告は、実際に選んだ熱希釈法（50 mL）と比べ、その名前を書く');
 
 // ------------------------------------------------------------------ 4. 拡大縮小
 section('4. 体格による拡大縮小（圧は同じ、流量・容量は比例）');
@@ -216,6 +221,9 @@ section('4. 体格による拡大縮小（圧は同じ、流量・容量は比�
 var sc = P.scale({ height: 150, weight: 45 });
 near(sc.k, Math.sqrt(150 * 45 / 3600) / Math.sqrt(170 * 70 / 3600), 1e-12, '比は体表面積の比');
 ok(P.scale({}).k === 1 && P.scale({}).fromInputs === false, '身長・体重が無ければ比 1（基準の体格）');
+var SK = I.SCALE_KEYS, classified = SK.mul.concat(SK.div, SK.keep);
+var unclassified = Object.keys(Sim.DEFAULTS).filter(function (k) { return classified.indexOf(k) < 0; });
+ok(unclassified.length === 0, '計算部分の基準値のすべての名前を、比例・反比例・不変のどれかに分けてある（未分類：' + (unclassified.join('、') || 'なし') + '）');
 
 // ------------------------------------------------------------------ 5. 架空の患者から合わせ直す
 var TOL = { map: 2, sbp: 4, dbp: 4, sv: 3, edv: 5, esv: 5, rap: 1, lap: 1.5, paMean: 2 };
@@ -360,7 +368,178 @@ section('9. 別スレッドの入口（patient-worker.js）');
   g = 0; while (queue.length && g++ < 10000) queue.shift()();
   var c8 = posted.filter(function (m) { return m.type === 'fit' && m.id === 8; })[0];
   ok(c8 && c8.ok === false, 'Worker：中止の依頼で ok:false を返す');
+  // 計算中に新しい依頼が来たら、前の依頼にも必ず返事をする（画面が待ち続けないように）
+  posted.length = 0;
+  ctx.onmessage({ data: { type: 'fit', id: 11, inputs: P.samples[0].inputs } });
+  ctx.onmessage({ data: { type: 'fit', id: 12, inputs: P.samples[0].inputs } });
+  g = 0; while (queue.length && g++ < 10000) queue.shift()();
+  var f11 = posted.filter(function (m) { return m.type === 'fit' && m.id === 11; });
+  var f12 = posted.filter(function (m) { return m.type === 'fit' && m.id === 12; });
+  ok(f11.length === 1 && f11[0].ok === false && f11[0].replaced === true && f12.length === 1 && f12[0].ok === true, 'Worker：置き換えた依頼（id 11）に ok:false・replaced を 1 回だけ返し、新しい依頼（id 12）に結果を返す');
 })();
+
+// ------------------------------------------------------------------ 10. 独立の検証で見つかった問題の再発防止
+section('10. 独立の検証で見つかった問題（F1〜F12）が戻っていないこと');
+// 独立の測り方（合わせ込みの Runner を使わない）：最初から定常まで進め、3 周期の時間平均と拍ごとの平均
+function measureIndep(p) {
+  var s = new Sim(p); s.trace = false; s.settle(400, 0.001, 0.0002);
+  var nc = s.cycleCount, g = 0; while (s.cycleCount === nc && g++ < 200000) s.step(0.001);
+  var keysB = ['sbp', 'dbp', 'edv', 'esv', 'pasys', 'padia', 'edp'], keysC = ['map', 'rap', 'lap', 'pap', 'co'];
+  var acc = { n: 0 }, cyc = { dur: 0, beats: 0 }, nb = s.beatCount, done = 0;
+  keysB.forEach(function (k) { acc[k] = 0; }); keysC.forEach(function (k) { cyc[k] = 0; });
+  nc = s.cycleCount;
+  while (done < 3 && g++ < 2000000) {
+    s.step(0.001);
+    if (s.beatCount !== nb) { nb = s.beatCount; keysB.forEach(function (k) { acc[k] += s.lastBeat[k]; }); acc.n++; }
+    if (s.cycleCount !== nc) { nc = s.cycleCount; keysC.forEach(function (k) { cyc[k] += s.cycle[k] * s.cycle.dur; }); cyc.dur += s.cycle.dur; cyc.beats += s.cycle.beats; done++; }
+  }
+  var M = {};
+  keysC.forEach(function (k) { M[k] = cyc[k] / cyc.dur; }); keysB.forEach(function (k) { M[k] = acc[k] / acc.n; });
+  M.hr = cyc.beats * 60 / cyc.dur; M.sv = M.co * 1000 / M.hr; M.paMean = M.pap; M.paSys = M.pasys; M.paDia = M.padia; M.lvedp = M.edp;
+  M.trGrad = M.paSys - M.rap;
+  return M;
+}
+function wscore(r, M) {
+  var s = 0;
+  r.targets.forEach(function (t) {
+    if (!t.fitted) return;
+    var m = M[t.key], d;
+    if (t.range) { var lo = t.openLow ? -Infinity : Math.min(t.range[0], t.target), hi = Math.max(t.range[1], t.target); d = m < lo ? (m - lo) / t.tolerance : m > hi ? (m - hi) / t.tolerance : 0; }
+    else d = (m - t.target) / t.tolerance;
+    s += t.weight * d * d;
+  });
+  return s;
+}
+function nonValveHits(r) { return (r.atBounds || []).filter(function (b) { return !b.valve; }); }
+
+// F11：converged は、確かめ直した状態の表と範囲の端から決める（表と食い違わない）
+var allRes = tableA.concat(tableB).map(function (x) { return x.r; }).concat(tableS.map(function (x) { return x.r; }));
+ok(allRes.every(function (r) {
+  var bad = r.targets.filter(function (t) { return t.fitted && !t.ok; }).length;
+  return r.converged === (bad === 0 && nonValveHits(r).length === 0);
+}), 'F11：converged は「合わせた項目がすべて許容幅」かつ「弁以外のパラメータが範囲の端に無い」と一致する（' + allRes.length + ' 件）');
+ok(allRes.every(function (r) {
+  return nonValveHits(r).every(function (b) { return r.warnings.some(function (w) { return w.text.indexOf('同定できない') >= 0; }); });
+}), 'F3：範囲の端に当たったパラメータには「同定できない」と警告する');
+
+// F3：非侵襲だけのときに、主要なパラメータが本当の値から大きく外れない（外れるなら「収束した」と言わない）
+tableB.forEach(function (x) {
+  var Pp = x.r.params, p = x.p, worst = 0, wk = '';
+  ['eesLv', 'stiffLv', 'eesRv', 'ras', 'cas'].forEach(function (k) {
+    var q = Pp[k] / p[k], d = Math.max(q, 1 / q);
+    if (d > worst) { worst = d; wk = k; }
+  });
+  ok(worst <= 2 || !x.r.converged, 'F3：' + x.c.name + '（非侵襲だけ）：Ees・拡張期の硬さ・右室の Ees・抵抗・コンプライアンスの比は本当の値の 1/2〜2 倍（最大 ' + worst.toFixed(2) + ' 倍：' + wk + '）');
+});
+(function () {
+  // 推定式の下限より低い充満圧（右房圧 0 未満、左房圧 1.9 未満）の、重い循環血液量の減少
+  var c = { id: 'hypo2', name: '重い循環血液量の減少', body: [168, 60, 'F'], rel: { ras: 1.5, dtbv: -1400 }, abs: { hr: 125 } };
+  var tp = truthParams(c), M = measureTruth(tp.p), inp = makeInputs(c, tp.p, M, 'b');
+  var r = P.fit(inp), Pp = r.params, p = tp.p;
+  var qs = ['stiffLv', 'eesRv'].map(function (k) { return Pp[k] / p[k]; });
+  // 負荷血液量は、定常まで進めた状態の値で比べる（パラメータの差 tbv − vu は、出血では 0 未満になりうるので使わない）
+  var sbvOf = function (q) { var s = new Sim(q); s.trace = false; s.settle(300, 0.001, 0.0002); return s.totalVolume(); };
+  var sbvQ = sbvOf(Pp) / sbvOf(p);
+  ok(M.rap < 0.5 && M.lap < 1.9, 'F3：この架空の患者は右房圧 ' + f(M.rap) + '、左房圧 ' + f(M.lap) + '（下大静脈・E/e′ の推定では表せない低さ）');
+  ok(qs.every(function (q) { return q > 0.5 && q < 2; }) || (!r.converged && nonValveHits(r).length > 0),
+    'F3：拡張期の硬さ（' + qs[0].toFixed(2) + ' 倍）と右室の Ees（' + qs[1].toFixed(2) + ' 倍）が推定の誤差を吸収して大きく動かない（動くなら収束したとしない）');
+  ok(sbvQ > 0.5 && sbvQ < 2, 'F3：負荷血液量は本当の値の 1/2〜2 倍（' + sbvQ.toFixed(2) + ' 倍）');
+  ok(item({ items: r.derived }, 'lap').assumptions.some(function (a) { return a.indexOf('1.9 mmHg 未満') >= 0; }), 'F3：E/e′ の注釈に「1.9 mmHg 未満は表せない」と書く');
+})();
+
+// F1：大動脈弁逆流では、左室流出路の 1 回拍出量は逆流分を含む「全体」
+(function () {
+  var p = I.scaleParams(Sim.DEFAULTS, 1); p.ar = 0.6; p.hr = 75; p.eesLv *= 0.9;
+  var M = measureTruth(p), d = 2.0;
+  ok(M.svLvot > M.sv + 15, 'F1：架空の大動脈弁逆流：流出路を通る量 ' + f(M.svLvot) + ' mL、前に出る量 ' + f(M.sv) + ' mL、逆流量 ' + f(M.arRvol) + ' mL');
+  var inp = { height: 170, weight: 70, sex: 'M', hr: rd(M.hr), sbp: rd(M.sbp), dbp: rd(M.dbp), lvedv: rd(M.edv), lvesv: rd(M.esv), lvotD: d, lvotVti: rd(M.svLvot / (0.785 * d * d), 1), arRvol: rd(M.arRvol) };
+  var dd = P.derive(inp), svI = item(dd, 'sv'), svL = item(dd, 'svLvot');
+  ok(svL && Math.abs(svL.value - M.svLvot) < 1.5, 'F1：流出路の 1 回拍出量は「全体」として別に出す（' + (svL && svL.value) + ' mL）');
+  ok(svI && Math.abs(svI.value - M.sv) < 3 && svI.method.indexOf('流出路の 1 回拍出量 − 大動脈弁逆流の逆流量') >= 0, 'F1：前に出る量は 流出路 − 逆流量（' + (svI && svI.value) + ' 対 本当の ' + f(M.sv) + ' mL）');
+  var r = P.fit(inp), R = r.reproducedAll;
+  ok(r.converged, 'F1：大動脈弁逆流の例が収束する（' + r.iterations + ' 回、' + r.ms + ' ミリ秒）');
+  ok(Math.abs(R.co - M.co) < 0.3 && Math.abs(R.sbp - M.sbp) < 4 && Math.abs(R.dbp - M.dbp) < 4, 'F1：心拍出量（' + f(R.co) + ' 対 ' + f(M.co) + '）と血圧（' + f(R.sbp) + '/' + f(R.dbp) + ' 対 ' + f(M.sbp) + '/' + f(M.dbp) + '）が本当の値に合う');
+  ok(Math.abs(r.params.ar - 0.6) < 0.15, 'F1：大動脈弁逆流のつまみは本当の 0.6 の近く（' + r.params.ar.toFixed(3) + '）で、上限に張り付かない');
+  // 熱希釈法があれば、前に出る量はそちら。逆流量の目安は 容量差 − 熱希釈法
+  var inp2 = JSON.parse(JSON.stringify(inp)); inp2.tdCo = rd(M.co, 2); delete inp2.arRvol; inp2.arGrade = 'moderate';
+  var d2 = P.derive(inp2), rv = item(d2, 'rvolEst');
+  ok(item(d2, 'sv').value === rd(inp2.tdCo * 1000 / inp2.hr, 1) && rv && Math.abs(rv.value - M.arRvol) < 4, 'F1：熱希釈法があれば、逆流量の目安 ＝ 容量差 − 熱希釈法（' + (rv && rv.value) + ' 対 本当の ' + f(M.arRvol) + ' mL）');
+  ok(!hasWarn(d2, '30% 以上違います'), 'F1：大動脈弁逆流があるときは、流出路と熱希釈法の差を「食い違い」と警告しない');
+})();
+
+// F2：測定誤差のある入力でも、重みつきの差の二乗和の最小の近くまで詰める
+(function () {
+  var x = tableA.filter(function (y) { return y.c.id === 'lvsys'; })[0];
+  var inp = makeInputs(x.c, x.p, x.M, 'a');
+  // 固定の誤差（再現できるように乱数は使わない）
+  inp.cvp = rd(inp.cvp + 1.5, 1); inp.pcwp = rd(inp.pcwp - 2, 1); inp.tdCo = rd(inp.tdCo * 1.1, 2);
+  inp.lvedv = rd(inp.lvedv * 0.92); inp.lvesv = rd(inp.lvesv * 1.08); inp.paMean = rd(inp.paMean + 1.5, 1); inp.artSbp += 3;
+  var r = P.fit(inp);
+  timing.push({ id: 'noisy:lvsys', mode: 'n', ms: r.ms, it: r.iterations });
+  // 誤差を足した架空の入力（独立の検証で、固定点の反復だけでは 8 項目が許容幅を外れた例と同じ作り方）
+  var noisy = [
+    { name: '小柄（誤差あり）', inp: { height: 145, weight: 38, sex: 'F', hr: 85, hb: 12, spo2: 97, rhythm: 'sinus', lvedv: 91, lvesv: 34, lvotD: 1.69, lvotVti: 21.7, artSbp: 118, artDbp: 78, artMap: 100, cvp: 3, paSys: 21, paDia: 11, paMean: 14, pcwp: 11, tdCo: 3.7, sao2: 97 } },
+    { name: '徐脈の運動選手（誤差あり）', inp: { height: 180, weight: 75, sex: 'M', hr: 45, hb: 12, spo2: 97, rhythm: 'sinus', lvedv: 132, lvesv: 42, lvotD: 2.12, lvotVti: 25.9, artSbp: 88, artDbp: 46, artMap: 66, cvp: 7, paSys: 21, paDia: 10, paMean: 13, pcwp: 10, tdCo: 4.5, sao2: 97 } }
+  ];
+  noisy.forEach(function (nz) {
+    var rr = P.fit(nz.inp);
+    timing.push({ id: 'noisy:' + nz.name, mode: 'n', ms: rr.ms, it: rr.iterations });
+    var heavy = rr.targets.filter(function (t) { return t.fitted && ['sbp', 'dbp', 'map', 'hr'].indexOf(t.key) >= 0; });
+    ok(heavy.every(function (t) { return t.ok; }), 'F2：' + nz.name + '：重みの大きい血圧・心拍数は許容幅に入る（' + heavy.map(function (t) { return t.key + ' ' + t.target + '→' + t.reproduced; }).join('、') + '）');
+    if (rr.polish) ok(rr.polish.s1 < rr.polish.s0 * 0.5, 'F2：' + nz.name + '：仕上げで差の二乗和が半分未満に下がる（' + rr.polish.s0.toFixed(2) + ' → ' + rr.polish.s1.toFixed(2) + '）');
+    ok(rr.ms < 3000, 'F2：' + nz.name + '：3 秒以内（' + rr.ms + ' ミリ秒）');
+  });
+  var bigOk = r.targets.filter(function (t) { return t.fitted && ['map', 'hr'].indexOf(t.key) >= 0; }).every(function (t) { return t.ok; });
+  ok(bigOk, 'F2：誤差と関係ない重みの大きい項目（平均動脈圧・心拍数）は許容幅に入る');
+  ok(r.ms < 3000, 'F2：誤差のある入力でも 3 秒以内（' + r.ms + ' ミリ秒）');
+  // 独立の測り方で、各パラメータを ±8% 動かしても大きくは良くならない（最小の近くにいる）
+  var base = wscore(r, measureIndep(r.params)), bestAlt = base, which = '';
+  var keys = ['ras', 'cas', 'eesLv', 'stiffLv', 'eesRv', 'rap', 'vu'].filter(function (k) { return k === 'vu' ? r.free.vol : r.free[k]; });
+  keys.forEach(function (k) {
+    [1, -1].forEach(function (sg) {
+      var q = JSON.parse(JSON.stringify(r.params));
+      if (k === 'vu') q.vu += sg * 60; else q[k] *= 1 + sg * 0.08;
+      var sc2 = wscore(r, measureIndep(q));
+      if (sc2 < bestAlt) { bestAlt = sc2; which = k + (sg > 0 ? '+' : '−'); }
+    });
+  });
+  ok(bestAlt > base * 0.8 - 0.05, 'F2：1 つのパラメータを ±8% 動かしても、差の二乗和は 2 割以上は下がらない（' + base.toFixed(2) + '、最良の動かし方 ' + (which || 'なし') + ' で ' + bestAlt.toFixed(2) + '）');
+})();
+
+// F4：肺循環の圧の並びの矛盾
+var d4a = P.derive({ paSys: 40, paDia: 15, pcwp: 22, tdCo: 5, hr: 80 });
+ok(hasWarn(d4a, '肺動脈拡張期圧（15）より高く'), 'F4：楔入圧 ＞ 肺動脈拡張期圧で注意');
+var d4b = P.derive({ paSys: 30, paDia: 18, pcwp: 26, tdCo: 5, hr: 80 });
+ok(hasWarn(d4b, '収縮期と拡張期から計算した平均肺動脈圧（22）以上') && !item(d4b, 'pvr'), 'F4：楔入圧 ≧ 収縮期・拡張期から計算した平均でも警告し、肺血管抵抗は出さない');
+var d4c = P.derive({ cvp: 18, paMean: 15, pcwp: 10, tdCo: 5, hr: 80 });
+ok(hasWarn(d4c, '右房圧（中心静脈圧 18）が平均肺動脈圧（15）以上'), 'F4：右房圧 ≧ 平均肺動脈圧で警告');
+ok(hasWarn(d4c, 'どちらも優先しません'), 'F4：どちらを優先したか（どちらも優先しない）を書く');
+var d4d = P.derive({ paSys: 40, paDia: 16, pcwp: 10, tdCo: 5, hr: 80 });
+ok(item(d4d, 'pvr') && Math.abs(item(d4d, 'pvr').value - ((40 / 3 + 2 * 16 / 3) - 10) / 5) < 0.006, 'F4：平均肺動脈圧が無くても、収縮期と拡張期から計算した平均で肺血管抵抗を出す');
+
+// F6・F7：出典
+var espI = item(d0, 'esp');
+ok(espI.sources.indexOf('long2026') >= 0 && espI.sources.indexOf('chen2001') < 0 && espI.reliabilityWhy.indexOf('シミュレーション') >= 0 && espI.reliabilityWhy.indexOf('−4.01') >= 0,
+  'F6：収縮末期圧の精度の数値の出典は Long 2026（シミュレーションの値）で、ずれと一致限界も書く');
+var refBy = {}; P.references.forEach(function (r) { refBy[r.id] = r; });
+ok(refBy.narang2014.title === 'Inaccuracy of estimated resting oxygen uptake in the clinical setting' && refBy.narang2014.journal.indexOf('129') >= 0, 'F7：Narang 2014 の題名と巻');
+ok(['nibp2026', 'efick2025', 'ppvmeta2024'].every(function (k) { return refBy[k].authors.indexOf('未確認') < 0; }) && String(refBy.dehmer125.year).indexOf('未確認') >= 0 && refBy.chantler2008.level === '二次',
+  'F7：著者名を埋め、Dehmer の年は未確認、Chantler 2008 は二次とする');
+
+// F8：E/e′ の適用外
+var d8a = P.derive({ mitralE: 100, ePrimeLat: 8, mrRvol: 75 });
+var d8b = P.derive({ mitralE: 100, ePrimeLat: 8, mvMeanGrad: 4 });
+var d8c = P.derive({ mitralE: 100, ePrimeLat: 8, mva: 2.5 });
+ok([d8a, d8b, d8c].every(function (dx) { return item(dx, 'lap').warn && I.buildTargets(dx).filter(function (t) { return t.key === 'lap'; })[0].fit === false; }),
+  'F8：逆流量 60 mL 以上の僧帽弁逆流、程度を問わない僧帽弁狭窄（圧較差 4 mmHg、弁口面積だけ）では E/e′ を目標にしない');
+
+// F12：細かな読み取りと文言
+var d12 = P.derive({ cvp: '\u22123', hr: '７０' });
+ok(item(d12, 'rap') && item(d12, 'rap').value === -3 && item(d12, 'hr').value === 70, 'F12：負号（U+2212）と全角の数字を読む');
+ok(hasWarn(P.derive({ vent: 'spont', vt: 500, pplat: 20 }), 'プラトー圧は'), 'F12：自発呼吸でのプラトー圧は、使わなかったことを注意する');
+ok(item(d0, 'eesLv').alternatives[0].method.indexOf('正規化した心室エラスタンス') >= 0, 'F12：単拍法の ENd を日本語で説明する');
+ok(hasWarn(P.derive({ tdCo: 15, hr: 30, lvedv: 200, lvesv: 100 }), 'ありえない組み合わせ'), 'F12：前に出る 1 回拍出量が拡張末期容量より大きいと警告');
+ok(I.rapFromIvc(15, null).text.indexOf('2 つの段階') >= 0, 'F12：径だけのときの幅は、考えられる 2 つの段階の範囲を合わせたものと書く');
 
 // ------------------------------------------------------------------ 表（報告用）
 function row(cells, w) { return '| ' + cells.map(function (c, i) { return pad(c, w[i] || 6); }).join(' | ') + ' |'; }

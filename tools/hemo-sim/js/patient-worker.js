@@ -8,6 +8,11 @@
  *     // 結果     { type:'fit', id, ok:true, result }   失敗 { type:'fit', id, ok:false, error }
  *   };
  *   中止したいときは { type: 'cancel', id } を送る（次の区切りで止まり、ok:false, error:'中止しました' が返る）。
+ *   計算中に新しい fit を送ると、前の依頼は打ち切り、前の id に { type:'fit', id, ok:false, error:'新しい依頼に置き換えました', replaced:true } を返す。
+ *   どの依頼にも、結果か失敗のどちらか 1 つが必ず返る（返事を待ち続けることはない）。
+ *
+ * 結果が「同じ」かどうかは、丸めた値（targets・notes・reproducedAll の数値）で比べること。
+ * params の生の値は、ブラウザの JavaScript エンジンと Node とで最後の桁（1e-15 程度）が違うことがある。
  *
  * Worker が使えない環境では、同じ計算を画面側で小分けに進められる。
  *   const job = Patient.fitJob(inputs, { onProgress });
@@ -43,7 +48,13 @@ self.onmessage = function (ev) {
     if (msg.type === 'fit') {
       var task = { id: id, cancelled: false, job: null };
       task.signal = { aborted: false };
-      if (current) current.signal.aborted = true;
+      if (current) {
+        // 前の依頼を打ち切り、前の id に返事をしてから新しい依頼に移る
+        var old = current;
+        old.signal.aborted = true;
+        current = null;
+        self.postMessage({ type: 'fit', id: old.id, ok: false, error: '新しい依頼に置き換えました', replaced: true });
+      }
       task.job = HemoPatient.fitJob(msg.inputs || {}, {
         signal: task.signal,
         onProgress: function (ratio, text) { self.postMessage({ type: 'progress', id: id, ratio: ratio, text: text }); }
