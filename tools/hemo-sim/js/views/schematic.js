@@ -22,6 +22,13 @@
 
   function fin(v) { return typeof v === 'number' && isFinite(v); }
   function num(v, d) { return fin(v) ? v : (d === undefined ? 0 : d); }
+  /* 流量の札・読み取りの値は、数値の帯と同じ「呼吸 1 周期ぶんの平均」（env.avg → store.avg → store.cycle の qMean）。
+   * どれにも無ければ 1 拍の平均。拍ごとの値だと、換気中は 4 つの札（静脈還流・肺血流・体血流・大動脈）がばらつくため。 */
+  function flowMean(env) {
+    var s = env.store || {}, L = [env.avg, s.avg, s.cycle];
+    for (var i = 0; i < L.length; i++) if (L[i] && L[i].qMean) return L[i].qMean;
+    return (env.beat && env.beat.qMean) || {};
+  }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function nowMs() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
   function reducedMotion() {
@@ -437,7 +444,7 @@
     ctx.strokeStyle = th.line; ctx.lineWidth = lw * 0.8; ctx.stroke();
     ctx.restore();
     hits.push({ kind: 'rect', x: O.x, y: O.y, w: O.w, h: O.h, z: 2, info: function () {
-      var l = [['体血流（1 拍の平均）', beat ? fmt(num(beat.qMean && beat.qMean.sys, NaN) * LPM, 2) + ' L/分' : '—']];
+      var l = [['体血流（平均）', beat ? fmt(num(flowMean(env).sys, NaN) * LPM, 2) + ' L/分' : '—']];
       if (beat && fin(beat.svr)) l.push(['体血管抵抗', fmt(beat.svr, 0) + ' dyn·秒/cm⁵']);
       return { title: '全身の臓器（毛細血管）', lines: l, note: '動脈から静脈へ、抵抗を通って流れます。ここで酸素を渡し、血液は静脈血になります。' };
     } });
@@ -996,7 +1003,7 @@
     var th = env.theme, fs = env.fs, lw = env.lw, nw = env.now, eff = env.effective || {}, beat = env.beat || {};
     // 文字の下限は 11px。入らない札は小さくせずに省く（数値と名前 ＞ 流量 ＞ 補足の順に残す）
     var small = Math.max(MIN_FONT, fs * 0.82), big = Math.max(MIN_FONT, fs * 0.95);
-    var qm = beat.qMean || {};
+    var qm = flowMean(env);
     // 細かさ：2 ＝広い、1 ＝中くらい、0 ＝狭い（名前と主な値だけ）。文字の大きさに対する図の広さで決める
     // （講義向けの表示で文字が大きいときは、同じ広さでも細かさを下げる）
     var fsRef = Math.max(1, small / 11.9);
@@ -1007,7 +1014,32 @@
 
     // 札どうしは横に文字半分ほど空ける（隣の札とつながって 1 つの札に読めないように）
     var gapX = small * 0.6;
+    // 心嚢液で太くなった心膜の輪に掛かるか（札を輪の上に置かない）
+    var ring = heart && heart.peri && heart.peri.thick > 0.5 ? heart.peri : null;
+    function ringHit(r) {
+      if (!ring) return false;
+      var ox = ring.rx + lw * 1.2, oy = ring.ry + lw * 1.2, ix = ring.rx - ring.thick - lw, iy = ring.ry - ring.thick - lw;
+      var inIn = false, inOut = false;
+      for (var a = 0; a <= 8; a++) for (var b2 = 0; b2 <= 3; b2++) {
+        var x = r.x + r.w * a / 8, y = r.y + r.h * b2 / 3;
+        var dO = Math.pow((x - ring.x) / ox, 2) + Math.pow((y - ring.y) / oy, 2);
+        var dI = Math.pow((x - ring.x) / ix, 2) + Math.pow((y - ring.y) / iy, 2);
+        if (dO <= 1 && dI >= 1) return true;      // 輪の帯の中
+        if (dI < 1) inIn = true; else if (dO > 1) inOut = true;
+      }
+      return inIn && inOut;                         // 輪をまたぐ
+    }
+    // 輪の外側の端（その高さでの中心からの横の距離）
+    function ringHalfW(y0, y1) {
+      var m = 0;
+      for (var k = 0; k <= 4; k++) {
+        var y = y0 + (y1 - y0) * k / 4, t = (y - ring.y) / (ring.ry + lw * 1.2);
+        if (Math.abs(t) < 1) m = Math.max(m, (ring.rx + lw * 1.2) * Math.sqrt(1 - t * t));
+      }
+      return m;
+    }
     function overlapsAny(r) {
+      if (ringHit(r)) return true;
       for (var i = 0; i < placed.length; i++) {
         var q = placed[i];
         if (r.x < q.x + q.w + gapX && q.x < r.x + r.w + gapX && r.y < q.y + q.h && q.y < r.y + r.h) return true;
@@ -1093,9 +1125,18 @@
         // 流れ込む管（大静脈・肺静脈）のすぐ下、心房の外側に置く
         var b = a[1];
         var x = a[2] < 0 ? Math.min(b.x0, g.valve.tv.x - g.bw * 0.45) - lw * 3 : Math.max(b.x1, g.valve.mv.x + g.bw * 0.45) + lw * 3;
-        var lines = [{ t: a[0], w: 600, size: big }];
-        if (showLabels) lines.push({ t: (det > 0 ? '平均 ' : '') + fmt(shown(S, 'atr' + a[0], a[3], still), 1) + ' mmHg', c: th.ink2 });
-        block(lines, x, g.avY - g.d0 * 0.62 + g.pwBig * 0.7 + lw, a[2] < 0 ? 'right' : 'left');
+        var nm = { t: a[0], w: 600, size: big }, val = fmt(shown(S, 'atr' + a[0], a[3], still), 1) + ' mmHg';
+        var al = a[2] < 0 ? 'right' : 'left', yA = g.avY - g.d0 * 0.62 + g.pwBig * 0.7 + lw;
+        var L1 = showLabels ? [nm, { t: (det > 0 ? '平均 ' : '') + val, c: th.ink2 }] : [nm];
+        var L2 = showLabels ? [nm, { t: val, c: th.ink2 }] : [nm];
+        // 心膜の輪（心嚢液）に掛かるときは、輪の外 → 短い形 → 名前だけ、の順に試す
+        if (block(L1, x, yA, al, true) != null) return;
+        if (ring) {
+          var hw = ringHalfW(yA - big, yA + small * 2.6), xo = ring.x + a[2] * (hw + lw * 2);
+          if (block(L1, xo, yA, al, true) != null || block(L2, xo, yA, al, true) != null) return;
+        }
+        if (block(L2, x, yA, al, true) != null || block([nm], x, yA, al, true) != null) return;
+        block(L1, x, yA, al);
       });
     }
 
@@ -1106,10 +1147,16 @@
       var pl1 = { t: '心膜の圧 ' + fmt(shown(S, 'pperi', nw.pperi, still), 1) + ' mmHg', c: th.ink, w: 600 };
       var pl2 = num(eff.effusion, 0) > 0 ? { t: '心嚢液 ' + fmt(eff.effusion, 0) + ' mL', c: th.ink2 } : null;
       var px0 = pr.x - pr.rx * 0.74, py0 = pr.y + pr.ry * 0.3, pyB = pr.y + pr.ry + lw;
+      // 輪の外の左（その高さでの輪の外の端にそろえる）
+      var pxO = ring ? pr.x - ringHalfW(py0, py0 + small * 2.6) - lw * 2 : px0;
+      var pl1s = { t: '心膜 ' + fmt(shown(S, 'pperi', nw.pperi, still), 1) + ' mmHg', c: th.ink, w: 600 };
       if (block([pl1, pl2], px0, py0, 'right', true) == null &&
+        block([pl1, pl2], pxO, py0, 'right', true) == null &&
         block([pl1, pl2], pr.x, pyB, 'center', true) == null &&
-        block([pl1], px0, py0, 'right', true) == null &&
-        block([pl1], pr.x, pyB, 'center', true) == null) block([pl1], px0, py0, 'right');
+        block([pl1], pxO, py0, 'right', true) == null &&
+        block([pl1], pr.x, pyB, 'center', true) == null &&
+        block([pl1s], pxO, py0, 'right', true) == null &&
+        block([pl1s], pr.x, pyB, 'center', true) == null) block([pl1], pxO, py0, 'right');
     }
 
     // 水槽の札
@@ -1271,21 +1318,32 @@
       if (hit.key === 'l') vy = hit.y + small * 1.3; else if (hit.key === 'r') vyR = hit.y + small * 1.3; else vyC = hit.y + small * 1.3;
     });
 
-    // 流量（L/分。1 拍の平均）：空いている所にだけ
+    // 流量（L/分。呼吸 1 周期ぶんの平均）：空いている所にだけ。
+    // 補助循環・弁の逆流があるときは、何の流量か（心臓を通る／体への）が分かる名前にする
     if (showLabels) {
       var P = g.paths;
       var fl = [];
+      var asst = !!(g.ecmoPump || g.lvadPump);
+      var regu = (num(eff.ar, 0) > 0.05 || num(eff.mr, 0) > 0.05 || num(eff.tr, 0) > 0.05);
+      // 名前の候補（入らなければ次の短い形。どれも入らなければ札を省く）
+      var nVr = asst ? ['静脈還流（右房へ）', '静脈還流'] : ['静脈還流'];
+      var nAo = asst ? [regu ? '大動脈弁を通る（正味）' : '大動脈弁を通る', '大動脈弁'] : regu ? ['大動脈弁（正味）', '大動脈弁'] : ['大動脈'];
+      var nPul = asst ? ['肺血流（心臓を通る）', '肺血流（心臓）', '肺血流'] : ['肺血流'];
+      var nSys = asst ? ['体血流（体への流量）', '体への流量', '体血流'] : ['体血流'];
+      function nm(list, v) { return list.map(function (n) { return n + ' ' + v + ' L/分'; }); }
       if (det > 0) {
-        if (P.vc) fl.push({ t: '静脈還流 ' + lpm(shown(S, 'qvr', qm.vr, still)) + ' L/分', x: g.vcX + g.pwBig * 0.9 + lw * 2, y: gapY, a: 'left' });
-        if (P.ao) fl.push({ t: '大動脈 ' + lpm(shown(S, 'qav', qm.av, still)) + ' L/分', x: g.aortaX - g.pwBig * 0.9 - lw * 2, y: gapY, a: 'right' });
-        fl.push({ t: '肺血流 ' + lpm(shown(S, 'qpul', qm.pul, still)) + ' L/分', x: g.lung.cx - g.pw * 1.4, y: g.thorax.y + lw * 1.5, a: 'right' });
-        fl.push({ t: '体血流 ' + lpm(shown(S, 'qsys', qm.sys, still)) + ' L/分', x: g.organ.x + g.organ.w / 2, y: g.organ.y - lw * 2 - small * 1.1, a: 'center' });
+        if (P.vc) fl.push({ t: nm(nVr, lpm(shown(S, 'qvr', qm.vr, still))), x: g.vcX + g.pwBig * 0.9 + lw * 2, y: gapY, a: 'left' });
+        if (P.ao) fl.push({ t: nm(nAo, lpm(shown(S, 'qav', qm.av, still))), x: g.aortaX - g.pwBig * 0.9 - lw * 2, y: gapY, a: 'right' });
+        fl.push({ t: nm(nPul, lpm(shown(S, 'qpul', qm.pul, still))), x: g.lung.cx - g.pw * 1.4, y: g.thorax.y + lw * 1.5, a: 'right' });
+        fl.push({ t: nm(nSys, lpm(shown(S, 'qsys', qm.sys, still))), x: g.organ.x + g.organ.w / 2, y: g.organ.y - lw * 2 - small * 1.1, a: 'center' });
       } else {
-        fl.push({ t: '体血流 ' + lpm(shown(S, 'qsys', qm.sys, still)) + ' L/分', x: g.organ.x + g.organ.w / 2, y: g.organ.y + lw, a: 'center' });
+        fl.push({ t: nm(nSys, lpm(shown(S, 'qsys', qm.sys, still))), x: g.organ.x + g.organ.w / 2, y: g.organ.y + lw, a: 'center' });
       }
-      if (g.ecmoPump) fl.push({ t: '補助循環 ' + lpm(shown(S, 'qecmo', qm.ecmo, still)) + ' L/分', x: g.ecmoPump.x + g.ecmoPump.r + lw * 3, y: g.ecmoPump.y - g.pw * 0.6 - small * 1.3, a: 'left' });
-      if (g.lvadPump) fl.push({ t: '左室脱血 ' + lpm(shown(S, 'qlvad', qm.lvad, still)) + ' L/分', x: g.lvadPump.x, y: g.lvadPump.y + g.lvadPump.r + lw * 2, a: 'center' });
-      fl.forEach(function (f) { block([{ t: f.t, c: th.ink, size: small }], f.x, f.y, f.a, true); });
+      if (g.ecmoPump) fl.push({ t: ['補助循環 ' + lpm(shown(S, 'qecmo', qm.ecmo, still)) + ' L/分'], x: g.ecmoPump.x + g.ecmoPump.r + lw * 3, y: g.ecmoPump.y - g.pw * 0.6 - small * 1.3, a: 'left' });
+      if (g.lvadPump) fl.push({ t: ['左室脱血 ' + lpm(shown(S, 'qlvad', qm.lvad, still)) + ' L/分'], x: g.lvadPump.x, y: g.lvadPump.y + g.lvadPump.r + lw * 2, a: 'center' });
+      fl.forEach(function (f) {
+        for (var i = 0; i < f.t.length; i++) if (block([{ t: f.t[i], c: th.ink, size: small }], f.x, f.y, f.a, true) != null) return;
+      });
     }
     // 臓器の名前
     text('全身の臓器', g.organ.x + g.organ.w / 2, g.organ.y + g.organ.h - lw * 2.5, { align: 'center', color: th.ink2, size: small, halo: true, avoid: true });
@@ -1310,8 +1368,10 @@
     if (showTanks) {
       items.push({ t: '負荷血液量（壁を押す分）', s: '負荷血液量', draw: function (x) { sw(x, false); } });
       items.push({ t: '無負荷血液量（底の分）', s: '無負荷血液量', draw: function (x) { sw(x, true); } });
+      // 大動脈内バルーンが入っているときだけ：体動脈の水槽の斜線の帯
+      if (num((env.effective || {}).iabp, 0) > 0) items.push({ t: 'バルーンのぶん', draw: function (x) { swBal(x); } });
     }
-    items.push({ t: still ? '矢印：1 拍の平均の流れ' : '粒子の速さ ∝ 流量', draw: null, opt: true });
+    items.push({ t: still ? '矢印：平均の流れの向き' : '粒子の速さ ∝ 流量', draw: null, opt: true });
     // 入りきらなければ短い言い方に
     var total = 0;
     items.forEach(function (it) { total += (it.draw ? sz * 1.3 : 0) + ctx.measureText(it.t).width + sz * 1.2; });
@@ -1328,6 +1388,17 @@
         ctx.stroke(); ctx.restore();
       }
       ctx.strokeStyle = th.ink3; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y - s / 2 + 0.5, s - 1, s - 1);
+    }
+    function swBal(x) {
+      var s = sz * 0.9;
+      ctx.save();
+      ctx.fillStyle = rgba(th.aux, 0.35); ctx.fillRect(x, y - s / 2, s, s);
+      ctx.beginPath(); ctx.rect(x, y - s / 2, s, s); ctx.clip();
+      ctx.strokeStyle = rgba(th.aux, 0.9); ctx.lineWidth = 1; ctx.beginPath();
+      for (var k = -s; k < s; k += 4) { ctx.moveTo(x + k, y + s / 2); ctx.lineTo(x + k + s, y - s / 2); }
+      ctx.stroke(); ctx.restore();
+      ctx.strokeStyle = th.aux; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x, y - s / 2 + 0.75); ctx.lineTo(x + s, y - s / 2 + 0.75); ctx.stroke();
     }
     for (var i = 0; i < items.length; i++) {
       var it = items[i], wt = ctx.measureText(it.t).width, need = (it.draw ? sz * 1.3 : 0) + wt;
@@ -1373,9 +1444,9 @@
     var P = g.paths, k, d, near = null, nd = Math.max(8, g.pw * 1.6);
     for (k in P) { d = distToTrack(P[k].tr, pos.x, pos.y); if (d < nd) { nd = d; near = k; } }
     if (near) {
-      var p = P[near], qm = env.beat && env.beat.qMean, Qn = env.now && env.now.Q;
+      var p = P[near], qm = flowMean(env), Qn = env.now && env.now.Q;
       return { info: function () {
-        return { title: p.name, lines: [['流量（1 拍の平均）', fmt(num(qm && qm[p.q], NaN) * LPM, 2) + ' L/分'], ['流量（いま）', fmt(num(Qn && Qn[p.q], NaN), 0) + ' mL/秒']] };
+        return { title: p.name, lines: [['流量（平均）', fmt(num(qm && qm[p.q], NaN) * LPM, 2) + ' L/分'], ['流量（いま）', fmt(num(Qn && Qn[p.q], NaN), 0) + ' mL/秒']] };
       } };
     }
     return best;
@@ -1451,7 +1522,8 @@
         + '粒子の速さは流量に比例します。',
       precise: '水槽の水位は 負荷血液量 ÷ コンプライアンス（壁の内外の圧差）で、幅はコンプライアンスの大きさを表します（幅の縮尺は圧縮）。'
         + 'モデルは無負荷血液量を体静脈にまとめて持つので、網掛けは体静脈にだけ描いています。心腔の面積は容量に比例し、壁の太さは活性化を表します。'
-        + '札の数値は 1 拍の平均（心室は拡張末期容量）です。'
+        + '流量の札は数値の帯と同じ呼吸 1 周期ぶんの平均（無呼吸では 1 拍の平均）、圧・容量の札は 1 拍の平均（心室は拡張末期容量）です。'
+        + '落ち着いた状態では、静脈還流・肺血流・体血流・大動脈の 4 つの流量は同じになります。補助循環があるときは、心臓を通る流量と体への流量を名前で分けています。'
     },
     draw: draw,
     // 試験のために内部の状態を読めるようにしておく（読むだけ。画面からは使わない）

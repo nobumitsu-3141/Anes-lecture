@@ -83,6 +83,53 @@
     return m;
   }
 
+  /* 窓を描く図の値は、数値の帯と同じ「呼吸 1 周期ぶんの平均」から読む（env.avg → store.avg → store.cycle の順。
+   * どれにも無い値は、いまの拍の値）。 */
+  function avgOf(env) { var s = env.store || {}; return env.avg || s.avg || s.cycle || null; }
+  function av(A, key, b, bkey) {
+    if (A && fin(A[key])) return A[key];
+    return b && fin(b[bkey || key]) ? b[bkey || key] : NaN;
+  }
+  function rhythmAf(env) {
+    var e = env.effective || {}, pr = env.params || {};
+    return (e.rhythm || pr.rhythm) === 'af' || !!(env.beat && env.beat.rhythm === 'af');
+  }
+  // 呼吸 1 周期の長さ（秒）
+  function breathSeconds(env) {
+    var rr = (env.store && env.store.vent && env.store.vent.rr) || (env.params && env.params.rr) || 12;
+    return rr > 0 ? 60 / rr : 5;
+  }
+  /* 線分が四角に掛かるか（画素の座標。四角は { x, y, w, h }） */
+  function segHitsRect(ax, ay, bx, by, r) {
+    var x0 = r.x, x1 = r.x + r.w, y0 = r.y, y1 = r.y + r.h;
+    if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) return false;
+    if (ax >= x0 && ax <= x1 && ay >= y0 && ay <= y1) return true;
+    if (bx >= x0 && bx <= x1 && by >= y0 && by <= y1) return true;
+    // 線分を四角で切り取る（Liang–Barsky）
+    var dx = bx - ax, dy = by - ay, t0 = 0, t1 = 1, P = [-dx, dx, -dy, dy], Q = [ax - x0, x1 - ax, ay - y0, y1 - ay];
+    for (var i = 0; i < 4; i++) {
+      if (P[i] === 0) { if (Q[i] < 0) return false; continue; }
+      var t = Q[i] / P[i];
+      if (P[i] < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+      else { if (t < t0) return false; if (t < t1) t1 = t; }
+    }
+    return t0 <= t1;
+  }
+  function rectHitsPolys(r, polys) {
+    for (var k = 0; k < polys.length; k++) {
+      var q = polys[k];
+      for (var j = 1; j < q.length; j++) {
+        var a = q[j - 1], c = q[j];
+        if (!a || !c) continue;
+        if (segHitsRect(a[0], a[1], c[0], c[1], r)) return true;
+      }
+    }
+    return false;
+  }
+  function rectsOverlap(a, b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  }
+
   // 見えている時間の窓（秒）。換気中は呼吸 2 周期ぶん（6〜12 秒）
   function windowSeconds(env) {
     var b = env.beat, vent = b && b.vent;
@@ -191,17 +238,19 @@
     yHi = plot.easeTo(st, key + 'hiE', yHi, still(env));
     yLo = plot.easeTo(st, key + 'loE', yLo, still(env));
 
-    // 凡例（拍ごとの値つき）
+    // 凡例（値つき）。窓を描く図なので、数値の帯と同じ「呼吸 1 周期ぶんの平均」の値を出す
+    // （平均に無い値＝心室の最高圧などは、いまの拍の値）
+    var A = avgOf(env);
     function vals(tr) {
       if (!b) return '';
       if (set === SETS.left) {
-        if (tr.key === 'pas') return f0(b.sbp) + '/' + f0(b.dbp) + '（平均 ' + f0(b.map) + '）';
-        if (tr.key === 'plv') return f0(peakOf(b.wave && b.wave.pLv)) + '/' + f0(b.edp);
-        if (tr.key === 'pla') return '平均 ' + f1(b.lap);
+        if (tr.key === 'pas') return f0(av(A, 'sbp', b)) + '/' + f0(av(A, 'dbp', b)) + '（平均 ' + f0(av(A, 'map', b)) + '）';
+        if (tr.key === 'plv') return f0(peakOf(b.wave && b.wave.pLv)) + '/' + f0(av(A, 'edp', b));
+        if (tr.key === 'pla') return '平均 ' + f1(av(A, 'lap', b));
       } else {
-        if (tr.key === 'pap') return f0(b.papSys) + '/' + f0(b.papDia) + '（平均 ' + f0(b.papMean) + '）';
-        if (tr.key === 'prv') return f0(peakOf(b.wave && b.wave.pRv)) + '/' + f0(b.rvEdp);
-        if (tr.key === 'pra') return '平均 ' + f1(b.cvp);
+        if (tr.key === 'pap') return f0(av(A, 'papSys', b)) + '/' + f0(av(A, 'papDia', b)) + '（平均 ' + f0(av(A, 'pap', b, 'papMean')) + '）';
+        if (tr.key === 'prv') return f0(peakOf(b.wave && b.wave.pRv)) + '/' + f0(av(A, 'rvEdp', b));
+        if (tr.key === 'pra') return '平均 ' + f1(av(A, 'rap', b, 'cvp'));
       }
       return '';
     }
@@ -262,52 +311,93 @@
     if (!p) return;
     var stride = Math.max(1, Math.floor(C.idx.length / Math.max(200, (p.x1 - p.x0) * 2.5)));
 
+    // 描いた線を画素の折れ線で覚えておく（注記を線に掛からない所へ置くため）
+    var polys = [];
+    function drawLine(pts, o) {
+      p.line(pts, o);
+      polys.push(pts.map(function (q) { return q ? [p.X(q[0]), p.Y(q[1])] : null; }));
+    }
     p.clip();
     if (zoom && b) {
-      var mean = set === SETS.left ? b.lap : b.cvp;
+      var mean = set === SETS.left ? av(A, 'lap', b) : av(A, 'rap', b, 'cvp');
       if (fin(mean)) p.rule('y', mean, { color: th[set === SETS.left ? 'la' : 'ra'], lw: 1, dash: [2, 4] });
     }
-    if (showPit) p.line(series(env, C, 'pit', 1, stride), { color: th.air, lw: env.lw * 0.9, dash: [5, 3] });
+    if (showPit) drawLine(series(env, C, 'pit', 1, stride), { color: th.air, lw: env.lw * 0.9, dash: [5, 3] });
 
-    // 脈圧の呼吸性変動（換気中、拡大していないとき）
-    var beats = [], ppMax = null, ppMin = null;
+    /* 呼吸に伴う拍ごとの変化（換気中、拡大していないとき）
+     *   陽圧換気・心房細動：脈圧が最大と最小の拍に括弧（脈圧変動）
+     *   自発呼吸（洞調律）：呼吸 1 周期の中で収縮期血圧が最大と最小の拍に印（吸気での収縮期血圧の低下＝奇脈を読む） */
+    var beats = [], mk = [];
+    var sbpMode = vent && b.vent === 'spont' && !rhythmAf(env);
+    var sbpDrop = NaN, sMax = null, sMin = null;
     if (vent && !zoom) {
       beats = beatsOf(env, C, set.artKey, set.ventKey);
       if (beats.length >= 3) {
-        p.line(beats.map(function (q) { return [q.t, q.sbp]; }), { color: th.aux, lw: 1, dash: [1.5, 3] });
-        p.line(beats.map(function (q) { return [q.t, q.dbp]; }), { color: th.aux, lw: 1, dash: [1.5, 3] });
-        beats.forEach(function (q) {
-          if (!ppMax || q.pp > ppMax.pp) ppMax = q;
-          if (!ppMin || q.pp < ppMin.pp) ppMin = q;
-        });
+        drawLine(beats.map(function (q) { return [q.t, q.sbp]; }), { color: th.aux, lw: 1, dash: [1.5, 3] });
+        drawLine(beats.map(function (q) { return [q.t, q.dbp]; }), { color: th.aux, lw: 1, dash: [1.5, 3] });
+        if (sbpMode) {
+          // 直近の呼吸 1 周期（60 ÷ 呼吸数 秒）に収縮期の山がある拍
+          var tb = breathSeconds(env), last = beats.filter(function (q) { return q.t >= -tb; });
+          if (last.length >= 2) {
+            last.forEach(function (q) {
+              if (!sMax || q.sbp > sMax.sbp) sMax = q;
+              if (!sMin || q.sbp < sMin.sbp) sMin = q;
+            });
+            sbpDrop = sMax.sbp - sMin.sbp;
+          }
+        } else {
+          var ppMax = null, ppMin = null;
+          beats.forEach(function (q) {
+            if (!ppMax || q.pp > ppMax.pp) ppMax = q;
+            if (!ppMin || q.pp < ppMin.pp) ppMin = q;
+          });
+          if (ppMax && ppMin && ppMax !== ppMin && ppMax.pp - ppMin.pp > 0.5) {
+            mk.push({ q: ppMax, kind: 'pp', text: (tiny ? '最大 ' : '脈圧 最大 ') + f0(ppMax.pp) });
+            mk.push({ q: ppMin, kind: 'pp', text: '最小 ' + f0(ppMin.pp) });
+          }
+        }
       }
+    }
+    if (sbpMode && sMax && sMin && sMax !== sMin && sbpDrop > 0.5) {
+      // 値は左上の札に出すので、印の名前は短く
+      mk.push({ q: sMax, kind: 'sbp', text: tiny ? '最大' : '収縮期 最大' });
+      mk.push({ q: sMin, kind: 'sbp', text: tiny ? '最小' : '収縮期 最小' });
     }
 
     // 心房 → 心室 → 動脈の順に描く（太い動脈の線を上に）
     var order = [2, 1, 0];
     order.forEach(function (k2) {
       var t = set.traces[k2];
-      p.line(series(env, C, t.key, 1, stride), { color: th[t.color], lw: env.lw * t.lw });
+      drawLine(series(env, C, t.key, 1, stride), { color: th[t.color], lw: env.lw * t.lw });
     });
 
-    // 最大・最小の脈圧の括弧
-    function bracket(q, text) {
-      var x = p.X(q.t), ya = p.Y(q.sbp), yb = p.Y(q.dbp), cap = env.fs * 0.35, c2 = p.ctx;
+    // 括弧（脈圧：収縮期〜拡張期。収縮期血圧：その拍の収縮期の山に横の印）
+    var cap = env.fs * 0.35;
+    function bracket(m) {
+      var q = m.q, x = p.X(q.t), ya = p.Y(q.sbp), yb = p.Y(q.dbp), c2 = p.ctx;
       c2.save();
       c2.strokeStyle = th.ink2; c2.lineWidth = 1;
       c2.beginPath();
-      c2.moveTo(x - cap, ya); c2.lineTo(x + cap, ya);
-      c2.moveTo(x, ya); c2.lineTo(x, yb);
-      c2.moveTo(x - cap, yb); c2.lineTo(x + cap, yb);
+      if (m.kind === 'pp') {
+        c2.moveTo(x - cap, ya); c2.lineTo(x + cap, ya);
+        c2.moveTo(x, ya); c2.lineTo(x, yb);
+        c2.moveTo(x - cap, yb); c2.lineTo(x + cap, yb);
+      } else {
+        c2.lineWidth = 1.5;
+        c2.moveTo(x - cap * 1.6, ya); c2.lineTo(x + cap * 1.6, ya);
+        c2.moveTo(x, ya); c2.lineTo(x, ya - cap * 1.2);
+      }
       c2.stroke();
       c2.restore();
-      return text;
     }
-    var bl = [];
-    if (ppMax && ppMin && ppMax !== ppMin && ppMax.pp - ppMin.pp > 0.5) {
-      bl.push([ppMax, (tiny ? '最大 ' : '脈圧 最大 ') + f0(ppMax.pp)]);
-      bl.push([ppMin, '最小 ' + f0(ppMin.pp)]);
-      bl.forEach(function (x) { bracket(x[0]); });
+    mk.forEach(bracket);
+    if (mk.length === 2 && mk[0].kind === 'sbp') {
+      // 最大の山の高さから最小の拍まで細い点線を引き、最小の拍で差の縦線を引く（下がった幅が見えるように）
+      var xA = p.X(mk[0].q.t), xB = p.X(mk[1].q.t), yA = p.Y(mk[0].q.sbp), yB = p.Y(mk[1].q.sbp), c3 = p.ctx;
+      c3.save(); c3.strokeStyle = th.ink2; c3.lineWidth = 1; c3.setLineDash([2, 3]);
+      c3.beginPath(); c3.moveTo(xA, yA); c3.lineTo(xB, yA); c3.stroke();
+      c3.setLineDash([]); c3.beginPath(); c3.moveTo(xB, yA); c3.lineTo(xB, yB); c3.stroke();
+      c3.restore();
     }
 
     // 拡大していないときに右端の外へ出る線の名前の位置（右端の値）
@@ -323,37 +413,93 @@
     p.unclip();
     p.endLabels(ends, { inside: !outside, size: lf });
 
-    // 脈圧変動の札（左上）。読めるとき（陽圧換気・洞調律・拍が足りる）だけ「脈圧変動」と呼ぶ。
-    // 読めないとき（自発呼吸・心房細動など）は「呼吸に伴う脈圧の揺れ」とし、すぐ下に理由を添える。無呼吸では出さない。
-    var ppvBottom = null;
-    if (bl.length && !isApnea(b, env.store)) {
-      var pv = ppvState(b, env.store);
-      if (fin(pv.value)) {
-        var head = pv.valid
-          ? '脈圧変動 ' + pv.value.toFixed(0) + (tiny ? '%' : '%（呼吸 1 周期の最大と最小の差 ÷ 平均）')
-          : '呼吸に伴う脈圧の揺れ ' + pv.value.toFixed(0) + '%';
-        p.note(-seconds, yHi, head, { color: th.ink2, size: env.fs * 0.78, box: true, anchor: 'below' });
-        var r1 = p.lastNote;
-        if (r1) {
-          ppvBottom = r1.y + r1.h;
-          if (!pv.valid) {
-            // 1 行目の左端にそろえ、すぐ下に置く（note の 'right' は、点の右に文字の左端を置き、縦は点が文字の中央）
-            var zs = plot.fz(env.fs * 0.7), wt = whyShort(pv.why);
-            ctx.save(); ctx.font = zs + 'px ' + plot.FONT_UI;
-            if (ctx.measureText(wt).width > p.x1 - p.x0 - zs) wt = '脈圧変動としては読めません';     // 幅に入らなければ理由の頭を省く
-            ctx.restore();
-            p.note(p.invX(r1.x + zs * 0.3), p.invY(ppvBottom + zs * 0.805), wt, { color: th.ink2, size: zs, box: true, anchor: 'right', offset: 0 });
-            if (p.lastNote) ppvBottom = p.lastNote.y + p.lastNote.h;
-          }
+    /* 左上の札。
+     *   陽圧換気で読めるとき：「脈圧変動 ○%」
+     *   自発呼吸（洞調律）：「吸気での収縮期血圧の低下 ○ mmHg」＋「奇脈の目安は 10 mmHg を超える低下。…」
+     *   そのほか読めないとき（心房細動など）：「呼吸に伴う脈圧の揺れ ○%」＋理由。無呼吸では出さない。 */
+    var ppvBottom = null, taken = [];
+    function twoLines(head, sub, subShort, headShort) {
+      if (headShort) {
+        // 1 行目が幅に入らなければ短い形に
+        ctx.save(); ctx.font = plot.fz(env.fs * 0.78) + 'px ' + plot.FONT_UI;
+        if (ctx.measureText(head).width > p.x1 - p.x0 - env.fs) head = headShort;
+        ctx.restore();
+      }
+      p.note(-seconds, yHi, head, { color: th.ink2, size: env.fs * 0.78, box: true, anchor: 'below' });
+      var r1 = p.lastNote;
+      if (!r1) return;
+      taken.push(r1);
+      ppvBottom = r1.y + r1.h;
+      if (!sub) return;
+      // 1 行目の左端にそろえ、すぐ下に置く（note の 'right' は、点の右に文字の左端を置き、縦は点が文字の中央）
+      var zs = plot.fz(env.fs * 0.7), wt = sub;
+      ctx.save(); ctx.font = zs + 'px ' + plot.FONT_UI;
+      if (ctx.measureText(wt).width > p.x1 - p.x0 - zs) wt = subShort;     // 幅に入らなければ後半を省く
+      var fits = ctx.measureText(wt).width <= p.x1 - p.x0 - zs;
+      ctx.restore();
+      if (!fits) return;
+      p.note(p.invX(r1.x + zs * 0.3), p.invY(ppvBottom + zs * 0.805), wt, { color: th.ink2, size: zs, box: true, anchor: 'right', offset: 0 });
+      if (p.lastNote) { taken.push(p.lastNote); ppvBottom = p.lastNote.y + p.lastNote.h; }
+    }
+    if (mk.length && !isApnea(b, env.store)) {
+      if (sbpMode) {
+        // 表示は整数。差は、出している最大と最小の整数の差（札の中の数字どうしが合うように）
+        var sx = Math.round(sMax.sbp), sn = Math.round(sMin.sbp), d0 = sx - sn, over = d0 > 10;
+        var hd = '吸気での収縮期血圧の低下 ' + d0 + ' mmHg' + (over ? '（目安を超えています）' : '');
+        twoLines(hd + '　最大 ' + sx + ' − 最小 ' + sn, '奇脈の目安は 10 mmHg を超える低下。自発呼吸のため、脈圧変動としては読めません',
+          '奇脈の目安は 10 mmHg を超える低下', hd);
+      } else {
+        var pv = ppvState(b, env.store);
+        if (fin(pv.value)) {
+          if (pv.valid) twoLines('脈圧変動 ' + pv.value.toFixed(0) + (tiny ? '%' : '%（呼吸 1 周期の最大と最小の差 ÷ 平均）'), null);
+          else twoLines('呼吸に伴う脈圧の揺れ ' + pv.value.toFixed(0) + '%', whyShort(pv.why), '脈圧変動としては読めません');
         }
       }
     }
-    // 括弧の名前（脈圧の最大・最小）は脈圧変動の札のあとに置き、重なるなら省く
-    bl.forEach(function (x) {
-      p.note(x[0].t, x[0].sbp, x[1], { color: th.ink2, size: env.fs * 0.78, box: true, anchor: ['above', 'right', 'left'], optional: true });
-    });
+    /* 括弧の名前は線より後に、線にも札にも掛からない所へ置く。
+     * 括弧の真上（図の上の余白の側）を下から順に探し、無ければ括弧の左右・括弧の下を探す。置けなければ省く
+     * （値は左上の札にある）。 */
+    (function () {
+      var zs = plot.fz(env.fs * 0.78), padX = zs * 0.3, hh = zs * 1.25 + zs * 0.36, step = 2;
+      ctx.save(); ctx.font = zs + 'px ' + plot.FONT_UI;
+      mk.forEach(function (m) {
+        var tw = ctx.measureText(m.text).width + padX * 2;
+        var x = p.X(m.q.t), yTop = p.Y(m.q.sbp) - (m.kind === 'sbp' ? cap * 1.4 : 2), yBot = p.Y(m.q.dbp) + 2;
+        // 横の候補：括弧の真上（中央）→ 括弧に掛かる範囲で左右へずらす → 括弧の外の左右
+        var xs = [x - tw / 2], dk;
+        for (dk = 1; dk <= 4; dk++) { xs.push(x - tw / 2 + tw * dk / 9); xs.push(x - tw / 2 - tw * dk / 9); }
+        xs.push(x - tw - cap * 1.8, x + cap * 1.8);
+        var found = null;
+        function ok(r) {
+          if (r.x < p.x0 + 1 || r.x + r.w > p.x1 - 1 || r.y < p.y1 + 1 || r.y + r.h > p.y0 - 1) return false;
+          for (var i = 0; i < taken.length; i++) if (rectsOverlap(r, taken[i])) return false;
+          var g = { x: r.x - 1.5, y: r.y - 1.5, w: r.w + 3, h: r.h + 3 };
+          return !rectHitsPolys(g, polys);
+        }
+        // 上へ（括弧の真上から図の上端まで。近い高さを先に）
+        for (var y = yTop - hh; y >= p.y1 + 1 && !found; y -= step) {
+          for (var k = 0; k < xs.length && !found; k++) {
+            var r = { x: xs[k], y: y, w: tw, h: hh };
+            if (ok(r)) found = r;
+          }
+        }
+        // 下へ（括弧の下から図の下端まで。脈圧の括弧だけ）
+        if (!found && m.kind === 'pp') {
+          for (var y2 = yBot; y2 + hh <= p.y0 - 1 && !found; y2 += step) {
+            var r2 = { x: xs[0], y: y2, w: tw, h: hh };
+            if (ok(r2)) found = r2;
+          }
+        }
+        if (!found) return;
+        taken.push(found); p.avoid(found);
+        ctx.globalAlpha = 0.9; ctx.fillStyle = th.paper; ctx.fillRect(found.x, found.y, found.w, found.h); ctx.globalAlpha = 1;
+        ctx.fillStyle = th.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillText(m.text, found.x + padX, found.y + zs * 0.18);
+      });
+      ctx.restore();
+    })();
     if (zoom && b) {
-      var m2 = set === SETS.left ? b.lap : b.cvp;
+      var m2 = set === SETS.left ? av(A, 'lap', b) : av(A, 'rap', b, 'cvp');
       if (fin(m2)) p.note(-seconds * 0.98, m2, (set === SETS.left ? '左房圧' : '右房圧') + 'の平均 ' + m2.toFixed(1),
         { color: th.ink2, size: env.fs * 0.78, box: true, anchor: ['above', 'below'] });
     }
@@ -404,10 +550,27 @@
     var itHi = plot.easeTo(st, 'itHiE', Math.max(2, Math.ceil(((fin(tmx) ? tmx : 0) + 1.5) / 2) * 2), still(env));
     var itLo = plot.easeTo(st, 'itLoE', Math.min(-4, Math.floor(((fin(tmn) ? tmn : -2) - 1.5) / 2) * 2), still(env));
 
-    var H = env.h, gap = env.fs * 0.4, hTop = Math.round((H - gap) * 0.54), hBot = H - gap - hTop;
+    /* 人工呼吸器の圧（気道内圧の段と、最高・プラトー・呼気終末陽圧の箱）は陽圧換気のときだけ。
+     * 自発呼吸・無呼吸では、上に 1 行の知らせを出し、胸腔内圧の段を大きく描く。 */
+    var ppvMode = !!(b && b.vent === 'ppv');
+    var H = env.h, gap = env.fs * 0.4, hTop, hBot, msgF = plot.fz(env.fs * 0.9);
+    if (ppvMode) { hTop = Math.round((H - gap) * 0.54); hBot = H - gap - hTop; }
+    else { hTop = Math.round(msgF * 1.9); gap = 0; hBot = H - hTop; }
     var out = {};
-    // 上の段：気道内圧（cmH₂O）
-    var p1 = plot.plot(ctx, {
+    if (!ppvMode) {
+      var msg = b && b.vent === 'spont' ? '自発呼吸（気道は大気圧。人工呼吸器の圧はありません）' : '換気なし';
+      ctx.save();
+      ctx.font = '600 ' + msgF + 'px ' + plot.FONT_UI;
+      // 入らなければ括弧の中を短くし、それでも入らなければ括弧を省く（文字は小さくしない）
+      if (ctx.measureText(msg).width > env.w - env.fs * 2 && b && b.vent === 'spont') msg = '自発呼吸（人工呼吸器の圧はありません）';
+      if (ctx.measureText(msg).width > env.w - env.fs * 2 && b && b.vent === 'spont') msg = '自発呼吸';
+      msg = plot.fitText(ctx, msg, env.w - env.fs * 2);
+      ctx.fillStyle = th.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(msg, env.fs * 0.8, hTop / 2);
+      ctx.restore();
+    }
+    // 上の段：気道内圧（cmH₂O）。陽圧換気のときだけ
+    var p1 = !ppvMode ? null : plot.plot(ctx, {
       w: env.w, h: hTop, theme: th, fs: env.fs, lw: env.lw,
       x: { min: -seconds, max: 0 },
       y: { min: awLo, max: awHi, label: 'cmH₂O', short: 'cmH₂O' },
@@ -467,8 +630,9 @@
       p2.done();
     }
     ctx.restore();
-    // 読み取った値（上の段の上に）
-    if (p1 && (out.r1 || out.r2)) {
+    // 読み取った値（上の段の上に。上の段が無いときは胸腔内圧の段の上に）
+    var pr = p1 || p2, prDy = p1 ? 0 : hTop + gap;
+    if (pr && (out.r1 || out.r2)) {
       var r = out.r1 || out.r2;
       var tx = [];
       if (out.r1) tx.push(out.r1.txt[0] + ' cmH₂O');
@@ -477,7 +641,7 @@
       var f = plot.fz(env.fs * 0.8);
       ctx.font = f + 'px ' + plot.FONT_UI;
       var s = r.tv.toFixed(2) + ' 秒　' + tx.join('　'), tw = ctx.measureText(s).width;
-      var x = Math.max(p1.x0 + 4, Math.min(p1.x1 - tw - f, p1.X(r.tv) + f * 0.6)), y = p1.y1 + 4;
+      var x = Math.max(pr.x0 + 4, Math.min(pr.x1 - tw - f, pr.X(r.tv) + f * 0.6)), y = pr.y1 + prDy + 4;
       ctx.globalAlpha = 0.95; ctx.fillStyle = th.paper; ctx.fillRect(x - f * 0.3, y, tw + f * 0.6, f * 1.5); ctx.globalAlpha = 1;
       ctx.fillStyle = th.ink; ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.fillText(s, x, y + f * 0.2);
       ctx.restore();
@@ -506,7 +670,8 @@
       var b = env.beat, v = env.store && env.store.vent;
       if (!b) return '';
       if (env.opts.side === 'air') {
-        if (!v || b.vent === 'none') return '呼吸。いまは無呼吸で、気道内圧は動いていません';
+        if (!v || b.vent === 'none') return '呼吸。いまは換気なし（無呼吸）で、気道内圧は動いていません';
+        if (b.vent === 'spont') return '呼吸。自発呼吸で、気道は大気圧です（人工呼吸器の圧はありません）。胸腔内圧の段だけを描いています';
         return '呼吸。最高気道内圧 ' + f1(v.peak) + '、プラトー圧 ' + f1(v.plateau)
           + '、内因性の呼気終末陽圧 ' + f1(v.peepI) + ' cmH₂O';
       }

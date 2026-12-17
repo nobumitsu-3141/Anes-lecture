@@ -21,6 +21,8 @@
 //   3. 症例の段 ＝ apply.preset（あれば 1. と同じ）→ apply.set → apply.interventions → apply.bolus → apply.o2 の順に重ねる。
 //   4. 1 回ぶんの介入 ＝ apply.add（足す）→ apply.set（その値にする）→ apply.min・apply.max（止める）
 //      → つまみの範囲（knobs.js の min・max）で止める。酸素の入力は apply.o2 と、介入の直下の o2 の両方を見る。
+//      apply.plasma が真なら「血球を含まない液の出入り」とみなし、全血液量（tbv）が変わったぶん、
+//      ヘモグロビン濃度を逆比例で変える（輸液で薄まり、利尿で濃くなる。赤血球の量は変わらない）。
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -140,11 +142,17 @@
     if (!it) throw new Error('介入が見つからない: ' + id);
     var ap = it.apply || {}, lim = knobLimits(content), k, touched = {};
     function cur(key) { return st.params[key] !== undefined ? st.params[key] : (defaults || {})[key]; }
+    var tbvBefore = cur('tbv');                  // 足し引きの前の全血液量（apply.plasma で使う）
     for (k in (ap.add || {})) { st.params[k] = cur(k) + ap.add[k]; touched[k] = 1; }
     for (k in (ap.set || {})) { st.params[k] = ap.set[k]; touched[k] = 1; }
     for (k in (ap.min || {})) if (fin(cur(k)) && cur(k) < ap.min[k]) { st.params[k] = ap.min[k]; touched[k] = 1; }
     for (k in (ap.max || {})) if (fin(cur(k)) && cur(k) > ap.max[k]) { st.params[k] = ap.max[k]; touched[k] = 1; }
     for (k in touched) if (lim[k] && fin(st.params[k])) st.params[k] = clamp(st.params[k], lim[k][0], lim[k][1]);
+    // 血球を含まない液の出入り（輸液・利尿）：全血液量が変わったぶん、ヘモグロビン濃度が逆比例で変わる
+    // （赤血球の量は変わらない。入れた液は全部血管内に残る、というモデルの仮定）
+    if (ap.plasma && touched.tbv && fin(tbvBefore) && tbvBefore > 0 && fin(st.params.tbv) && st.params.tbv > 0 && fin(st.o2.hb)) {
+      st.o2.hb = clamp(st.o2.hb * tbvBefore / st.params.tbv, O2_LIMITS.hb[0], O2_LIMITS.hb[1]);
+    }
     applyO2(st, ap.o2);
     applyO2(st, it.o2);
     st.counts[it.id] = (st.counts[it.id] || 0) + 1;
