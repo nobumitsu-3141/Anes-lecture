@@ -37,6 +37,7 @@
     forceJob: false,     // 自動テスト用：別スレッドを使わない
     result: null,
     resultInputsKey: '',
+    appliedState: null,            // 「この状態で始める」で当てたときの「いまの状態」（U5 の判定に使う）
     sample: null,
     lastMode: null
   };
@@ -552,11 +553,14 @@
     S.lastMode = run.mode;
     showRunning(false);
     S.result = res;
+    S.appliedState = null;          // まだ当てていない（U5 の 1 行を出す）
     S.resultKey = run.key;
     S.resultWall = now() - run.t0;
     renderResult();
+    syncNotCurrent();
     reveal($('ptResult'));
-    toast(res.converged ? '合わせ込みが終わりました。' : '合わせ込みが終わりました（許容幅に入らない項目があります）。');
+    var vd = verdictOf(res);
+    toast(vd.kind === 'ok' ? '合わせ込みが終わりました。' : '合わせ込みが終わりました（' + vd.text + '）。');
   }
 
   /* 結果が見える所まで、操作の欄だけを送る（scrollIntoView は画面全体の入れ物まで動かしてしまうので使わない）。
@@ -608,6 +612,22 @@
     box.classList.toggle('stale', stale);
     var n = $('ptStale');
     if (n) n.hidden = !stale;
+    syncNotCurrent();
+  }
+
+  /* いまの画面が「この結果を当てた状態」かどうか（U5）。
+   * 「この状態で始める」で当てたときの「いまの状態」を控えておき、いまの状態と比べる。
+   * 病態を当てた・基準に戻した・つまみを動かしたあとは合わなくなるので、結果の見出しの下に 1 行出す。 */
+  function plainState() {
+    try { return JSON.stringify(engine().state()); } catch (e) { return null; }
+  }
+  function isCurrent() {
+    return !!(S.appliedState && plainState() === S.appliedState);
+  }
+  function syncNotCurrent() {
+    var n = $('ptNotCurrent');
+    if (!n) return;
+    n.hidden = !S.result || isCurrent();
   }
 
   function clearResult() {
@@ -616,17 +636,44 @@
     if (box) { clear(box); box.classList.remove('stale'); }
   }
 
+  /* 行の判定：'ok'・'ng'・'split'（動脈ラインの収縮期・拡張期への振り分けの違い）・'ref'（比較のみ。合否を付けない）。
+   * 計算の側が status を付ける。古い結果（status が無い）は ok と fitted から決める */
+  function rowStatus(t) {
+    if (t.status) return t.status;
+    return t.fitted === false ? 'ref' : t.ok ? 'ok' : 'ng';
+  }
+  // 判定の行。計算の側の verdict を使う（無ければ converged から）
+  function verdictOf(res) {
+    if (res.verdict) return res.verdict;
+    var fitted = (res.targets || []).filter(function (t) { return t.fitted !== false && !t.assumed; });
+    var asm = (res.targets || []).filter(function (t) { return t.fitted !== false && t.assumed; });
+    return { kind: res.converged ? 'ok' : 'ng', text: res.converged ? '許容幅に入りました' : '許容幅に入らない項目があります',
+      nOk: fitted.filter(function (t) { return t.ok; }).length, n: fitted.length, nSplit: 0,
+      nAsmOk: asm.filter(function (t) { return t.ok; }).length, nAsm: asm.length };
+  }
+  var MARK_TEXT = { ref: '参考', split: '振り分けの違い' };
+  var MARK_TITLE = {
+    ok: '許容幅の中', ng: '許容幅の外',
+    ref: '比較のみ（合わせ込みには使っていないので、合否を付けない）',
+    split: '振り分けの違い：平均と脈圧は合っていて、収縮期・拡張期への振り分けがモデルの波形の形で決まるため合わない（モデルの限界）'
+  };
   function okMark(t) {
-    var s = el('span', 'okmark ' + (t.fitted === false ? 'cmp' : t.ok ? 'ok' : 'ng'));
+    var stt = rowStatus(t);
+    if (MARK_TEXT[stt]) {
+      var tx = el('span', 'okmark-text ' + stt, MARK_TEXT[stt]);
+      tx.title = MARK_TITLE[stt];
+      return tx;
+    }
+    var s = el('span', 'okmark ' + (stt === 'ok' ? 'ok' : 'ng'));
     var svg = u.svg('svg');
     svg.setAttribute('viewBox', '0 0 16 16');
     svg.setAttribute('aria-hidden', 'true');
     var p = u.svg('path');
-    p.setAttribute('d', t.fitted === false ? 'M4 8h8' : t.ok ? 'M3.5 8.5l3 3 6-7' : 'M4.5 4.5l7 7M11.5 4.5l-7 7');
+    p.setAttribute('d', stt === 'ok' ? 'M3.5 8.5l3 3 6-7' : 'M4.5 4.5l7 7M11.5 4.5l-7 7');
     svg.appendChild(p);
     s.appendChild(svg);
-    s.appendChild(el('span', 'sr-only', t.fitted === false ? '比較のみ' : t.ok ? '許容幅の中' : '許容幅の外'));
-    s.title = t.fitted === false ? '比較のみ（合わせ込みには使っていない）' : t.ok ? '許容幅の中' : '許容幅の外';
+    s.appendChild(el('span', 'sr-only', MARK_TITLE[stt]));
+    s.title = MARK_TITLE[stt];
     return s;
   }
 
@@ -637,13 +684,14 @@
     return fmt(t.target);
   }
   function tolText(t) {
-    if (!fin(t.tolerance)) return '—';
-    if (t.range && fin(t.rangeLo) && fin(t.rangeHi)) return fmt(t.rangeLo) + '〜' + fmt(t.rangeHi) + ' ±' + fmt(t.tolerance);
+    // 比較のみの行は合否を付けないので許容も出さない。範囲つきの行は範囲そのものが許容（第 5 回の修正 M6）
+    if (rowStatus(t) === 'ref' || !fin(t.tolerance)) return '—';
+    if (t.range && fin(t.rangeLo) && fin(t.rangeHi)) return fmt(t.rangeLo) + '〜' + fmt(t.rangeHi);
     return '±' + fmt(t.tolerance);
   }
   function diffText(t) {
-    // 範囲つきの目標は、範囲の外に出た分だけを差として出す
-    if (t.range && fin(t.outside)) return t.outside === 0 ? '範囲の中' : (t.outside > 0 ? '+' : '') + fmt(t.outside);
+    // 範囲つきの目標は、範囲の外に出た分だけを差として出す（わずかでも外なら「範囲の外」）
+    if (t.range && fin(t.outside)) return t.outside === 0 ? '範囲の中' : '範囲の外（' + (t.outside > 0 ? '+' : '') + fmt(t.outside) + '）';
     if (!fin(t.target)) return '—';
     var d = fin(t.diff) ? t.diff : (fin(t.reproduced) && fin(t.target) ? t.reproduced - t.target : NaN);
     if (!fin(d)) return '—';
@@ -678,7 +726,8 @@
         tb.appendChild(gr);
       }
       list.forEach(function (t) {
-        var tr = el('tr', (t.fitted === false ? 'cmp' : t.ok ? 'ok' : 'ng') + (t.assumed ? ' assumed' : '') + (t.range ? ' ranged' : ''));
+        var stt = rowStatus(t);
+        var tr = el('tr', (stt === 'ref' ? 'cmp' : stt) + (t.assumed ? ' assumed' : '') + (t.range ? ' ranged' : '') + (t.derivedRow ? ' derived' : ''));
         var name = el('th', 'name');
         name.scope = 'row';
         name.appendChild(el('span', null, t.label || t.key));
@@ -690,7 +739,7 @@
         tr.appendChild(el('td', 'num strong', fin(t.reproduced) ? fmt(t.reproduced) : '—'));
         tr.appendChild(el('td', 'num diff', diffText(t)));
         if (big) tr.appendChild(el('td', 'num tol', tolText(t)));
-        var tdm = el('td', 'mark');
+        var tdm = el('td', 'mark' + (MARK_TEXT[stt] ? ' mark-text' : ''));
         tdm.appendChild(okMark(t));
         tr.appendChild(tdm);
         tb.appendChild(tr);
@@ -711,13 +760,12 @@
   }
 
   function statusLine(res) {
-    var line = el('div', 'fit-status ' + (res.converged ? 'ok' : 'ng'));
-    var fitted = (res.targets || []).filter(function (t) { return t.fitted !== false && !t.assumed; });
-    var asm = (res.targets || []).filter(function (t) { return t.fitted !== false && t.assumed; });
-    var nOk = fitted.filter(function (t) { return t.ok; }).length;
-    line.appendChild(el('strong', 'fit-verdict', res.converged ? '許容幅に入りました' : '許容幅に入らない項目があります'));
+    var vd = verdictOf(res);
+    // 色：合った・振り分けの違いだけ＝ok、仮定の範囲の外・範囲の端＝note、合わない項目＝ng
+    var line = el('div', 'fit-status ' + (vd.kind === 'ok' || vd.kind === 'split' ? 'ok' : vd.kind === 'ng' ? 'ng' : 'note'));
+    line.appendChild(el('strong', 'fit-verdict', vd.text));
     var meta = el('span', 'fit-meta');
-    meta.appendChild(el('span', null, '合った項目 ' + nOk + ' / ' + fitted.length + (asm.length ? '（仮定の目標 ' + asm.filter(function (t) { return t.ok; }).length + ' / ' + asm.length + ' は別）' : '')));
+    meta.appendChild(el('span', null, '合った項目 ' + vd.nOk + ' / ' + vd.n + (vd.nSplit ? '、振り分けの違い ' + vd.nSplit : '') + (vd.nAsm ? '（仮定の目標 ' + vd.nAsmOk + ' / ' + vd.nAsm + ' は別）' : '')));
     meta.appendChild(el('span', null, '所要時間 ' + ((S.resultWall || res.ms || 0) / 1000).toFixed(1) + ' 秒'));
     if (fin(res.iterations)) meta.appendChild(el('span', null, '反復 ' + res.iterations + ' 回'));
     meta.appendChild(el('span', null, S.lastMode === 'worker' ? '別スレッドで計算' : '画面側で計算'));
@@ -741,6 +789,11 @@
     stale.textContent = '入力が変わりました。この結果は前の入力のものです。もう一度「この数値に合わせる」を押してください。';
     stale.hidden = true;
     out.appendChild(stale);
+    var notCur = el('p', 'note caution');
+    notCur.id = 'ptNotCurrent';
+    notCur.textContent = 'いまの画面は、この結果の状態ではありません（「この状態で始める」で当てられます）。';
+    notCur.hidden = true;
+    out.appendChild(notCur);
     out.appendChild(statusLine(res));
     // 注意書きは、結果のそばに必ず出す
     var nt = el('p', 'note caution fit-notice');
@@ -814,7 +867,8 @@
       if (tnB) body.appendChild(tnB);
       body.appendChild(el('p', 'pt-legend',
         '入力の種類：侵襲＝動脈ラインや肺動脈カテーテルなどの直接の測定（同じ量では優先）、非侵襲＝カフ・心エコーなど、人工呼吸器＝人工呼吸器の設定と測定値、推定＝ほかの値から式で求めた値、仮定＝入力が無いので正常に近い値を仮定した目標。'
-        + '「比較のみ」の行は、確かさが低いなどの理由で合わせ込みの目標にしていません。'));
+        + '「比較のみ」の行は、確かさが低いなどの理由で合わせ込みの目標にしていないので、合否を付けず「参考」としています。'
+        + '「振り分けの違い」は、動脈ラインの平均と脈圧が合っていて、収縮期・拡張期への振り分けだけがモデルの波形の形のために合わない行です。'));
       if (res.notes && res.notes.length) {
         var t = el('table', 'grid fit-table big');
         t.appendChild(el('caption', null, '合わせたパラメータ'));
@@ -856,6 +910,8 @@
       ? { rap: res.measured.rap, lap: res.measured.lap, co: res.measured.co, estimated: estK.slice(),
           label: estLab.length ? '入力の点（' + estLab.join('・') + 'はモデルの値）' : '入力の点' }
       : null;
+    S.appliedState = plainState();
+    syncNotCurrent();
     ui.controls.resetUiState();
     ui.controls.syncKnobs();
     ui.shell.syncTopbar();
@@ -1027,10 +1083,12 @@
 
   // 「数値から始める」以外で状態を変えたとき（病態を当てた、基準に戻した）は、入力の点と「適用中」の表示を消す
   store.on(function (what) {
+    if (what === 'params') { syncNotCurrent(); return; }
     if (what !== 'preset') return;
     if (store.eq) store.eq.measured = null;
     var ap = $('ptApplied');
     if (ap) { ap.hidden = true; clear(ap); }
+    syncNotCurrent();
   });
 
   ui.patient = {

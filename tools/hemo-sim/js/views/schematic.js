@@ -1011,6 +1011,9 @@
     var placed = [];          // 置いた札の四角（札どうしが重ならないように）
     ctx.save();
     ctx.textBaseline = 'alphabetic';
+    // 臓器の名前の場所は先に取っておく（心膜の札・心室の名前が重ならないように。名前は最後に描く）
+    var organLab = rectOf('全身の臓器', g.organ.x + g.organ.w / 2, g.organ.y + g.organ.h - lw * 2.5, { align: 'center', size: small });
+    placed.push(organLab);
 
     // 札どうしは横に文字半分ほど空ける（隣の札とつながって 1 つの札に読めないように）
     var gapX = small * 0.6;
@@ -1040,9 +1043,26 @@
     }
     function overlapsAny(r) {
       if (ringHit(r)) return true;
+      var gapY = small * 0.12;     // 上下も地の色の帯がつながらない程度に空ける
       for (var i = 0; i < placed.length; i++) {
         var q = placed[i];
-        if (r.x < q.x + q.w + gapX && q.x < r.x + r.w + gapX && r.y < q.y + q.h && q.y < r.y + r.h) return true;
+        if (r.x < q.x + q.w + gapX && q.x < r.x + r.w + gapX && r.y < q.y + q.h + gapY && q.y < r.y + r.h + gapY) return true;
+      }
+      return false;
+    }
+    // 水槽（体動脈・体静脈・肺動脈・肺静脈）とその目盛りの数字に掛かるか（弁の札・心室の名前が水槽を隠さないように）
+    function tankHit(r, ticksOnly) {
+      var ks = ['AS', 'VS', 'AP', 'VP'];
+      for (var i = 0; i < ks.length; i++) {
+        var T = S['tank' + ks[i]];
+        if (!T || !fin(T.x)) continue;
+        var sd = (ks[i] === 'AS' || ks[i] === 'VP') ? 1 : -1;
+        var hitR = function (x0, x1, y0, y1) { return r.x < x1 && x0 < r.x + r.w && r.y < y1 && y0 < r.y + r.h; };
+        // 水槽の壁
+        if (!ticksOnly && hitR(T.x - lw * 2, T.x + T.w + lw * 2, T.top - lw * 2, T.bottom + lw)) return true;
+        // 目盛りの数字の帯（目盛りを置く側。上限の数字は壁の上端の少し上まで）
+        var sx0 = sd > 0 ? T.x + T.w : T.x - small * 2.6, sx1 = sd > 0 ? T.x + T.w + small * 2.6 : T.x;
+        if (hitR(sx0, sx1, T.top - small * 0.9, T.bottom)) return true;
       }
       return false;
     }
@@ -1118,7 +1138,8 @@
       if (heart.peri && (num(eff.effusion, 0) > 0 || num(nw.pperi, 0) > 4)) {
         ctx.font = font(env, small, 600); var pwd = ctx.measureText('心膜の圧 00.0 mmHg').width + 8;
         var pyB0 = heart.peri.y + heart.peri.ry + lw;
-        periSpot = { x: heart.peri.x - pwd / 2, y: pyB0 - small, w: pwd, h: small * 1.28 * 2 + small * 0.4 };
+        // 輪の外（下）だけを空ける（輪の帯の中＝心嚢液の中は、心室の名前の置き場に使える）
+        periSpot = { x: heart.peri.x - pwd / 2, y: pyB0, w: pwd, h: small * 1.28 * 2 + small * 0.4 };
       }
       function rectOk(r, own, other) {
         var x0 = r.x - mgn, x1 = r.x + r.w + mgn, y0 = r.y - mgn, y1 = r.y + r.h + mgn, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
@@ -1131,6 +1152,24 @@
         for (k = 0; k < own.length; k += 2) if (own[k] > x0 && own[k] < x1 && own[k + 1] > y0 && own[k + 1] < y1) return false;
         return !overlapsAny(r) && inFrame(r);
       }
+      // 心房の札（あとで置く。名前と値の 2 行）の場所。心室の名前を外に出すときは、ここを避ける
+      var atrZones = [[heart.b.RA, -1, beat.cvp], [heart.b.LA, 1, beat.lap]].map(function (a) {
+        var b = a[0];
+        var x = a[1] < 0 ? Math.min(b.x0, g.valve.tv.x - g.bw * 0.45) - lw * 3 : Math.max(b.x1, g.valve.mv.x + g.bw * 0.45) + lw * 3;
+        var yA = g.avY - g.d0 * 0.62 + g.pwBig * 0.7 + lw;
+        var al0 = a[1] < 0 ? 'right' : 'left';
+        var r1 = rectOf('右房', x, yA + big, { align: al0, size: big, weight: 600 });
+        var r2 = rectOf('平均 00.0 mmHg', x, yA + big * 1.28 + small, { align: al0 });
+        if (ring && (ringHit(r1) || ringHit(r2))) {
+          // 心膜の輪に掛かるときは、心房の札は輪の外へ出る（下の心房の札の置き方と同じ）
+          x = ring.x + a[1] * (ringHalfW(yA - big, yA + small * 2.6) + lw * 2);
+          r1 = rectOf('右房', x, yA + big, { align: al0, size: big, weight: 600 });
+          r2 = rectOf('平均 00.0 mmHg', x, yA + big * 1.28 + small, { align: al0 });
+        }
+        // 札どうしの間（gapX・上下 small × 0.12）のぶんも空ける
+        var x0 = Math.min(r1.x, r2.x) - small * 0.6, x1 = Math.max(r1.x + r1.w, r2.x + r2.w) + small * 0.6;
+        return { x: x0, y: r1.y - small * 0.15, w: x1 - x0, h: r2.y + r2.h - r1.y + small * 0.3 };
+      });
       vRects.forEach(function (v) {
         var isLV = v.n[3] === 'LV', own = isLV ? heart.lv : heart.rv, other = isLV ? heart.rv : heart.lv, bx = v.n[1];
         // 候補：これまでの位置 → 箱の中の格子（箱の中心に近い順）
@@ -1159,9 +1198,10 @@
         // 外側：心室の下 → 外の斜め下 → 外の横（右室は左、左室は右）を、近い順に。文字の四角がどちらの心室の輪郭にも掛からない所。
         // 引き出し線は、文字の四角の近い角から、心室の輪郭のいちばん近い頂点（相手の多角形の外のもの）へ
         var sd2 = isLV ? 1 : -1, al2 = isLV ? 'left' : 'right';
-        function outsideOk(r) {
+        function outsideOk(r, loose) {
           // 外側は、輪郭の線（滑らかな曲線で描くので多角形より少し外へ出る）から文字の 3 分の 1 ほど離す
-          var mo = Math.max(mgn, big * 0.35);
+          // （loose：心室が小さい図の最後の候補。線の太さぶんだけ離す）
+          var mo = loose ? lw * 1.2 : Math.max(mgn, big * 0.35);
           var x0 = r.x - mo, x1 = r.x + r.w + mo, y0 = r.y - mo, y1 = r.y + r.h + mo, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
           var pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [xm, y0], [xm, y1], [x0, ym], [x1, ym], [xm, ym]];
           for (var q = 0; q < pts.length; q++) if (inPoly(own, pts[q][0], pts[q][1]) || inPoly(other, pts[q][0], pts[q][1])) return false;
@@ -1176,6 +1216,14 @@
             for (q = 0; q < 4; q++) if (Math.pow((pts[q][0] - ring.x) / ox2, 2) + Math.pow((pts[q][1] - ring.y) / oy2, 2) <= 1) nIn++;
             if (nIn > 0 && nIn < 4) return false;
           }
+          if (tankHit(r)) return false;
+          for (var az = 0; az < atrZones.length; az++) {
+            var zq = atrZones[az];
+            if (r.x < zq.x + zq.w && zq.x < r.x + r.w && r.y < zq.y + zq.h && zq.y < r.y + r.h) return false;
+          }
+          // 全身の臓器の枠（区画の枠）には掛けない
+          var og = g.organ;
+          if (r.x < og.x + og.w + lw && og.x - lw < r.x + r.w && r.y < og.y + og.h + lw && og.y - lw < r.y + r.h) return false;
           // 心タンポナーデなどで心膜の札（輪の下の中央、2 行）が入る場所は空けておく（あとで置く要の数値なので）
           if (periSpot && r.x < periSpot.x + periSpot.w && periSpot.x < r.x + r.w && r.y < periSpot.y + periSpot.h && periSpot.y < r.y + r.h) return false;
           for (var pq = 0; pq < placed.length; pq++) {
@@ -1196,10 +1244,16 @@
         addOuts([0.9, 1.4, 2.1], big);
         if (small < big) addOuts([0.9, 1.4, 2.1], small);
         addOuts([2.8, 3.6], big);
+        // 最後の候補：小さい文字で、輪郭のすぐ下・外の横（心タンポナーデで心室が小さい狭い図など。線の太さぶんだけ離す）
+        // （外の横は心房の札の場所なので、ここでは下だけ）
+        var nStrict = outs.length;
+        [0.1, 0.2, 0.3, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2].forEach(function (dd) {
+          [0.3, 0.9, -0.3, 1.5].forEach(function (fx) { outs.push([cxB + sd2 * small * fx, bx.y1 + small * dd + small * 0.8, small]); });
+        });
         for (var oi = 0; oi < outs.length; oi++) {
           var ox = outs[oi][0], oy = outs[oi][1], osz = outs[oi][2];
           var rO = rectOf(v.n[0], ox, oy, { align: al2, size: osz, weight: 600 });
-          if (!outsideOk(rO)) continue;
+          if (!outsideOk(rO, oi >= nStrict)) continue;
           // 引き出し線：文字の四角の中心にいちばん近い、自分の輪郭の頂点（相手の多角形の外）
           var rcx = rO.x + rO.w / 2, rcy = rO.y + rO.h / 2, tgt = null, best = Infinity;
           for (var k2 = 0; k2 < own.length; k2 += 2) {
@@ -1213,10 +1267,14 @@
             ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(tgt[0], tgt[1]); ctx.stroke(); ctx.restore();
           }
           text(v.n[0], ox, oy, { align: al2, weight: 600, size: osz, color: th.ink, halo: true });
+          // 置けた場所を覚えておく（次のコマでどこにも入らないときに使う。心室の箱の下の端からのずれ）
+          S['vn' + v.n[3]] = { dx: ox - cxB, dy: oy - bx.y1, sz: osz, al: al2 };
           return;
         }
-        // どこにも入らないときは、これまでの位置に地を敷いて描く（名前は消さない）
-        text(v.n[0], v.cx, v.cy, { align: 'center', weight: 600, size: big, color: th.ink, halo: true });
+        // どこにも入らないときは、前のコマで置けた場所（あれば）に、無ければこれまでの位置に地を敷いて描く（名前は消さない）
+        var mem = S['vn' + v.n[3]];
+        if (mem) text(v.n[0], cxB + mem.dx, bx.y1 + mem.dy, { align: mem.al, weight: 600, size: mem.sz, color: th.ink, halo: true });
+        else text(v.n[0], v.cx, v.cy, { align: 'center', weight: 600, size: big, color: th.ink, halo: true });
       });
       // 心房：名前は外側に
       var atr = [['右房', heart.b.RA, -1, beat.cvp], ['左房', heart.b.LA, 1, beat.lap]];
@@ -1405,16 +1463,66 @@
       [v.t, v.s].forEach(function (tx) {
         for (k2 = 0; k2 < 6; k2++) spots.push({ t: tx, x: g.cx + g.bw * 1.95, y: vy + k2 * small * 1.3, a: 'left', key: 'l' });
         for (k2 = 0; k2 < 6; k2++) spots.push({ t: tx, x: g.x0 + g.W - lw * 2, y: vyR + k2 * small * 1.3, a: 'right', key: 'r' });
-        for (k2 = 0; k2 < 3; k2++) spots.push({ t: tx, x: g.cx, y: vyC + k2 * small * 1.3, a: 'center', key: 'c' });
+        for (k2 = 0; k2 < 5; k2++) spots.push({ t: tx, x: g.cx, y: vyC + k2 * small * 1.3, a: 'center', key: 'c' });
       });
+      // 心房の札のすぐ下（左房の下・右房の下。詰んだ図で、ほかに空きが無いとき）
+      if (typeof atrZones !== 'undefined' && atrZones) {
+        [v.t, v.s].forEach(function (tx) {
+          atrZones.slice().reverse().forEach(function (zq) {
+            for (k2 = 0; k2 < 2; k2++) {
+              var yz = zq.y + zq.h + small * (0.95 + k2 * 1.3);
+              spots.push({ t: tx, x: zq.x, y: yz, a: 'left', key: 'z' });
+              spots.push({ t: tx, x: zq.x + zq.w, y: yz, a: 'right', key: 'z' });
+            }
+          });
+        });
+      }
       for (k2 = 0; k2 < spots.length && !hit; k2++) {
         var sp = spots[k2], rr = rectOf(sp.t, sp.x, sp.y, { align: sp.a, weight: 600 });
-        if (!overlapsAny(rr) && inFrame(rr)) hit = sp;
+        if (!overlapsAny(rr) && inFrame(rr) && !tankHit(rr)) hit = sp;
+      }
+      // 1 行で入らなければ、名前と量の 2 行（幅が狭い）で、左房の右 → 図の右の縁 の順に試す
+      if (!hit && / /.test(v.t) && /[0-9]/.test(v.t)) {
+        var cut = v.t.lastIndexOf(' ', v.t.lastIndexOf(' ') - 1), two = [v.t.slice(0, cut), v.t.slice(cut + 1)];
+        var spots2 = [];
+        for (k2 = 0; k2 < 6; k2++) spots2.push({ x: g.cx + g.bw * 1.95, y: vy + k2 * small * 1.3, a: 'left', key: 'l' });
+        for (k2 = 0; k2 < 6; k2++) spots2.push({ x: g.x0 + g.W - lw * 2, y: vyR + k2 * small * 1.3, a: 'right', key: 'r' });
+        for (k2 = 0; k2 < spots2.length && !hit; k2++) {
+          var s2 = spots2[k2];
+          var ra = rectOf(two[0], s2.x, s2.y, { align: s2.a, weight: 600 }), rb = rectOf(two[1], s2.x, s2.y + small * 1.28, { align: s2.a, weight: 600 });
+          if ([ra, rb].every(function (q) { return !overlapsAny(q) && inFrame(q) && !tankHit(q); })) {
+            o2.align = s2.a;
+            text(two[0], s2.x, s2.y, o2); text(two[1], s2.x, s2.y + small * 1.28, o2);
+            if (s2.key === 'l') vy = s2.y + small * 2.6; else vyR = s2.y + small * 2.6;
+            hit = 'done';
+          }
+        }
+        if (hit === 'done') return;
+      }
+      // それでも無ければ、札にも目盛りの数字にも掛からない所（水槽の壁や管には掛かってよい。文字には地を敷く）
+      for (k2 = 0; k2 < spots.length && !hit; k2++) {
+        var sp3 = spots[k2], rr3 = rectOf(sp3.t, sp3.x, sp3.y, { align: sp3.a, weight: 600 });
+        if (!overlapsAny(rr3) && inFrame(rr3) && !tankHit(rr3, true)) hit = sp3;
+      }
+      // 最後：札には掛からない所（水槽や目盛りの上でも、文字には地を敷くので読める。札どうしの重なりよりよい）
+      // （水槽と目盛りに掛かる面積がいちばん小さいもの）
+      if (!hit) {
+        var bestA = Infinity;
+        for (k2 = 0; k2 < spots.length; k2++) {
+          var sp4 = spots[k2], rr4 = rectOf(sp4.t, sp4.x, sp4.y, { align: sp4.a, weight: 600 });
+          if (overlapsAny(rr4) || !inFrame(rr4)) continue;
+          var ar4 = 0;
+          for (var yy4 = 0; yy4 <= 4; yy4++) for (var xx4 = 0; xx4 <= 10; xx4++) {
+            var pt4 = { x: rr4.x + rr4.w * xx4 / 10, y: rr4.y + rr4.h * yy4 / 4, w: 0.01, h: 0.01 };
+            if (tankHit(pt4)) ar4++;
+          }
+          if (ar4 < bestA) { bestA = ar4; hit = sp4; }
+        }
       }
       if (!hit) hit = { t: v.s, x: g.cx + g.bw * 1.95, y: vy, a: 'left', key: 'l' };
       o2.align = hit.a;
       text(hit.t, hit.x, hit.y, o2);
-      if (hit.key === 'l') vy = hit.y + small * 1.3; else if (hit.key === 'r') vyR = hit.y + small * 1.3; else vyC = hit.y + small * 1.3;
+      if (hit.key === 'l') vy = hit.y + small * 1.3; else if (hit.key === 'r') vyR = hit.y + small * 1.3; else if (hit.key === 'c') vyC = hit.y + small * 1.3;
     });
 
     // 流量（L/分。呼吸 1 周期ぶんの平均）：空いている所にだけ。
@@ -1445,6 +1553,7 @@
       });
     }
     // 臓器の名前
+    placed.splice(placed.indexOf(organLab), 1);
     text('全身の臓器', g.organ.x + g.organ.w / 2, g.organ.y + g.organ.h - lw * 2.5, { align: 'center', color: th.ink2, size: small, halo: true, avoid: true });
 
 

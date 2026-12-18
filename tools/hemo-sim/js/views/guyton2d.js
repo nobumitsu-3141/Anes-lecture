@@ -20,7 +20,13 @@
   function fin(v) { return typeof v === 'number' && isFinite(v); }
   function num(v) { return fin(v) ? v : 0; }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
-  function fmt(v, d) { return fin(v) ? v.toFixed(d).replace('-', '−') : NOVAL; }
+  // 丸めて 0 になる負の値に符号を付けない（「−0.0」と出さない）
+  function fmt(v, d) {
+    if (!fin(v)) return NOVAL;
+    var s = v.toFixed(d);
+    if (parseFloat(s) === 0) s = s.replace('-', '');
+    return s.replace('-', '−');
+  }
   function now() { return (typeof performance !== 'undefined' ? performance : Date).now(); }
   // 幅に入らない文字列を省略記号で切る
   function fitText(ctx, text, maxW) {

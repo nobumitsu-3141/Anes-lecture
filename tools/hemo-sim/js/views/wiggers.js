@@ -31,7 +31,13 @@
     while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
     return t + '…';
   }
-  function fmt(v, d) { return fin(v) ? v.toFixed(d).replace('-', '−') : NOVAL; }
+  // 丸めて 0 になる負の値に符号を付けない（「−0.0」と出さない）
+  function fmt(v, d) {
+    if (!fin(v)) return NOVAL;
+    var s = v.toFixed(d);
+    if (parseFloat(s) === 0) s = s.replace('-', '');
+    return s.replace('-', '−');
+  }
 
   var SIDES = {
     lv: {
@@ -159,6 +165,20 @@
             if (!rising) lab[kk] = 'dclosed';
             kk = (kk - 1 + n) % n; steps++;
           }
+        }
+      }
+    }
+    /* 窓の頭が前の拍の弛緩の途中にあるとき（心房細動の短い拍など）：頭から房室弁が最初に開くまで、容量が動かず圧が下がっているなら
+     * 「充満」ではなく「等容弛緩」にする（房室弁が開く印はその境目に付く） */
+    if (VV && VV.inMask && pV && vol && lab[0] === 'fill' && !VV.inMask[0] && VV.outOpen > 0) {
+      var f0 = -1;
+      for (i = 1; i < Math.min(n, VV.outOpen); i++) if (VV.inMask[i]) { f0 = i; break; }
+      if (f0 > 2) {
+        var pRange = R.mV ? R.mV.hi - R.mV.lo : 0, svH = R.mVol ? R.mVol.hi - R.mVol.lo : NaN;
+        var allFill = true;
+        for (i = 0; i < f0; i++) if (lab[i] !== 'fill') { allFill = false; break; }
+        if (allFill && pV[0] - pV[f0] > Math.max(5, 0.15 * pRange) && Math.abs(vol[f0] - vol[0]) <= BK().isoLimit(svH)) {
+          for (i = 0; i < f0; i++) lab[i] = 'ivr';
         }
       }
     }
@@ -725,6 +745,12 @@
       for (i = 0; i < a.length; i++) if (a[i] > a[im]) im = i;
       pl1.place(cur.off + sw.t[im], a[im], o.s.name, { color: th.snaps[o.k], weight: 600, box: true, size: nf, optional: 400 });
     });
+    // 形（時系列）を持たない記録は重ねられない。薄い色で断る（左上）
+    var noShape = snaps.filter(function (s, k) { return s && s.name && !snapW.some(function (o) { return o.k === k; }); });
+    if (noShape.length) {
+      pl1.place(o0, pHi, noShape.map(function (s) { return '記録 ' + s.name; }).join('・') + '（形は持ち越していません）',
+        { color: th.ink3, box: true, size: nf, dirs: ['dr', 'd'], offset: 2, far: false, optional: 400 });
+    }
     p.done();
     ctx.restore();
 

@@ -59,6 +59,7 @@
     waves: makeWaves(),        // 波形の記録（リングバッファ）
     history: [],               // 拍ごとの履歴（最大 900 拍）
     marks: [],                 // 操作の印 { beat, text }
+    changedAt: null,           // 最後に操作した時刻（計算の中の秒）。直後の数周期を「変化の途中」とするため
     snapshots: [],             // 記録（最大 3 つ）
     scenario: { base: '正常', adjusted: false },
     running: true,

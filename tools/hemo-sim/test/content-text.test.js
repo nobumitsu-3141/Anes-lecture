@@ -283,6 +283,62 @@ D.ALL_ROWS.forEach(function (g) {
 });
 (Content.oxygenKnobs || []).forEach(function (it) { checkTerm(it.help, 'つまみ「' + it.lab + '」'); });
 
+/* ---------------------------------------------------- 7. 画面の側のファイルの文（第 8 回）
+
+   content-text の 6 は js/content/ の文だけを見ていたので、画面の側（js/patient.js・js/app-*.js・
+   js/views/*.js・js/plot-kit.js）に残った取り残しを拾えなかった。ここでは、それらのファイルの文字列の
+   うち「日本語を含むもの（＝利用者に見える文の材料）」を取り出して、同じ 4 つの規則で調べる。
+   英字の内部の名前は、語の頭から見たときだけ数える（PubMed の「ubMed」のような途中の一致は拾わない）。
+   単位と、医学で使う英字の略語は、下の UNIT_OK・ABBR_OK に挙げて除く。 */
+
+section('画面の側のファイルの文に、内部の名前や記号が出ない');
+
+var SCREEN_FILES = ['js/patient.js', 'js/app.js', 'js/app-data.js', 'js/app-engine.js', 'js/app-shell.js',
+  'js/app-controls.js', 'js/app-panels.js', 'js/app-patient.js', 'js/plot-kit.js']
+  .concat(fs.readdirSync(path.join(ROOT, 'js/views')).filter(function (f) { return /\.js$/.test(f); })
+    .map(function (f) { return 'js/views/' + f; }));
+var UNIT_OK = ['mmHg', 'mL', 'dL', 'cmH', 'kPa', 'mEq', 'mOsm'];
+var ABBR_OK = ['mPAP', 'mPa', 'pH'];
+var JP_CHAR = /[\u3040-\u30ff\u3400-\u9fff\u3001\u3002\u300c\u300d\uff08\uff09]/;
+
+function screenLiterals(rel) {
+  var src = fs.readFileSync(path.join(ROOT, rel), 'utf8'), out = [];
+  var re = /'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"/g, m;
+  while ((m = re.exec(src))) {
+    var txt = m[1] !== undefined ? m[1] : m[2];
+    if (!JP_CHAR.test(txt)) continue;
+    out.push({ text: txt, where: rel + ':' + src.slice(0, m.index).split('\n').length });
+  }
+  return out;
+}
+var srcText = [];
+SCREEN_FILES.forEach(function (rel) { srcText = srcText.concat(screenLiterals(rel)); });
+ok(srcText.length > 300, '画面の側のファイルから、日本語を含む文字列を集めた（' + srcText.length + ' 件）');
+
+function camelIn(txt) {
+  var re = /(^|[^A-Za-z])([a-z][a-z0-9]*[A-Z][A-Za-z0-9]*)/g, m, out = [];
+  while ((m = re.exec(txt))) {
+    var w = m[2];
+    var allowed = UNIT_OK.concat(ABBR_OK).some(function (a) { return w === a || w.indexOf(a) === 0; });
+    if (!allowed) out.push(w);
+  }
+  return out;
+}
+var srcHits = { id: [], camel: [], mark: [], tex: [] };
+srcText.forEach(function (sx) {
+  idList.forEach(function (id) {
+    var re = new RegExp('(^|[^a-z0-9])' + id + '([^a-z0-9]|$)');
+    if (re.test(sx.text)) srcHits.id.push(sx.where + ' 「' + id + '」');
+  });
+  camelIn(sx.text).forEach(function (w) { srcHits.camel.push(sx.where + ' 「' + w + '」'); });
+  if (/\*\*|__|`/.test(sx.text)) srcHits.mark.push(sx.where);
+  if (/\^\{|_\{|\\\\/.test(sx.text)) srcHits.tex.push(sx.where);
+});
+ok(!srcHits.id.length, '画面の側のファイルの文に出典の内部の id が出ない（' + (srcHits.id.slice(0, 4).join('／') || 'なし') + '）');
+ok(!srcHits.camel.length, '画面の側のファイルの文に英字の内部の名前が出ない（' + (srcHits.camel.slice(0, 4).join('／') || 'なし') + '）');
+ok(!srcHits.mark.length, '画面の側のファイルの文に強調の記号が出ない（' + (srcHits.mark.slice(0, 4).join('／') || 'なし') + '）');
+ok(!srcHits.tex.length, '画面の側のファイルの文に TeX の記号が出ない（' + (srcHits.tex.slice(0, 4).join('／') || 'なし') + '）');
+
 /* ---------------------------------------------------- まとめ */
 
 console.log('');

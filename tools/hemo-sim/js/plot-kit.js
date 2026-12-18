@@ -280,7 +280,7 @@
           ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + keyW, ly); ctx.stroke();
         }
         ctx.setLineDash([]);
-        ctx.fillStyle = th.ink2;
+        ctx.fillStyle = L.textColor || th.ink2;
         ctx.fillText(L.text, lx + keyW + fs * 0.5, ly);
       }
     }
@@ -302,7 +302,7 @@
           if (S.fill) ctx.strokeRect(sx, sy - side.f * 0.32, side.key, side.f * 0.64);
         } else if (S.marker !== 'none') { ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + side.key, sy); ctx.stroke(); }
         ctx.setLineDash([]);
-        ctx.fillStyle = th.ink2;
+        ctx.fillStyle = S.textColor || th.ink2;
         ctx.fillText(fitText(ctx, S.text, side.w - side.key - side.f * 0.5), sx + (S.marker === 'none' ? 0 : side.key + side.f * 0.5), sy);
       }
     }
@@ -436,6 +436,9 @@
       else if (o.shape === 'diamond') {
         ctx.moveTo(px, py - rr * 1.25); ctx.lineTo(px + rr * 1.25, py);
         ctx.lineTo(px, py + rr * 1.25); ctx.lineTo(px - rr * 1.25, py); ctx.closePath();
+      } else if (o.shape === 'triangle') {
+        // 上向きの三角（重心が点の位置）
+        ctx.moveTo(px, py - rr * 1.35); ctx.lineTo(px + rr * 1.2, py + rr * 0.7); ctx.lineTo(px - rr * 1.2, py + rr * 0.7); ctx.closePath();
       } else ctx.arc(px, py, rr, 0, 6.2832);
       if (o.ring !== false) ctx.stroke();
       ctx.fill();
@@ -472,6 +475,9 @@
 
     // 注記。すでに置いた注記と重ならない位置を探して置く。
     // o.anchor: 'auto'（既定）| 'left' | 'right' | 'above' | 'below'
+    // o.prefer: { dx, dy, leader }（前に置いた場所。p.lastNote の dx・dy）を最初に試す（置き場を拍ごとに動かさないため）
+    // o.leaders: [{ ux, uy, d }]（点から外へ向かう単位の向きと離す距離 px）。向きの 4 つに置けないとき、引き出し線つきで試す
+    // o.reject(rect, leader)：呼び出し側が置けない四角を決める（真なら 40、数なら その重さを足す）
     p.note = function (xv, yv, text, o) {
       o = o || {};
       var px = X(xv), py = Y(yv);
@@ -494,12 +500,23 @@
         else push(px, py + off, 'center', 'top');
         if (order.length === 1) break;
       }
+      // 四角の左上で決まる候補に直す。o.prefer（前に置いた場所。点からのずれ {dx, dy}）を先頭に、
+      // o.leaders（点から外へ向かう向き {ux, uy, d}。引き出し線つき）を最後に足す
+      var bw = tw + pad * 2, bh = thh + pad * 1.2, rc0 = [];
+      if (o.prefer && isFinite(o.prefer.dx) && isFinite(o.prefer.dy)) rc0.push({ x: px + o.prefer.dx, y: py + o.prefer.dy, leader: !!o.prefer.leader });
+      for (var c0 = 0; c0 < cands.length; c0++) {
+        var cd0 = cands[c0];
+        var lx0 = cd0.align === 'left' ? cd0.x : cd0.align === 'right' ? cd0.x - tw : cd0.x - tw / 2;
+        var ty0 = cd0.base === 'middle' ? cd0.y - thh / 2 : cd0.base === 'bottom' ? cd0.y - thh : cd0.y;
+        rc0.push({ x: lx0 - pad, y: ty0 - pad * 0.6, leader: false });
+      }
+      (o.leaders || []).forEach(function (u) {
+        var ext = u.d + Math.abs(u.ux) * bw / 2 + Math.abs(u.uy) * bh / 2;
+        rc0.push({ x: px + u.ux * ext - bw / 2, y: py + u.uy * ext - bh / 2, leader: true });
+      });
       var best = null, bestPen = Infinity;
-      for (var c = 0; c < cands.length; c++) {
-        var cd = cands[c];
-        var lx = cd.align === 'left' ? cd.x : cd.align === 'right' ? cd.x - tw : cd.x - tw / 2;
-        var ty = cd.base === 'middle' ? cd.y - thh / 2 : cd.base === 'bottom' ? cd.y - thh : cd.y;
-        var rect = { x: lx - pad, y: ty - pad * 0.6, w: tw + pad * 2, h: thh + pad * 1.2 };
+      for (var c = 0; c < rc0.length; c++) {
+        var rect = { x: rc0[c].x, y: rc0[c].y, w: bw, h: bh, leader: rc0[c].leader };
         var pen = 0, m;
         // 図の外にはみ出す分
         if (rect.x < x0) pen += (x0 - rect.x) * 3;
@@ -515,8 +532,8 @@
           if (ox > 0 && oy > 0) pen += ox * oy * 0.05 + 40;
         }
         // o.reject：呼び出し側が「この四角には置けない」と決める（線に掛かる・ループの内側など）。重なりと同じ重さで数える
-        if (o.reject && o.reject({ x: cx0, y: cy0, w: rect.w, h: rect.h })) pen += 40;
-        if (pen < bestPen) { bestPen = pen; best = { cd: cd, rect: rect, lx: lx, ty: ty }; }
+        if (o.reject) { var rj = o.reject({ x: cx0, y: cy0, w: rect.w, h: rect.h }, rect.leader); if (rj) pen += typeof rj === 'number' ? rj : 40; }
+        if (pen < bestPen) { bestPen = pen; best = { rect: rect }; }
         if (pen === 0) break;
       }
       // optional：ほかの注記と重なる・枠から大きくはみ出すなら描かない（線の名前など、無くても読める注記）
@@ -530,7 +547,18 @@
       if (rc.y + rc.h > y0) dy = y0 - (rc.y + rc.h);
       rc.x += dx; rc.y += dy;
       placed.push(rc);
-      p.lastNote = rc;      // 置いた四角（描かなかったときは null）
+      rc.dx = rc.x - px; rc.dy = rc.y - py; rc.pen = bestPen;
+      p.lastNote = rc;      // 置いた四角（描かなかったときは null）。dx・dy は点からのずれ（次に o.prefer で渡せる）
+      if (rc.leader) {
+        // 引き出し線：点のそばから、四角のいちばん近い所まで
+        var qx = Math.max(rc.x, Math.min(px, rc.x + rc.w)), qy = Math.max(rc.y, Math.min(py, rc.y + rc.h));
+        var lx1 = qx - px, ly1 = qy - py, ll = Math.hypot(lx1, ly1), g0 = lw * 1.6;
+        if (ll > g0 + 2) {
+          ctx.strokeStyle = o.leaderColor || o.color || th.ink2; ctx.lineWidth = Math.max(1, lw * 0.55); ctx.globalAlpha = 0.85; ctx.setLineDash([]);
+          ctx.beginPath(); ctx.moveTo(px + lx1 / ll * g0, py + ly1 / ll * g0); ctx.lineTo(qx, qy); ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      }
       if (o.box) {
         ctx.fillStyle = th.paper;
         ctx.globalAlpha = o.boxAlpha != null ? o.boxAlpha : 0.82;

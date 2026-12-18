@@ -608,7 +608,8 @@
       asePts.push(ee.side + 'の E/e′ ' + fx(ee.value, 1) + (ee.value >= ee.hi ? '（上昇：≥' + ee.hi + '）' : '（上昇の閾値 ' + ee.hi + ' 未満）'));
       if (isNum(v.trV)) asePts.push('三尖弁逆流 ' + v.trV + ' m/秒' + (v.trV >= 2.8 ? '（上昇：≥2.8）' : ''));
       add({ key: 'lap', label: '左房圧（left atrial pressure：LAP）の推定', value: r1(lap), unit: 'mmHg',
-        method: '僧帽弁流入の E 波と僧帽弁輪の e′（' + eUsed + '）の比（E/e′ ＝ ' + fx(eRatio, 1) + '）から、肺動脈楔入圧を推定しました。' + cls + (eUsed === '中隔' ? '原法は側壁の e′ で作られた式なので、中隔の e′ ではさらに不確かです。' : '') +
+        method: '僧帽弁流入の E 波と僧帽弁輪の e′（' + eUsed + '）の比（E/e′ ＝ ' + fx(eRatio, 1) + '）から、肺動脈楔入圧を推定しました。' +
+          (ee.side !== eUsed ? '推定の式には' + eUsed + 'の E/e′（' + fx(eRatio, 1) + '）を、区分の判定には指針に従い' + ee.side + 'の E/e′（' + fx(ee.value, 1) + '）を使いました（式は' + eUsed + 'の e′ で作られた式のため）。' : '') + cls + (eUsed === '中隔' ? '原法は側壁の e′ で作られた式なので、中隔の e′ ではさらに不確かです。' : '') +
           '米国心エコー図学会（American Society of Echocardiography：ASE）の 2025 年の指針の左房圧の判定の 3 項目：' + asePts.join('、') + '。' +
           '（2000 年の報告（Ommen ら）での目安は、8 未満が正常、15 超が上昇、その間は個人差が大きい。いまは上の 2025 年の指針の区分を使っています。）' + (mrEfNote || ''),
         formula: '肺動脈楔入圧 ＝ 1.24 × (E ÷ e′) ＋ 1.9 ＝ 1.24 × ' + fx(eRatio, 1) + ' ＋ 1.9',
@@ -1022,7 +1023,10 @@
   // E/e′ からの左房圧（0.25 ÷ 1.5² ＝ 0.11）より強く、肺動脈楔入圧（1 ÷ 1.5² ＝ 0.44）より弱い）。
   // 値は実測で決めた（lab の記録：0.1 では大動脈弁逆流「高度」で左房圧が 14.6 に残った）
   var ASSUMED_LAP = { value: 10, range: [6, 14], aim: [7, 13], tol: 1, weight: 0.2 };
-  var ASSUMED_RAP = { value: 5, range: [0, 10], aim: [1, 9], tol: 1, weight: 0.2 };
+  // 右房圧の仮定の範囲は 0〜8 mmHg。米国心エコー図学会の 2025 年の右心の指針（mukherjee2025）の下大静脈からの区分
+  // 3（0〜5）・8（5〜10）・15（10〜20）mmHg では 8〜10 が「中間」にあたり、「正常に近い」という仮定の名前と合わないため（第 5 回の修正 M3）
+  var ASSUMED_RAP = { value: 5, range: [0, 8], aim: [1, 7], tol: 1, weight: 0.2 };
+  var RAP_GRADES = '参考：米国心エコー図学会の 2025 年の右心の指針は、下大静脈から右房圧を 3（0〜5）・8（5〜10）・15（10〜20）mmHg の 3 段階で見積もります仮定の範囲 0〜' + ASSUMED_RAP.range[1] + ' mmHg のうち 5 を超える分は、指針の 8（5〜10）の段階にかかります。';
   // もっともらしさの確認の目安（モデルの仮定。診断の基準ではない）。入力に無い量が外れたら知らせる
   var PLAUSIBLE = {
     lap: { lab: '左房圧', unit: 'mmHg', lo: 0, hi: 25 }, lvedp: { lab: '左室拡張末期圧', unit: 'mmHg', lo: 0, hi: 30 },
@@ -1064,7 +1068,7 @@
     if (!lapFit && V.lvedp == null && (V.edv != null || regFit))
       t('lap', '左房圧（仮定）', 'mmHg', ASSUMED_LAP.value, ASSUMED_LAP.tol, '低', '仮定',
         { range: ASSUMED_LAP.range.slice(), aim: ASSUMED_LAP.aim, assumed: true, weight: ASSUMED_LAP.weight, why: V.edv != null ? (regFit ? 'edvReg' : 'edv') : 'reg' });
-    // 左房圧を仮定で置くときは、右房圧の入力（中心静脈圧・下大静脈）も無ければ、右房圧も正常に近い値（5 mmHg、範囲 0〜10）と仮定する。
+    // 左房圧を仮定で置くときは、右房圧の入力（中心静脈圧・下大静脈）も無ければ、右房圧も正常に近い値（5 mmHg、範囲 0〜8）と仮定する。
     // 置かないと、大きな 1 回拍出量を基準の大きさの右室で送り出すために右房圧だけが上がる（若い長身の運動選手様の例で 14 mmHg）
     // 容量の入力が無く逆流だけを合わせるときは、左室拡張末期圧も同じ範囲と仮定する（慢性の代償された逆流の像。
     // これが無いと、左室の拡張期の硬さを決める目標が無い）
@@ -1089,6 +1093,23 @@
     // 逆流率（比較のみ）。入力の側は、容量とドプラから計算できるときだけ値を出す（無ければ「—」）
     if (V.mr && V.mr.aim > 0) t('mrRf', '僧帽弁逆流の逆流率（逆流量 ÷ 左室の全部の 1 回拍出量）', '%', V.mrRfIn != null ? V.mrRfIn : null, 5, '低', V.mrRfIn != null ? '推定' : null, { fit: false });
     if (V.ar && V.ar.aim > 0) t('arRf', '大動脈弁逆流の逆流率（逆流量 ÷ 流出路を通る 1 回拍出量）', '%', V.arRfIn != null ? V.arRfIn : null, 5, '低', V.arRfIn != null ? '推定' : null, { fit: false });
+    // 範囲つきの目標は、範囲の中に入ったときだけ「合った」とする（第 5 回の修正 M6）。合わせ込みは範囲の端ではなく内側を狙う
+    // （仮定の目標と同じ仕組み。端を狙うと計算の揺らぎで範囲をわずかに出る）。内側の余裕は 許容幅 と 範囲の幅の 1 割 の小さいほう。
+    // 下に開いた範囲（「これより低い値は区別できない」）の下側は狭めない
+    T.forEach(function (tg) {
+      if (!tg.range || tg.aim) return;
+      var lo = rangeLo(tg), hi = rangeHi(tg), w = 0.2 * (hi - lo), t2 = 2 * tg.tolerance;
+      // 内側の余裕は、許容幅の 2 倍・範囲の幅の 2 割・範囲の端から目標の点までの距離、のいちばん小さいもの。
+      // 端のすぐ内側を狙うと範囲のきわで止まりやすく（心房細動＋僧帽弁逆流の例で右房圧 9.9）、
+      // 広い範囲（高度の逆流量 60〜200 mL など）で深く狙うと代表値から離れるため
+      tg.aim = [tg.openLow ? lo : lo + Math.min(t2, w, Math.max(tg.target - lo, 0)), hi - Math.min(t2, w, Math.max(hi - tg.target, 0))];
+    });
+    // 入力（推定）の範囲つきの目標は、重みを 4 倍にする。範囲の中では差が 0 なので、ほかの目標の合わせ方は変わらず、
+    // 範囲の外に出たときだけ強く効く。1 倍では、高度の僧帽弁逆流＋下大静脈 8（5〜10）の例で右房圧が 4.8 に残り、
+    // 8 倍では心房細動の例で容量が外れた（lab の記録 patient-fix5）。仮定の目標の重み（0.2）は変えない
+    // 下に開いた範囲（「これより低い値は推定法で区別できない」）は、下限 0 mmHg を下回る例（重い循環血液量減少）で
+    // 右室の性質まで引きずられるので、倍率をかけない
+    T.forEach(function (tg) { if (tg.range && tg.fit && !tg.assumed && !tg.openLow) tg.weight *= 4; });
     return T;
   }
   function tfind(T, key) { for (var i = 0; i < T.length; i++) if (T[i].key === key && T[i].fit) return T[i]; return null; }
@@ -1111,8 +1132,9 @@
   }
   function tok(tg, m) {
     if (!isNum(m)) return false;
-    // 範囲つきの目標は、範囲の外へのはみ出しが許容幅以内なら合格（点の目標と同じく「差 ÷ 許容幅 ≦ 1」）
-    if (tg.range) return Math.abs(tdev(tg, m)) <= 1;
+    // 範囲つきの目標は、範囲の中に入ったときだけ合格（第 5 回の修正 M6。前は範囲の外へ許容幅まではみ出しても合格にしていた）。
+    // 表に出す値（0.1 刻み）で範囲の端に乗るものは中とみなす
+    if (tg.range) return m >= rangeLo(tg) - 0.05 && m <= rangeHi(tg) + 0.05;
     return Math.abs(m - tg.target) <= tg.tolerance;
   }
 
@@ -1249,7 +1271,9 @@
         var tg = tfind(T, k);
         if (!tg && k === 'paSys' && tfind(T, 'trGrad')) return tfind(T, 'trGrad').target + M.rap;
         if (!tg) return null;
-        if (tg.range && isNum(M[k])) return clamp(M[k], rangeLo(tg), rangeHi(tg));
+        // 範囲の外に出たときは、端ではなく範囲の代表値（目標の点）を行き先にする。
+        // 端や端のすぐ内側を狙うと、1 回の直しが行き過ぎたり足りなかったりして、範囲のきわで止まりやすい
+        if (tg.range && isNum(M[k])) return M[k] >= rangeLo(tg) && M[k] <= rangeHi(tg) ? M[k] : clamp(M[k], tg.aim[0], tg.aim[1]);
         return tg.target;
       };
       var hrM = M.hr;
@@ -1730,14 +1754,34 @@
       M.svo2 = o2.svo2;
       P.mapSet = r1(M.map);
       if ('reflexSet' in Sim.DEFAULTS) P.reflexSet = r1(M.map);
+      // 行の判定 status：'ok'（合った）・'ng'（合わない）・'split'（動脈ラインの収縮期・拡張期への振り分けの違い）・'ref'（比較のみ。合否を付けない）。
+      // 比較のみの行（合わせ込みの目標にしていない行）は ok を null にする（第 5 回の修正 M6）
       var targets = T.map(function (tg) {
-        var m = M[tg.key], ok = isNum(tg.target) ? tok(tg, m) : false;
+        var m = M[tg.key], ok = !tg.fit ? null : isNum(tg.target) ? tok(tg, m) : false;
         return { key: tg.key, label: tg.label, unit: tg.unit, target: rnd(tg.key, tg.target), reproduced: rnd(tg.key, m),
           diff: isNum(m) && isNum(tg.target) ? rnd(tg.key, m - tg.target) : null, tolerance: tg.tolerance, ok: ok,
+          status: !tg.fit ? 'ref' : ok ? 'ok' : 'ng',
           weight: tg.fit ? tg.weight : 0, from: tg.from, fitted: tg.fit, range: tg.range || null, openLow: !!tg.openLow,
           assumed: !!tg.assumed, rangeLo: tg.range ? rnd(tg.key, rangeLo(tg)) : null, rangeHi: tg.range ? rnd(tg.key, rangeHi(tg)) : null,
           outside: tg.range && isNum(m) ? rnd(tg.key, m < rangeLo(tg) ? m - rangeLo(tg) : m > rangeHi(tg) ? m - rangeHi(tg) : 0) : null };
       });
+      // 動脈ラインの収縮期・拡張期・平均がそろっているとき：脈圧の行を平均動脈圧の行のすぐ後ろに足す（第 5 回の修正 M1）。
+      // 脈圧は合わせ込みの評価には入れていない（動脈コンプライアンスが収縮期と拡張期の差から合わせる）。判定の許容幅は 4 mmHg（収縮期・拡張期と同じ）
+      var art = function (k) { return targets.filter(function (r) { return r.key === k && r.fitted; })[0] || null; };
+      var aS = art('sbp'), aD = art('dbp'), aM = art('map'), aP = null, artSplit = false;
+      if (aS && aD && aM) {
+        var ppT = tget(T, 'sbp') - tget(T, 'dbp'), ppMv = M.sbp - M.dbp, ppOk = Math.abs(ppMv - ppT) <= 4;
+        aP = { key: 'pp', label: '脈圧（収縮期 − 拡張期）', unit: 'mmHg', target: r1(ppT), reproduced: r1(ppMv), diff: r1(ppMv - ppT), tolerance: 4, ok: ppOk,
+          status: ppOk ? 'ok' : 'ng', weight: 0, from: aS.from, fitted: true, derivedRow: true, range: null, openLow: false, assumed: false, rangeLo: null, rangeHi: null, outside: null };
+        targets.splice(targets.indexOf(aM) + 1, 0, aP);
+        // 平均と脈圧が許容幅に入り、入力の平均が収縮期と拡張期の間にある（入力が矛盾していない）ときは、
+        // 収縮期・拡張期の外れを「振り分けの違い」（モデルの波形の形で決まる）として、合わない項目と分ける
+        var mIn = tget(T, 'map'), inBetween = mIn > tget(T, 'dbp') && mIn < tget(T, 'sbp');
+        if (aM.ok && aP.ok && inBetween && (!aS.ok || !aD.ok)) {
+          artSplit = true;
+          [aS, aD].forEach(function (r) { if (!r.ok) r.status = 'split'; });
+        }
+      }
       var warnings = [{ level: '注意', text: NOTICE }].concat(d.warnings);
       var notes = [sc.note], assumed = [];
       function A(key, label, text) { assumed.push({ key: key, label: label, text: text }); }
@@ -1799,8 +1843,8 @@
       else A('eesRv', '右室の収縮性', '右房圧と左側の充満（左房圧・左室拡張末期圧・拡張末期容量）の両方がそろっていないので、基準値のままです（仮定：基準値）。');
       if (F.aRv && Math.abs(P.aRv - base.aRv) > 1e-6 * base.aRv) pnote('aRv', ['rap'], MI + '右房圧の入力が無いので、右房圧を正常に近い ' + ASSUMED_RAP.value + ' mmHg（範囲 ' + ASSUMED_RAP.range[0] + '〜' + ASSUMED_RAP.range[1] + '）と仮定しました。基準の大きさの右室のままでは右房圧がこの範囲を出たので、右室の拡張期の圧容積関係を右へ動かしました（係数 a を下げる。左室と同じ考え方）',
         '新しい a ＝ いまの a ×（狙いの右房圧 ＋ 2）÷（モデルの右房圧 ＋ 2）を繰り返す（狙いは ' + ASSUMED_RAP.aim[0] + '〜' + ASSUMED_RAP.aim[1] + ' mmHg）',
-        ['右房圧の ' + ASSUMED_RAP.value + '（' + ASSUMED_RAP.range[0] + '〜' + ASSUMED_RAP.range[1] + '）mmHg はモデルの仮定（入力が無いので正常と仮定）。'], '低', '右房圧を測っていないので、仮定からの逆算。', []);
-      else if (F.aRv) A('aRv', '右室の拡張期の性質', '右房圧の入力が無いので ' + ASSUMED_RAP.value + '（' + ASSUMED_RAP.range[0] + '〜' + ASSUMED_RAP.range[1] + '）mmHg と仮定しました。モデルの右房圧がこの範囲の中にあったので、基準値のままです。');
+        ['右房圧の ' + ASSUMED_RAP.value + '（' + ASSUMED_RAP.range[0] + '〜' + ASSUMED_RAP.range[1] + '）mmHg はモデルの仮定（入力が無いので正常と仮定）。', RAP_GRADES], '低', '右房圧を測っていないので、仮定からの逆算。', ['mukherjee2025']);
+      else if (F.aRv) A('aRv', '右室の拡張期の性質', '右房圧の入力が無いので ' + ASSUMED_RAP.value + '（' + ASSUMED_RAP.range[0] + '〜' + ASSUMED_RAP.range[1] + '）mmHg と仮定しました。モデルの右房圧がこの範囲の中にあったので、基準値のままです。' + RAP_GRADES);
       if (F.rap) pnote('rap', ['paMean', 'paSys', 'trGrad', 'paDia', 'lap'], MI + '肺動脈圧が目標になるように、肺細動脈の抵抗を直しました', '新しい抵抗 ＝ いまの抵抗 ×（目標の肺動脈圧 − 左房圧）÷（モデルの差）×（モデルの流量 ÷ 目標の流量）を繰り返す',
         ['肺気量による抵抗の増加はモデルの仮定。', '肺血管抵抗の式（(平均肺動脈圧 − 左房圧) ÷ 心拍出量）の出典は確認できていない（慣用の式）。'], null, '肺動脈圧の確かさ（侵襲なら高、三尖弁逆流からなら中）に依存する。', []);
       else A('rap', '肺血管抵抗', '肺動脈圧（または三尖弁逆流の流速）が無いので、基準値のままです（仮定：基準値）。');
@@ -1868,17 +1912,26 @@
             (!sc.fromInputs && (k === 'vu' || k === 'eesLv' || k === 'stiffLv') ? '身長・体重が無いと基準の体格（70 kg）のまま合わせるので、大きな心臓や多い血液量を表しきれないことがあります。身長・体重を入れてください。' : '') });
         }
       });
-      // 合わなかった項目
-      var bad = targets.filter(function (r) { return r.fitted && !r.ok; });
-      if (bad.length) warnings.push({ level: '警告', text: '許容幅に入らなかった項目：' + bad.map(function (r) { return r.label + '（目標 ' + r.target + '、再現 ' + r.reproduced + ' ' + r.unit + '）'; }).join('、') + '。入力どうしの矛盾か、モデルの限界の可能性があります。' });
+      // 合わなかった項目（振り分けの違いの行は除く。仮定の目標は別に知らせる）
+      var bad = targets.filter(function (r) { return r.status === 'ng'; });
+      var badIn = bad.filter(function (r) { return !r.assumed; }), badAsm = bad.filter(function (r) { return r.assumed; });
+      var tgtText = function (r) { return r.range ? r.target + '（範囲 ' + r.rangeLo + '〜' + r.rangeHi + '）' : r.target; };
+      if (badIn.length) warnings.push({ level: '警告', text: '許容幅に入らなかった項目：' + badIn.map(function (r) { return r.label + '（目標 ' + tgtText(r) + '、再現 ' + r.reproduced + ' ' + r.unit + '）'; }).join('、') + '。入力どうしの矛盾か、モデルの限界の可能性があります。' });
       // もっともらしさの確認：入力に無い主要な量が目安の範囲を外れたら、原因の候補とともに知らせる。
       // 負の右房圧・左房圧は、入力（範囲つきの推定）があっても知らせる
       var tableNotes = [];
-      if (tfind(T, 'map') && tfind(T, 'sbp') && tfind(T, 'dbp')) tableNotes.push('モデルの動脈圧の波形では、平均が脈圧のほぼ中央に来るので、収縮期・拡張期・平均の 3 つは同時には合いません（モデルの限界）。平均を主の目標にし（重み 2）、収縮期・拡張期は弱い重み（0.25）で合わせています。');
-      if (T.some(function (tg) { return tg.key === 'mrRf' || tg.key === 'arRf'; })) tableNotes.push('逆流率 ＝ 逆流量 ÷ その弁を通る 1 回拍出量。重症度の目安は、高度が 50% 以上（米国心エコー図学会の 2017 年の指針：zoghbi2017）。入力の側の値は、容量とドプラから計算できるときだけ出します。');
-      if (T.some(function (tg) { return tg.range && tg.fit; })) tableNotes.push('範囲つきの目標（「入力」の列が「値（下限〜上限）」の行）は、モデルの値が範囲の中なら合っているとみなします。「差」は範囲の外に出た分です。');
+      if (tfind(T, 'map') && tfind(T, 'sbp') && tfind(T, 'dbp')) tableNotes.push('モデルの動脈圧の波形では、平均が脈圧のほぼ中央に来るので、収縮期・拡張期・平均の 3 つは同時には合いません（モデルの限界）。平均を主の目標にし（重み 2）、収縮期・拡張期は弱い重み（0.25）で合わせています。' +
+        '平均と脈圧が許容幅に入り、収縮期・拡張期だけが外れたときは、その 2 行を「振り分けの違い」とし、合わない項目には数えません（差はそのまま出します）。');
+      if (T.some(function (tg) { return tg.key === 'mrRf' || tg.key === 'arRf'; })) tableNotes.push('逆流率 ＝ 逆流量 ÷ その弁を通る 1 回拍出量。重症度の目安は、高度が 50% 以上（米国心エコー図学会の 2017 年の指針。Zoghbi 2017）。入力の側の値は、容量とドプラから計算できるときだけ出します。');
+      if (T.some(function (tg) { return tg.range && tg.fit; })) tableNotes.push('範囲つきの目標（「入力」の列が「値（下限〜上限）」の行）は、モデルの値が範囲の中に入ったときだけ合っているとみなします。範囲の外は、わずかでも「範囲の外」とし、外に出た分を「差」に出します。');
+      if (tfind(T, 'rap') && tfind(T, 'rap').assumed) tableNotes.push('右房圧の仮定の範囲は 0〜' + ASSUMED_RAP.range[1] + ' mmHg です。米国心エコー図学会の 2025 年の右心の指針は、下大静脈から右房圧を 3（0〜5）・8（5〜10）・15（10〜20）mmHg の 3 段階で見積もります。');
+      if (T.some(function (tg) { return !tg.fit; })) tableNotes.push('「比較のみ」の行は合わせ込みの目標にしていないので、合否を付けず「参考」とし、差だけを出します。');
       var plaus = plausibility(M, o2, T, F);
       plaus.forEach(function (w) { warnings.push(w); });
+      // 仮定の目標が仮定の範囲の外に出たとき。もっともらしさの確認で同じ量を知らせたときは、重ねて書かない
+      var badAsmOwn = badAsm.filter(function (r) { return !plaus.some(function (w) { return w.key === 'plaus-' + r.key; }); });
+      if (badAsmOwn.length) warnings.push({ level: '注意', key: 'assumedOut', text: '仮定の範囲の外に出た項目：' + badAsmOwn.map(function (r) { return r.label + '（仮定 ' + r.target + '、範囲 ' + r.rangeLo + '〜' + r.rangeHi + ' ' + r.unit + '、モデル ' + r.reproduced + '）'; }).join('、') +
+        '。入力が無いので正常に近いと仮定して弱い重みで置いた目標で、ほかの入力（容量・流量・逆流量など）と両立しませんでした。実際の値は分かりません。' });
       // 収縮期・拡張期・平均の 3 つがそろって目標で、どれかが合わなかったとき：平均が脈圧のどの位置にあるかを
       // 入力とモデルで比べる。モデルの波形の形はほぼ決まっているので、位置が違うと 3 つは同時には合わない（モデルの限界）
       [['sbp', 'dbp', 'map', '体血圧'], ['paSys', 'paDia', 'paMean', '肺動脈圧']].forEach(function (tr) {
@@ -1887,6 +1940,13 @@
         var ppIn = ts[0].target - ts[1].target, ppM = ts[0].reproduced - ts[1].reproduced;
         if (!(ppIn > 2 && ppM > 2)) return;
         var fIn = (ts[2].target - ts[1].target) / ppIn, fM = (ts[2].reproduced - ts[1].reproduced) / ppM;
+        // 体血圧で、平均と脈圧が合い、収縮期・拡張期だけが外れたとき（振り分けの違い）
+        if (tr[0] === 'sbp' && artSplit) {
+          warnings.push({ level: '注意', key: 'artSplit', text: '動脈ラインの平均（目標 ' + aM.target + '、再現 ' + aM.reproduced + ' mmHg）と脈圧（目標 ' + aP.target + '、再現 ' + aP.reproduced + ' mmHg）は許容幅に入りました。' +
+            '収縮期（' + aS.target + ' → ' + aS.reproduced + '）・拡張期（' + aD.target + ' → ' + aD.reproduced + '）が外れたのは、収縮期・拡張期への振り分けの違いです。入力では平均が拡張期から脈圧の ' + fx(fIn * 100, 0) +
+            '% の位置にあり、モデルの動脈圧の波形では ' + fx(fM * 100, 0) + '% の位置に来ます。波形の形はモデルでほぼ決まっているので、この振り分けは合わせられません（モデルの限界）。測る場所（橈骨動脈では収縮期圧が中心より高めに出る）や波形のなまりでも位置は変わります。' });
+          return;
+        }
         if (Math.abs(fIn - fM) < 0.08) return;
         if (fIn < 0 || fIn > 1) {
           warnings.push({ level: '注意', text: tr[3] + 'の入力では、平均が収縮期と拡張期の間にありません。どの波形でも 3 つは同時には合わないので（入力の矛盾）、合わない分を確かさ（重み）に応じて 3 つに振り分けました。入力を確かめてください。' });
@@ -1912,13 +1972,31 @@
       var nT = T.filter(function (tg) { return tg.fit; }).length;
       return {
         params: P, o2: { hb: o2in.hb, sao2: o2in.sao2, vo2: r0(o2in.vo2) }, targets: targets, notes: notes, assumed: assumed, tableNotes: tableNotes,
-        warnings: warnings, measured: meas, iterations: st.it,
-        // 収束：確かめ直した状態で、合わせた項目がすべて許容幅に入り、弁以外のパラメータが範囲の端に無いこと
+        warnings: warnings, measured: meas, iterations: st.it, verdict: verdict(targets, bad, badIn, badAsm, artSplit, atBounds),
+        // 収束：確かめ直した状態で、合わせた項目がすべて許容幅に入り（振り分けの違いの行は除く）、弁以外のパラメータが範囲の端に無いこと
         converged: !bad.length && !atBounds.some(function (b) { return !b.valve; }), ms: 0,
         atBounds: atBounds, polish: st.polished || null,
         notice: NOTICE, derived: d.items, reproducedAll: summary(M, o2), free: F, counts: { params: nFree, targets: nT },
         stateName: '入力した数値に合わせた状態'
       };
+    }
+
+    // 判定の行（結果の欄のいちばん上）。kind：ok・split（平均と脈圧は合い、収縮期・拡張期への振り分けだけが違う）・
+    // assumed（入力の項目は合い、仮定の目標が仮定の範囲の外）・bound（項目は合ったが、パラメータが動かせる範囲の端に当たった）・ng
+    function verdict(targets, bad, badIn, badAsm, artSplit, atBounds) {
+      var inRows = targets.filter(function (r) { return r.fitted && !r.assumed && r.status !== 'split'; });
+      var asmRows = targets.filter(function (r) { return r.fitted && r.assumed; });
+      var nSplit = targets.filter(function (r) { return r.status === 'split'; }).length;
+      var bnd = atBounds.some(function (b) { return !b.valve; });
+      var SPLIT = '平均と脈圧は合いました。収縮期・拡張期への振り分けは、モデルの動脈圧の波形の形で決まるため合いません（モデルの限界）';
+      var kind, text;
+      if (badIn.length) { kind = 'ng'; text = '許容幅に入らない項目があります'; }
+      else if (badAsm.length) { kind = 'assumed'; text = '入力した項目は合いました。仮定の目標が仮定の範囲の外に出ました' + (artSplit ? '。' + SPLIT : ''); }
+      else if (bnd) { kind = 'bound'; text = '項目は合いましたが、動かせる範囲の端に当たったパラメータがあります（警告を参照）'; }
+      else if (artSplit) { kind = 'split'; text = SPLIT; }
+      else { kind = 'ok'; text = '許容幅に入りました'; }
+      return { kind: kind, text: text, nOk: inRows.filter(function (r) { return r.status === 'ok'; }).length, n: inRows.length, nSplit: nSplit,
+        nAsmOk: asmRows.filter(function (r) { return r.status === 'ok'; }).length, nAsm: asmRows.length };
     }
 
     // 入力の有無（仮定の目標・比較のみの行は入力とみなさない）
@@ -2014,6 +2092,6 @@
     fit: fit,
     fitJob: fitJob,
     // 検査用（画面からは使わなくてよい）
-    _internal: { SCALE_KEYS: SCALE_KEYS, scaleClass: scaleClass, readInputs: readInputs, buildTargets: buildTargets, Runner: Runner, scaleParams: scaleParams, chenEes: chenEes, rapFromIvc: rapFromIvc, bsaMosteller: bsaMosteller, bvNadler: bvNadler }
+    _internal: { SCALE_KEYS: SCALE_KEYS, scaleClass: scaleClass, readInputs: readInputs, buildTargets: buildTargets, Runner: Runner, scaleParams: scaleParams, chenEes: chenEes, rapFromIvc: rapFromIvc, bsaMosteller: bsaMosteller, bvNadler: bvNadler, tok: tok, rangeLo: rangeLo, rangeHi: rangeHi }
   };
 });

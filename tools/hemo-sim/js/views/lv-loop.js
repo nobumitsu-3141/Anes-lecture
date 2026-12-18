@@ -218,16 +218,27 @@
     return out;
   }
 
-  function cached(st, key, b, S, prev, irregular) {
+  function cached(st, key, b, S, prev, irregular, live) {
     var c = st[key];
-    if (c && c.b === b && c.prev === (prev || null) && c.irr === !!irregular) return c.a;
+    var nLive = live && live.t ? live.t.length : -1;
+    // 進行中の拍とつなぐときは、終わりが決まるまで（伸びているあいだ）は記録が伸びるたびに作り直す
+    if (c && c.b === b && c.prev === (prev || null) && c.irr === !!irregular && c.live === !!live && (!live || c.done || c.nLive === nLive)) return c.a;
     var a = null;
-    if (prev) {
+    if (live) {
+      var LL = composeLive(b, live, S, irregular);
+      if (LL) a = analyze(LL, S);
+      if (a) {
+        st[key] = { b: b, prev: prev || null, irr: !!irregular, live: true, nLive: nLive, done: !LL._grow, a: a };
+        a.grow = !!LL._grow;
+        return a;
+      }
+    }
+    if (!a && prev) {
       var L = composeLoop(prev, b, S, irregular);
       if (L) a = analyze(L, S);
     }
     if (!a) a = analyze(b, S);
-    st[key] = { b: b, prev: prev || null, irr: !!irregular, a: a };
+    st[key] = { b: b, prev: prev || null, irr: !!irregular, live: !!live, nLive: nLive, done: false, a: a };
     return a;
   }
 
@@ -236,6 +247,7 @@
    * 両端の容量がずれて直線で結ばれ、速い心房細動では弛緩の線が途中で切れる。図では、隣り合う前の拍の時系列を
    * つなぎ、「前の拍の収縮の始まり（房室弁の閉鎖）」から「この拍の収縮の始まり」までを 1 つのループにする。
    * 計算の拍の区切りは変えない。数値の札は、描いたループの収縮を含む拍（多くは前の拍）の値を使う。
+   * ふだんは composeLive（1 拍の図と同じ拍 k → 進行中の拍 k＋1 の収縮の始まり）を使い、これは進行中の拍の記録が無いときの予備。
    * 心房細動（不規則な調律）では、収縮末期・拡張末期・1 回拍出量・駆出率・エネルギーを描いたループから求める
    * （計算の拍の窓で集計した値は、短い拍で収縮が窓をまたぐと、描いたループと食い違うため）。
    * つなげないとき（前の拍が無い・隣り合わない・駆出が 2 つ見つからない）は null（今までの 1 拍の窓で描く）。 */
@@ -315,6 +327,99 @@
     return L;
   }
 
+  /* ---------- 1 拍の図と同じ拍を描く：最後に終わった拍 k の収縮の始まり → 拍 k＋1 の収縮の始まり ----------
+   * 拍 k＋1 の頭（収縮の始まりまでの 0.1〜0.2 秒ぶん）は、計算の進行中の拍の時系列（sim.beat.wave。回る点と同じ値の記録）から取る。
+   * 拍 k＋1 の収縮がまだ始まっていない間は、ループの終わりを「いま」の点まで描く（_grow が真。充満の線に沿って伸び、
+   * 収縮の始まりで終わりが決まる）。数値の札は拍 k の値なので、1 拍の図・数値の帯と同じ拍になる。
+   * 使えないとき（進行中の拍の記録が無い・拍の番号が隣り合わない・駆出が見つからない）は null（前の拍とつなぐ今までの描き方へ）。 */
+  function composeLive(cb, w2, S, irregular) {
+    var BKt = window.PlotKit && window.PlotKit.beat;
+    var w1 = cb && cb.wave;
+    if (!BKt || !w1 || !w2 || !w1.t || !w2.t) return null;
+    var n1 = w1.t.length, n2 = w2.t.length, n = n1 + n2, i;
+    var keys = [S.vKey, S.pKey, S.qOut, S.qIn];
+    for (var k = 0; k < keys.length; k++) {
+      if (!w1[keys[k]] || !w2[keys[k]] || w1[keys[k]].length !== n1 || w2[keys[k]].length < n2) return null;
+    }
+    function cat(key) { var a = Array.prototype.slice.call(w1[key]); for (var q = 0; q < n2; q++) a.push(w2[key][q]); return a; }
+    var qo = cat(S.qOut), qi = cat(S.qIn), pV = cat(S.pKey);
+    var dt = n1 > 1 ? (w1.t[n1 - 1] - w1.t[0]) / (n1 - 1) : 0.001;
+    var mo = BKt.openMask(qo, n), mi = BKt.openMask(qi, n);
+    var lo = Infinity, hi = -Infinity, j;
+    for (i = 0; i < n; i++) { if (pV[i] < lo) lo = pV[i]; if (pV[i] > hi) hi = pV[i]; }
+    // 駆出の区間（composeLoop と同じ決め方）
+    var runs = [];
+    i = 0;
+    while (i < n) {
+      if (!mo[i]) { i++; continue; }
+      j = i; var pk = -Infinity;
+      while (j < n && mo[j]) { if (pV[j] > pk) pk = pV[j]; j++; }
+      if (pk >= lo + 0.5 * (hi - lo)) runs.push({ s: i, e: j });
+      i = j;
+    }
+    // 拍 k の駆出：拍 k の窓の中で始まる最後の駆出（窓の頭で開いたままのもの＝前の拍の駆出の続きは除く）
+    var iA = -1;
+    for (k = 0; k < runs.length; k++) if (runs[k].s > 0 && runs[k].s < n1) iA = k;
+    if (iA < 0) return null;
+    var rA = runs[iA], rB = runs[iA + 1] || null;
+    function startOf(r, floor) {
+      var from = r.s, best = -Infinity;
+      for (var z = r.s; z <= Math.min(n - 2, r.s + Math.floor((r.e - r.s) / 2)); z++) {
+        var d = pV[z + 1] - pV[Math.max(0, z - 1)];
+        if (d > best) { best = d; from = z; }
+      }
+      for (var x = from - 1; x >= floor; x--) if (mi[x]) return x + 1;
+      return -1;
+    }
+    var dmax = 0;
+    for (i = 1; i < n1 - 1; i++) { var d0 = pV[i + 1] - pV[i - 1]; if (d0 > dmax) dmax = d0; }
+    function riseOf(r) {
+      var z, iAn = r.s, bestD = -Infinity;
+      for (z = Math.max(1, r.s); z <= Math.min(n - 2, r.s + Math.floor((r.e - r.s) / 2)); z++) { var d1 = pV[z + 1] - pV[z - 1]; if (d1 > bestD) { bestD = d1; iAn = z; } }
+      for (z = iAn; z > 1; z--) if (!(pV[z] - pV[z - 2] > dmax * 0.03)) return z;
+      return -1;
+    }
+    var floorA = iA >= 1 ? runs[iA - 1].e : 0;
+    var ia = startOf(rA, floorA), cut = 'close';
+    if (ia <= 0) { ia = riseOf(rA); cut = 'rise'; }
+    if (ia <= 0) return null;
+    // 終わり：拍 k＋1 の収縮の始まり。まだ駆出の区間として数えられないうち（等容収縮の途中）は、
+    // 房室弁が閉じたあと圧が上がり始めていれば、その閉鎖（圧の立ち上がりで切るときは立ち上がり）を終わりにする
+    var ib = -1, grow = false, minR = Math.max(2, 0.05 * (hi - lo));
+    if (rB) ib = cut === 'close' ? startOf(rB, rA.e) : riseOf(rB);
+    if (ib <= 0) {
+      var last = n - 1, from0 = Math.max(rA.e, n1 - 1);
+      if (cut === 'close') {
+        var icl = -1;
+        for (var x = last; x > from0; x--) { if (mi[x]) break; if (mi[x - 1]) { icl = x; break; } }
+        if (icl > 0 && !mi[last] && pV[last] - pV[icl] > minR) ib = icl;
+      } else {
+        // 圧の立ち上がり：いまから前へ、圧が上がり続けている所をたどる
+        var z2 = last;
+        while (z2 - 2 > from0 && pV[z2] - pV[z2 - 2] > dmax * 0.03) z2--;
+        if (z2 < last && pV[last] - pV[z2] > minR) ib = z2;
+      }
+      if (ib <= 0) { ib = last; grow = true; }
+    }
+    if (ib <= ia + 8) return null;
+    var T1 = fin(cb.T) ? cb.T : w1.t[n1 - 1] + dt, w = { t: [] };
+    for (i = ia; i <= ib; i++) w.t.push(i < n1 ? w1.t[i] : T1 + w2.t[i - n1]);
+    keys.concat(WKEYS_EXTRA).forEach(function (key) {
+      if (!w1[key] || !w2[key] || w1[key].length !== n1 || w2[key].length < n2) return;
+      var a = [];
+      for (var q = ia; q <= ib; q++) a.push(q < n1 ? w1[key][q] : w2[key][q - n1]);
+      w[key] = a;
+    });
+    var L = Object.create(cb);
+    L.wave = w; L._loop = true; L._cut = cut; L._src = cb; L._edTo = rA.s - ia; L._grow = grow;
+    L[S.oldV] = null; L[S.oldP] = null;
+    if (irregular) {
+      S.esPoint.concat(S.edPoint).forEach(function (nm) { L[nm] = null; });
+      [S.edv, S.edp, S.sv, S.ef, S.sw, S.pe, S.pva, 'ea'].forEach(function (nm) { L[nm] = null; });
+    }
+    return L;
+  }
+
   // 拡張末期圧容積関係（経壁圧）
   function edpvr(A, V) {
     var r = A.rel;
@@ -373,7 +478,10 @@
       st._lastB = b;
     }
     var irregular = !!(b && b.rhythm === 'af') || !!(env.effective && env.effective.rhythm === 'af');
-    var A = b ? cached(st, '_a' + sideKey, b, S, st._prevB, irregular) : null;
+    // 進行中の拍の時系列（拍 k＋1 の頭）。計算の拍の番号が、この拍のすぐ次のときだけ使う
+    var simO = env.store && env.store.sim, liveW = null;
+    if (b && simO && simO.beat && simO.beat.wave && fin(b.beatIndex) && simO.beatCount === b.beatIndex) liveW = simO.beat.wave;
+    var A = b ? cached(st, '_a' + sideKey, b, S, st._prevB, irregular, liveW) : null;
     if (!A) {
       // まだ拍が無い・時系列が無いときは、空の軸だけ描く
       var p0 = plot.plot(ctx, {
@@ -384,9 +492,12 @@
       if (p0) { p0.note((S.vFloor) / 2, S.pFloor / 2, '最初の拍を待っています', { color: th.ink3, anchor: 'above' }); p0.done(); }
       return;
     }
-    var snaps = (env.snapshots || []).map(function (s, k) {
+    var snapsAll = (env.snapshots || []).map(function (s, k) {
       return { s: s, k: k, A: s && s.beat ? cached(st, '_s' + sideKey + k, s.beat, S) : null };
-    }).filter(function (o) { return o.A; });
+    });
+    var snaps = snapsAll.filter(function (o) { return o.A; });
+    // 形（時系列）を持たない記録（持ち越しで軽い形になったもの）は重ねられない。凡例に薄い色で断る
+    var snapsNoShape = snapsAll.filter(function (o) { return !o.A && o.s && o.s.name; });
 
     // 表示の圧：大気圧基準ならそのまま、経壁圧なら胸腔内圧と心膜の圧を引く
     function disp(X, i) { return tm ? X.P[i] - X.ext[i] : X.P[i]; }
@@ -399,14 +510,23 @@
      *   圧の差が 10 mmHg 以上かつループの圧の幅の 12% を超える（1 拍の窓で描く速い心房細動で、拍の区切りが収縮の途中に来る拍）
      *   容量の差が 1 回拍出量の 5% か 3 mL の大きいほうを超える（呼吸で拡張末期容量が拍ごとに動く・弛緩しきらないうちに次の収縮が始まる）
      * 面の塗りも同じ判定。 */
-    function closable(X) {
+    // fill が真のとき（面の塗り）は、伸びている途中のループも容量の差だけで決める（塗りが拍ごとに消えないように）
+    function closable(X, fill) {
       var n = X.n;
       if (n < 3) return true;
+      if (X.grow && !fill) return false;      // 終わりが「いま」の点：まだ閉じない
       var dp = Math.abs(disp(X, n - 1) - disp(X, 0));
       if (dp >= 10 && dp > 0.12 * Math.max(1, X.pmax - X.pmin)) return false;
       // 容量の差：両端の容量が 1 回拍出量の 5% か 3 mL の大きいほうを超えてずれるときは閉じない（直線で結ばない）
       var dv = Math.abs(X.V[n - 1] - X.V[0]), lim = Math.max(3, 0.05 * (fin(X.sv) ? Math.abs(X.sv) : 0));
       return !(dv > lim);
+    }
+    // 記録の輪：両端は充満の線の上にあるので、結んで閉じる（止まった絵なので切れ目を見せない）。圧が跳ぶ拍の窓だけは閉じない
+    function closableSnap(X) {
+      var n = X.n;
+      if (n < 3) return true;
+      var dp = Math.abs(disp(X, n - 1) - disp(X, 0));
+      return !(dp >= 10 && dp > 0.12 * Math.max(1, X.pmax - X.pmin));
     }
     function esDisp(X) { return tm ? X.esTm : X.es.p; }
     function edDisp(X) { return tm ? X.ed.p - X.extEd : X.ed.p; }
@@ -434,10 +554,19 @@
 
     // ---- 凡例（いまの拍と記録だけ。補助の線は線のそばに名前を書く）
     var legend = [{ text: 'いまの拍', color: col, lw: env.lw * 1.8 }];
-    if (env.w < 460 && !snaps.length) legend = [];     // 小さな図で記録が無いときは、ループが 1 つなので省く
+    if (env.w < 460 && !snaps.length && !(env.snapshots || []).length) legend = [];     // 小さな図で記録が無いときは、ループが 1 つなので省く
     snaps.forEach(function (o) {
       legend.push({ text: '記録 ' + o.s.name, color: th.snaps[o.k], dash: plot.SNAP_DASH[o.k], lw: env.lw * 1.15 });
     });
+    snapsNoShape.forEach(function (o) {
+      legend.push({ text: '記録 ' + o.s.name + '（形は持ち越していません）', color: th.ink3, textColor: th.ink3, marker: 'none' });
+    });
+    // 切れ目の凡例：ループが閉じない拍があったら、その後 20 拍は凡例に出しておく（拍ごとに出たり消えたりして図が動かないように）
+    if (!closable(A) && !A.grow && fin(b.beatIndex)) st._openAt = b.beatIndex;
+    var gapAge = fin(st._openAt) && fin(b.beatIndex) ? b.beatIndex - st._openAt : -1;
+    if (gapAge >= 0 && gapAge < 20 && legend.length) {
+      legend.push({ text: '点線＝次の拍との拡張末期容量の差', color: col, dash: [env.lw * 0.9, env.lw * 2.1], lw: Math.max(1, env.lw * 0.8) });
+    }
     // エネルギーの値（計算の集計。無ければ図から求めた値）
     var swV = fin(A.sw) ? A.sw : A.area;
     var peV = fin(A.pe) ? A.pe : A.peFig;    // 右室は計算に無いので、図の領域から求める
@@ -559,15 +688,18 @@
     // 置ける隅が無ければ、図の上の行に 1 行で出す（入る項目だけ）
     var rows = tiny ? [] : makeRows(), boxCorner = null;
     if (!tiny) {
-      var closed = function (X) { var q = loopPts(X); if (closable(X)) q.push(q[0]); return q; };
-      var obst = [closed(A), espLine, dia, eaLine].concat(snaps.map(function (o) { return closed(o.A); }));
+      var closed = function (X, snap) { var q = loopPts(X); if (snap ? closableSnap(X) : closable(X, true)) q.push(q[0]); return q; };
+      var obst = [closed(A), espLine, dia, eaLine].concat(snaps.map(function (o) { return closed(o.A, true); }));
       var boxOpt = { size: env.fs * (small ? 0.78 : 0.84), maxW: (p.x1 - p.x0) * (small ? 0.62 : 0.5) };
-      ['tr', 'tl', 'br', 'bl'].some(function (c) {
+      // 置き場は前のコマの隅を先に試す（ループが伸びる途中で札が隅から隅へ跳ばないように）
+      var corners = ['tr', 'tl', 'br', 'bl'];
+      if (st._boxCorner && corners.indexOf(st._boxCorner) > 0) corners = [st._boxCorner].concat(corners.filter(function (c) { return c !== st._boxCorner; }));
+      corners.some(function (c) {
         var o = { corner: c, dry: true }; for (var k in boxOpt) o[k] = boxOpt[k];
         var r = p.panel(rows, o);
         if (!r || r.h > (p.y0 - p.y1) - 4 || r.w > (p.x1 - p.x0) - 4) return false;
         if (hitsAny(p, obst, { x: r.x - 3, y: r.y - 3, w: r.w + 6, h: r.h + 6 })) return false;
-        boxCorner = c; return true;
+        boxCorner = c; st._boxCorner = c; return true;
       });
       if (!boxCorner) {
         // 1 行の題に入る項目だけ並べる
@@ -583,7 +715,11 @@
           while (items.length && ctx.measureText(t + '・' + items[0]).width <= tw) t += '・' + items.shift();
           return ctx.measureText(t).width > tw ? plot.fitText(ctx, t, tw) : t;
         };
-        var t = fill(efSvLine);
+        // 入らなければ、断りを短い形（「（逆流込み）」）にし、それでも入らなければ「この拍：」を省く（小さな図の題と同じ。省略記号で切らない）
+        var shortNoteB = noEj ? '（補助込み）' : withReg ? '（逆流込み）' : '';
+        var candsB = [efSvLine, (perBeat ? 'この拍：' : '') + efSvCore + shortNoteB, efSvCore + shortNoteB, efSvCore], head0 = efSvLine;
+        for (var cb = 0; cb < candsB.length; cb++) if (ctx.measureText(candsB[cb]).width <= tw) { head0 = candsB[cb]; break; }
+        var t = fill(head0);
         if (withReg && fin(svFwd)) t += '\n' + fill('前へ出る 1 回拍出量 ' + svFwd.toFixed(0) + ' mL');
         ctx.restore();
         spec.title = t;
@@ -598,7 +734,7 @@
     // ---- エネルギー（ループの面積と、収縮末期の位置エネルギー）
     var peArea = NaN, peCentroid = null;
     if (energy && fin(A.slope) && A.rel) {
-      if (closable(A)) p.area(loopPts(A), { color: col, alpha: 0.2 });
+      if (closable(A, true)) p.area(loopPts(A), { color: col, alpha: 0.2 });
       // 収縮末期圧容積関係（無負荷容量 → 収縮末期の点）、収縮末期の容量で縦に下りて拡張末期圧容積関係、それに沿って無負荷容量へ戻る
       var vEs = A.es.v, pe = A.peTm.map(function (q) { return [q[0], q[1] + (tm ? 0 : (q[2] === 'es' ? A.extEs : A.extEd))]; });
       p.area(pe, { color: th.aux, alpha: 0.32 });
@@ -614,12 +750,23 @@
 
     // ---- 記録のループ
     snaps.forEach(function (o) {
-      p.line(loopPts(o.A), { color: th.snaps[o.k], dash: plot.SNAP_DASH[o.k], lw: env.lw * 1.15, close: closable(o.A) });
+      p.line(loopPts(o.A), { color: th.snaps[o.k], dash: plot.SNAP_DASH[o.k], lw: env.lw * 1.15, close: closableSnap(o.A) });
     });
 
     // ---- いまのループ
     var cur = loopPts(A);
-    p.line(cur, { color: col, lw: env.lw * 1.8, close: closable(A) });
+    var curClosed = closable(A);
+    p.line(cur, { color: col, lw: env.lw * 1.8, close: curClosed });
+    /* 切れ目：ループが閉じないとき（呼吸や心房細動で、次の拍の拡張末期容量がこの拍と違う）は、終わりの点に白抜きの三角を置き、
+     * 始まり（この拍の収縮の始まり）と終わり（次の拍の収縮の始まり）を細い点線で結ぶ。
+     * 終わりが「いま」の点（伸びている途中）のときは、回る点がその端にいるので印を置かない（動きを止めているときは三角だけ） */
+    var endMark = !curClosed && (!A.grow || still);
+    if (endMark) {
+      if (!A.grow) p.line([cur[A.n - 1], cur[0]], { color: col, lw: Math.max(1, env.lw * 0.8), dash: [env.lw * 0.9, env.lw * 2.1], alpha: 0.9 });
+      p.dot(cur[A.n - 1][0], cur[A.n - 1][1], { color: th.paper, ring: col, r: env.lw * 1.7, ringW: env.lw * 0.95, shape: 'triangle' });
+    }
+    var endPx = endMark ? [p.X(cur[A.n - 1][0]), p.Y(cur[A.n - 1][1])] : null;
+    if (endPx) { var er = env.lw * 2.6; p.avoid({ x: endPx[0] - er, y: endPx[1] - er, w: er * 2, h: er * 2 }); }
 
     // ---- 弁の開閉の印
     var showValveText = !small;
@@ -759,10 +906,18 @@
       var nmIvr = BKn ? BKn.phaseName('ivr', sdv('ivr', dV(mk[k3], mk[k4])), A.sv, { cause: cause, was: was.ivr }) : '等容弛緩';
       var nmFillReg = BKn && cause === 'reg' && rise !== mk[k1] ? BKn.phaseName('dclosed', sdv('fill', dV(mk[k1], rise)), A.sv, { cause: cause, was: was.fill }) : null;
       was.ivc = nmIvc !== '等容収縮'; was.ivr = nmIvr !== '等容弛緩'; was.fill = !!nmFillReg;
+      // 等容収縮の名前の位置。この拍に等容収縮が無くても（動脈弁が収縮の始まりと同じ標本で開く）、直近 10 拍のうちにあれば、
+      // 動脈弁が開いた角に名前を残す（拍ごとに出たり消えたりしないように）
+      var ivcAt = function () {
+        if (mk[k2] == null || rise == null) return null;
+        if (spanIx(rise, mk[k2]) >= 1) { if (fin(bid)) st._ivcSeen = bid; return sideAt(rise, mk[k2], 1); }
+        return fin(bid) && fin(st._ivcSeen) && bid - st._ivcSeen >= 0 && bid - st._ivcSeen <= 10 ? [A.V[mk[k2]], disp(A, mk[k2])] : null;
+      };
       phases = [
         { at: extreme(mk[k4], mk[k1], false), text: '充満', anchor: ['below', 'above', 'right', 'left'] },
-        // 動脈弁が房室弁の閉鎖とほぼ同時に開く拍（徐脈の右室で、心房収縮で肺動脈弁が先に開くなど）は等容収縮が無いので、名前を付けない
-        { at: mk[k2] != null && rise != null && spanIx(rise, mk[k2]) >= 3 ? sideAt(rise, mk[k2], 1) : null, text: nmIvc, side: true, anchor: ['right', 'left', 'above', 'below'] },
+        // 動脈弁が収縮の始まりと同じ標本で開く拍（徐脈の右室で、心房収縮で肺動脈弁が先に開くなど）は等容収縮が無いので、名前を付けない。
+        // 短くてもある拍は名前を出す（線に掛かるときは引き出し線で外へ）
+        { at: ivcAt(), text: nmIvc, side: true, anchor: ['right', 'left', 'above', 'below'] },
         { at: ejectAt(mk[k2], mk[k3]), text: '駆出', anchor: ['above', 'below', 'right', 'left'] },
         { at: sideAt(mk[k3], mk[k4], -1), text: nmIvr, side: true, anchor: ['left', 'right', 'below', 'above'] }
       ];
@@ -779,12 +934,52 @@
       }
       return inside;
     }
-    phases.forEach(function (ph) {
-      if (!ph.at) return;
-      var side = ph.side;
-      p.note(ph.at[0], ph.at[1], ph.text, { color: col, weight: 600, size: nfs, anchor: ph.anchor, offset: env.fs * 0.55, optional: true,
-        reject: function (r) { return hitsAny(p, [cur], r) || (side && insideLoop(r.x + r.w / 2, r.y + r.h / 2)); } });
-    });
+    /* 時相の名前は落とさない。置き方：
+     *   1) 前のコマで置いた場所（点からのずれ）を先に試す（拍ごとに動かさない。段・図・大きさを変えたときだけ決め直す）
+     *   2) 向きの 4 つ（ph.anchor の順）
+     *   3) ループの外へ向けて、短い引き出し線つき
+     * 避けるもの：いまのループの線・収縮末期圧容積関係の線・実効動脈エラスタンスの線、先に置いた注記と数値の札、
+     * ループの内側（収縮・弛緩の辺の名前と、引き出し線つきの名前）。
+     * 置く順は、病態に固有の名前 ＞ 等容の 2 つ ＞ 駆出・充満。ごく小さい図（tiny）でどこにも置けないときだけ、駆出・充満は省く。 */
+    var STD = { '充満': 2, '駆出': 2, '等容収縮': 1, '等容弛緩': 1 };
+    var phKey = [sideKey, tm ? 'T' : 'A', Math.round(env.w), Math.round(env.h), env.lecture ? 'L' : '', energy ? 'E' : '',
+      (function () { var mk2 = env.store && env.store.marks; var lm = mk2 && mk2.length ? mk2[mk2.length - 1] : null; return lm ? lm.beat + ':' + lm.text : ''; })()].join('|');
+    var phMem = st._phMem && st._phMem.key === phKey ? st._phMem : (st._phMem = { key: phKey, pos: {} });
+    var cxL = (p.X(A.vmin) + p.X(A.vmax)) / 2, cyL = (p.Y(Math.max.apply(null, cur.map(function (q) { return q[1]; }))) + p.Y(Math.min.apply(null, cur.map(function (q) { return q[1]; })))) / 2;
+    var avoidLines = [cur, espLine, eaLine];
+    // 終わりの印（白抜きの三角）と点線も、名前で隠さない
+    if (endPx && !A.grow) avoidLines.push([cur[A.n - 1], cur[0]]);
+    phases.map(function (ph, k) { return { ph: ph, k: k, pri: STD[ph.text] != null ? STD[ph.text] : 0 }; })
+      .sort(function (a, c) { return a.pri - c.pri || a.k - c.k; })
+      .forEach(function (o) {
+        var ph = o.ph;
+        if (!ph.at) return;
+        var side = ph.side, ax = p.X(ph.at[0]), ay = p.Y(ph.at[1]);
+        // 外へ向かう向き（ループの中心から点へ）。それを中心に ±30・60・90 度、離す距離を 3 段
+        var ux = ax - cxL, uy = ay - cyL, ul = Math.hypot(ux, uy);
+        if (!(ul > 1)) { ux = 0; uy = -1; } else { ux /= ul; uy /= ul; }
+        var leaders = [];
+        [0.9, 1.8, 2.9].forEach(function (dd) {
+          [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180].forEach(function (deg) {
+            var a = deg * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
+            leaders.push({ ux: ux * c - uy * sn, uy: ux * sn + uy * c, d: dd * nfs });
+          });
+        });
+        var prev = phMem.pos[ph.text];
+        p.note(ph.at[0], ph.at[1], ph.text, { color: col, weight: 600, size: nfs, anchor: ph.anchor, offset: env.fs * 0.55,
+          prefer: prev || null, leaders: leaders, leaderColor: col,
+          optional: tiny && o.pri === 2,
+          // 重さ：いまのループの線に掛かる 60、圧容積関係・実効動脈エラスタンスの線・点線 25、収縮・弛緩の辺の名前がループの内側 30
+          // （どこにも空きが無いときに、ループの線を隠す所より、細い線に掛かる所を選ぶ）
+          reject: function (r) {
+            var pen = 0;
+            if (hitsAny(p, [cur], r)) pen += 60;
+            else if (hitsAny(p, avoidLines.slice(1), r)) pen += 25;
+            if (side && insideLoop(r.x + r.w / 2, r.y + r.h / 2)) pen += 30;
+            return pen;
+          } });
+        if (p.lastNote) phMem.pos[ph.text] = { dx: p.lastNote.dx, dy: p.lastNote.dy, leader: !!p.lastNote.leader };
+      });
     // ここから先の注記（線の名前・弁の名前）は、ループの外形を避ける（時相の名前は先に置いてあるので影響しない）
     p.avoid({ x: p.X(A.vmin), y: p.Y(A.pmax - (tm ? A.extEs : 0)), w: p.X(A.vmax) - p.X(A.vmin), h: p.Y(A.pmin) - p.Y(A.pmax) });
     if (labelESP) p.note(labelESP[0], labelESP[1], '収縮末期圧容積関係', { color: th.ink3, size: nfs, box: true, anchor: ['right', 'left', 'below', 'above'], optional: true });
@@ -827,7 +1022,7 @@
       ed: { v: A.ed.v, p: A.ed.p, disp: edDisp(A), curve: edpvrAt(A, A.ed.v), loop: A.iEd >= 0 ? disp(A, A.iEd) : null, loopV: A.iEd >= 0 ? A.V[A.iEd] : null },
       sim: { esv: b[S.esv], esp: b[S.esp] }, extEs: A.extEs, extEd: A.extEd, vsEd: A.vsEd,
       axis: [vMax, pMin, pMax],
-      loop: A.loop, closed: closable(A), n: A.n, dvEnds: A.V[A.n - 1] - A.V[0], dpEnds: disp(A, A.n - 1) - disp(A, 0),
+      loop: A.loop, grow: !!A.grow, closed: closable(A), n: A.n, dvEnds: A.V[A.n - 1] - A.V[0], dpEnds: disp(A, A.n - 1) - disp(A, 0),
       marks: A.marks.map(function (q) { return [q.key, q.i]; }), phases: A.phaseNames || null, noEj: noEj, sv: A.sv, ef: A.ef,
       beatIndex: b.beatIndex, srcIndex: bs.beatIndex
     };
@@ -869,21 +1064,27 @@
         + '和である圧容積面積（心筋の酸素消費量とよく比例する）を出します。値は計算部分が経壁圧で数えたものです。'
         + '「経壁圧」を切ったとき（大気圧基準）は測ったままの圧で、胸腔内圧と心膜の圧のぶんだけ全体が持ち上がります（心タンポナーデや呼気終末陽圧で目立つ）。'
         + '「経壁圧」を入れると、それを引いた、心筋の壁にかかる圧で描きます。'
-        + '1 つのループは、心室の収縮の始まり（房室弁が閉じた時点）から次の収縮の始まりまでです。呼吸で拡張末期容量が拍ごとに動くときや、'
-        + '心房細動で弛緩しきらないうちに次の収縮が始まるときは、両端の容量がずれるので、ループを閉じずに描きます（右下の角が少し開きます）。'
-        + '数値の札は、描いているループの拍の値です。'
+        + '1 つのループは、1 拍の図と同じ拍（最後に終わった拍）の、心室の収縮の始まり（房室弁が閉じた時点）から次の拍の収縮の始まりまでです。'
+        + '次の拍の収縮がまだ始まっていない間は、ループの終わりを回る点の位置まで描きます（充満の線に沿って伸び、収縮が始まった所で終わりが決まります）。'
+        + '呼吸で拡張末期容量が拍ごとに動くときや、心房細動で拍の長さがばらつくときは、両端の容量がずれるので、ループを閉じずに描きます。'
+        + 'そのときは終わりの点に小さな白抜きの三角を置き、始まりと終わりを細い点線で結びます（点線＝次の拍との拡張末期容量の差）。'
+        + 'ずれは、呼吸のある状態の右室や心房細動では 10〜30 mL になることがあります。次の拍の拡張末期容量が小さければ充満の線は拡張末期の四角の手前で終わり、'
+        + '大きければ四角を越えて右へ伸びます。'
+        + '数値の札は、描いているループの拍（1 拍の図と同じ拍）の値です。回る点は、いま進んでいる次の拍の位置なので、次の拍の収縮が始まると、'
+        + 'ループの終わりの点から上へ進み、拍ごとに形が違うときはループの線から離れて動きます。'
+        + '時相の名前は、置き場が無いときは短い引き出し線でループの外に出します。'
         + '弁の印は、弁を通る流量の向きが変わった時点です。逆流や補助の脱血で、弁がすべて閉じているはずの区間に容量が動くとき（1 回拍出量の 5% か 3 mL を超えるとき）は、'
         + '時相を「等容」と呼ばず、「収縮の始まり（逆流あり）」「弛緩（逆流あり）」「逆流で満ちる」（大動脈弁逆流で、房室弁が閉じたあとも逆流で満ちていく区間）などと呼びます。'
         + '動脈弁が 1 度も開かない拍（左室からの脱血が多いときなど）は、「充満」と「収縮（大動脈弁は開かない）」の 2 つに分け、1 回拍出量は補助が運んだぶんを含むと断り、実効動脈エラスタンスは出しません。',
       axes: [
         { name: '横軸', text: '心室の容量（mL）。0 は心室が空の状態です。' },
         { name: '縦軸', text: '心室の圧（mmHg）。見出しの「経壁圧」で、大気圧基準と経壁圧を切り替えます。' },
-        { name: '線と印', text: '太い実線がいまの拍、記録 A は破線、B は一点鎖線、C は点線です。細い灰色の直線と曲線が圧容積関係、細い濃い線が実効動脈エラスタンス。大きな丸が収縮末期、大きな四角が拡張末期、小さな塗ったひし形が弁の閉鎖、小さな白抜きの丸が弁の開放です。' }
+        { name: '線と印', text: '太い実線がいまの拍、記録 A は破線、B は一点鎖線、C は点線です（記録のループは両端を結んで閉じて描きます。形を持ち越していない記録は重ねられないので、凡例に「形は持ち越していません」と出ます）。細い灰色の直線と曲線が圧容積関係、細い濃い線が実効動脈エラスタンス。大きな丸が収縮末期、大きな四角が拡張末期、小さな塗ったひし形が弁の閉鎖、小さな白抜きの丸が弁の開放、小さな白抜きの三角が閉じないループの終わり、それと始まりを結ぶ細い点線が次の拍との拡張末期容量の差です。' }
       ]
     },
     describe: describe,
     draw: draw,
     // 試験のために解析を読めるようにしておく（読むだけ。画面からは使わない）
-    debug: { analyze: analyze, compose: composeLoop, sides: SIDES }
+    debug: { analyze: analyze, compose: composeLoop, composeLive: composeLive, sides: SIDES }
   });
 })();

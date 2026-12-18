@@ -19,12 +19,13 @@
  *   8. 長時間（速度 ×4 で 3 分）動かして、メモリが増え続けない。1 コマの時間。
  *   9. 画面から当てた数値と、Node で同じ当て方（HemoApply）をした数値が一致する（E2E_ONLY=equal）。
  *  10. 内容が指す図の名前（look・layout）が全部開け、内容が使うキーが全部キーの表にある（E2E_ONLY=refs）。
+ *  11. 画面に出ている文に、出典の内部の id・英字の内部の名前・強調や TeX の記号が出ていない（E2E_ONLY=texts）。
  *
  * 環境変数
  *   HEMO_SAMPLE_CONTENT=見本のファイル  内容（病態・介入・症例）がまだ空・少ないあいだ、約束どおりの形の見本を先に読み込む
  *                                      （本物のファイルに中身があれば、そちらが上書きする）
  *   E2E_QUICK=1                        幅は 3 種、長時間は 30 秒、見本の合わせ込みは代替の経路を 3 例に（開発中の確認用）
- *   E2E_ONLY=presets,cases,...         一部だけ走らせる（presets・collapse・inter・cases・caseonce・patient・views・dialogs・widths・keys・hot・long・equal・refs。
+ *   E2E_ONLY=presets,cases,...         一部だけ走らせる（presets・collapse・inter・cases・caseonce・patient・views・dialogs・widths・keys・hot・long・equal・refs・texts。
  *                                      caseonce は 2b だけ。cases は 2 と 2b）
  * 終了コード：失敗があれば 1。
  */
@@ -348,6 +349,40 @@ async function testInterventions(browser) {
     var after = await page.evaluate(function () { return Object.keys(window.__hemo.engine.mods()).length; });
     check(after === before - 1, '「いま効いている介入」の「外す」で 1 つ外れる（' + before + ' → ' + after + '）');
   }
+  /* 操作した直後の「変化の途中」（U6）：操作してすぐ札が出る、「落ち着くまで進める」のあとは消える、
+   * 何も操作しないあいだは出たままにならない。落ち着く前の記録は、名札に「（変化の途中）」が付く。 */
+  await page.click('#btnReset'); await idle(page);
+  async function movingOn() {
+    return page.evaluate(function () {
+      var b = document.getElementById('statusBar');
+      return !!b && !b.hidden && /変化の途中/.test(b.textContent);
+    });
+  }
+  var calmFirst = await movingOn();
+  var pick = null;
+  for (var q = 0; q < C.inter.length; q++) if (C.inter[q].kind !== 'bolus') { pick = C.inter[q]; break; }
+  if (pick) {
+    await page.click('[data-inter="' + pick.id + '"] .card-pick');
+    await page.evaluate(function () { window.__hemo._ui.engine.advance(0.4); window.__hemo._ui.shell.afterBeat(); });
+    await page.waitForTimeout(80);
+    var movingNow = await movingOn();
+    // 落ち着く前に記録する → 名札に「（変化の途中）」
+    await page.click('#btnSnap');
+    await page.waitForTimeout(120);
+    var lab = await page.evaluate(function () { var s = window.__hemo.store.snapshots[0]; return s ? s.label : ''; });
+    await page.click('#btnSettle');
+    await page.waitForFunction(function () { return !window.__hemo._ui.engine.settling(); }, null, { timeout: 120000 });
+    await page.evaluate(function () { window.__hemo._ui.shell.afterBeat(); });
+    await page.waitForTimeout(80);
+    var afterSettle = await movingOn();
+    // 何も操作せずに進めても、札は戻ってこない
+    await page.evaluate(function () { window.__hemo._ui.engine.advance(12); window.__hemo._ui.shell.afterBeat(); });
+    await page.waitForTimeout(80);
+    var stillCalm = await movingOn();
+    check(!calmFirst && movingNow, '介入を入れた直後に「変化の途中」が出る（基準では出ていない）');
+    check(/（変化の途中）/.test(lab), '落ち着く前の記録は、名札に「（変化の途中）」が付く（' + lab + '）');
+    check(!afterSettle && !stillCalm, '「落ち着くまで進める」のあとは札が消え、操作しないあいだは出てこない');
+  }
   await P.close();
 }
 
@@ -411,6 +446,48 @@ async function testCases(browser) {
     check(/^1\./.test(t) && !P.errors.length, '症例の「前へ」で 1 段目に戻り、当て直せる（' + t + '）');
     await page.click('#tabpanel-cases [data-act="quit"]'); await idle(page);
   }
+  /* 「前へ」を押した直後（U1）：欄がすぐ戻り先の段になり、当て直しのあいだはボタンが押せない。
+   * 連打しても 1 段しか戻らず、当て直しのあとの状態が Node（HemoApply.stateAt）と一致する。 */
+  var scN = (CONTENT_N.scenarios || [])[0];
+  if (scN && scN.steps.length >= 3) {
+    await tab(page, 'cases');
+    await page.click('[data-case-start="' + scN.id + '"]'); await idle(page);
+    await page.click('#tabpanel-cases [data-act="first"]'); await idle(page);
+    await page.click('#tabpanel-cases [data-act="next"]'); await idle(page);
+    await page.click('#tabpanel-cases [data-act="next"]'); await idle(page);
+    var before = await page.textContent('#tabpanel-cases .case-step-title');
+    // 「前へ」を 2 回続けて押す（2 回目は、当て直しの最中なので効かないこと）
+    await page.evaluate(function () {
+      var h = document.getElementById('tabpanel-cases'), b = h.querySelector('[data-act="prev"]');
+      b.click(); b.click();
+    });
+    var just = await page.evaluate(function () {
+      var h = document.getElementById('tabpanel-cases'), dis = {};
+      Array.prototype.forEach.call(h.querySelectorAll('[data-act]'), function (b) { dis[b.dataset.act] = !!b.disabled; });
+      return { title: (h.querySelector('.case-step-title') || {}).textContent || '', dis: dis,
+        settling: window.__hemo._ui.engine.settling() };
+    });
+    check(/^3\./.test(before) && /^2\./.test(just.title),
+      '症例の「前へ」の直後に、欄がすぐ戻り先の段になる（' + before + ' → ' + just.title + '）');
+    check(just.dis.show !== false && just.dis.next === true && just.dis.prev === true,
+      '当て直しのあいだは「変化を見る」「次へ」「前へ」が押せない（押せる：'
+        + Object.keys(just.dis).filter(function (k) { return !just.dis[k]; }).join('・') + 'のみ）');
+    await idle(page);
+    var after = await page.evaluate(function () {
+      var e = window.__hemo._ui.engine;
+      return { title: (document.querySelector('#tabpanel-cases .case-step-title') || {}).textContent || '',
+        st: JSON.parse(JSON.stringify(e.state())), tbv: e.params().tbv };
+    });
+    var ref2 = HemoApply.stateAt(CONTENT_N, scN, 0, HemoSimN.DEFAULTS);
+    var refTbv2 = ref2.params.tbv != null ? ref2.params.tbv : HemoSimN.DEFAULTS.tbv;
+    var diff2 = sameState(after.st, ref2);
+    if (Math.abs(after.tbv - refTbv2) > 1e-6) diff2.push('計算の全血液量 画面 ' + after.tbv + ' / Node ' + refTbv2);
+    check(/^2\./.test(after.title) && !diff2.length,
+      '「前へ」を連打しても 1 段だけ戻り、状態が Node と一致する（' + after.title
+        + (diff2.length ? '：' + diff2.slice(0, 3).join('、') : '') + '）');
+    await page.click('#tabpanel-cases [data-act="quit"]'); await idle(page);
+  }
+  check(!P.errors.length, 'この確認のあいだ、コンソールのエラーが無い' + (P.errors.length ? '：' + P.errors.slice(0, 3).join(' | ') : ''));
   await P.close();
 }
 
@@ -1673,6 +1750,147 @@ async function testRefs(browser) {
   await P.close();
 }
 
+/* ---------- 11. 画面に出ている文の点検（E2E_ONLY=texts）
+ * 自動テストが通っているのに画面に取り残しが残ったことが続いたので、実際に表示されている文と
+ * title・aria-label を機械で調べる。拾うのは、5 つのタブ・病態の全段階・介入のカード・下の引き出し・
+ * 説明のダイアログ 5 つ・図ごとの読み方・症例 1 本の全段・「数値から始める」の見本 1 つ。
+ * 探すのは (a) 出典の内部の id (b) 英字の内部の名前（語の頭からの camelCase。単位と医学の略語は除く）
+ * (c) 強調の記号 (d) TeX の記号 (e) undefined・NaN・[object。 */
+
+var TEXT_UNIT_OK = ['mmHg', 'mL', 'dL', 'cmH', 'kPa', 'mEq', 'mOsm'];
+var TEXT_ABBR_OK = ['mPAP', 'mPa', 'pH'];
+
+async function grabTexts(page, src, bag) {
+  var got = await page.evaluate(function () {
+    Array.prototype.forEach.call(document.querySelectorAll('details'), function (d) { d.open = true; });
+    var lines = document.body.innerText.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+    var attrs = [];
+    Array.prototype.forEach.call(document.querySelectorAll('[title],[aria-label],[placeholder]'), function (e) {
+      ['title', 'aria-label', 'placeholder'].forEach(function (a) {
+        var v = e.getAttribute(a);
+        if (v) attrs.push(v);
+      });
+    });
+    return lines.concat(attrs);
+  });
+  got.forEach(function (l) { if (!(l in bag)) bag[l] = src; });
+}
+
+async function testTexts(browser) {
+  section('11. 画面に出ている文に、内部の名前や記号が出ていない');
+  var P = await open(browser), page = P.page, C = await content(page);
+  var bag = {};
+  await grabTexts(page, 'はじめ', bag);
+  var tabs = ['knobs', 'presets', 'cases', 'measure', 'oxygen'];
+  for (var i = 0; i < tabs.length; i++) {
+    if (await page.$('#tab-' + tabs[i])) { await tab(page, tabs[i]); await grabTexts(page, 'タブ ' + tabs[i], bag); }
+  }
+  // 病態：全段階のカードの文
+  await tab(page, 'presets');
+  for (var pi = 0; pi < C.presets.length; pi++) {
+    var p0 = C.presets[pi], sel = '[data-preset="' + p0.id + '"]';
+    await page.evaluate(function (pid) {
+      var c = document.querySelector('[data-preset="' + pid + '"]');
+      for (var d = c && c.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+    }, p0.id);
+    for (var lv = 0; lv < Math.max(1, p0.levels); lv++) {
+      if (p0.levels > 1) {
+        var b = await page.$(sel + ' .segmented .btn:nth-child(' + (lv + 1) + ')');
+        if (b) { await b.click(); await page.waitForTimeout(60); }
+      }
+      await grabTexts(page, '病態 ' + p0.id + ' ' + lv, bag);
+    }
+  }
+  // 介入：カードの文（入れずに読むだけ）
+  for (var ii = 0; ii < C.inter.length; ii++) {
+    await page.evaluate(function (iid) {
+      var c = document.querySelector('[data-inter="' + iid + '"]');
+      for (var d = c && c.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+    }, C.inter[ii].id);
+    await grabTexts(page, '介入 ' + C.inter[ii].id, bag);
+  }
+  // 下の引き出し（すべての数値・比較・内部の値）
+  await page.click('#btnSnap'); await page.waitForTimeout(150);
+  var drawers = ['all', 'compare', 'internal'];
+  for (var di = 0; di < drawers.length; di++) {
+    var t0 = await page.$('[data-drawer-tab="' + drawers[di] + '"]');
+    if (!t0) { await page.click('#btnCompare'); await page.waitForTimeout(200); t0 = await page.$('[data-drawer-tab="' + drawers[di] + '"]'); }
+    if (t0) { await t0.click(); await page.waitForTimeout(300); await grabTexts(page, '引き出し ' + drawers[di], bag); }
+  }
+  // 説明のダイアログ 5 つ
+  var dlgs = ['使い方', '用語集', '出典の一覧', 'このモデルの限界', '注意書き'];
+  for (var ki = 0; ki < dlgs.length; ki++) {
+    await page.focus('#btnMore'); await page.keyboard.press('Enter'); await page.waitForTimeout(80);
+    await page.click('#moreMenu button.menu-item:has-text("' + dlgs[ki] + '")');
+    await page.waitForTimeout(250);
+    await grabTexts(page, 'ダイアログ ' + dlgs[ki], bag);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(120);
+  }
+  // 図ごとの読み方
+  for (var vi = 0; vi < C.views.length; vi++) {
+    await page.selectOption('#panel-view-0', C.views[vi].id).catch(function () {});
+    await page.waitForTimeout(250);
+    await grabTexts(page, '図 ' + C.views[vi].id, bag);
+    var hb = await page.$('#panels .panel:first-child button[title*="読み方"], #panels .panel:first-child button[aria-label*="読み方"]');
+    if (hb) {
+      await hb.click(); await page.waitForTimeout(300);
+      await grabTexts(page, '図の読み方 ' + C.views[vi].id, bag);
+      await page.keyboard.press('Escape'); await page.waitForTimeout(120);
+    }
+  }
+  // 症例 1 本の全段
+  if (C.cases.length) {
+    await tab(page, 'cases');
+    await page.click('[data-case-start="' + C.cases[0].id + '"]'); await idle(page);
+    await page.click('#tabpanel-cases [data-act="first"]'); await idle(page);
+    for (var si = 0; si < C.cases[0].steps; si++) {
+      if (await page.$('#tabpanel-cases [data-act="show"]')) { await page.click('#tabpanel-cases [data-act="show"]'); await idle(page); }
+      await grabTexts(page, '症例 ' + C.cases[0].id + ' 段 ' + (si + 1), bag);
+      await page.click('#tabpanel-cases [data-act="next"]'); await idle(page);
+    }
+    await grabTexts(page, '症例 ' + C.cases[0].id + ' まとめ', bag);
+    var back = await page.$('#tabpanel-cases button:has-text("症例の一覧へ")');
+    if (back) { await back.click(); await idle(page); }
+  }
+  // 「数値から始める」：見本 1 つを合わせた結果まで
+  if (C.samples.length) {
+    await tab(page, 'measure');
+    await page.evaluate(function (id) { window.__hemo._ui.patient.loadSample(id); }, C.samples[0].id);
+    await page.waitForTimeout(400);
+    await grabTexts(page, '見本の入力 ' + C.samples[0].id, bag);
+    await page.click('#btnFit');
+    await page.waitForFunction(function () { return !window.__hemo._ui.patient.running(); }, null, { timeout: 180000 }).catch(function () {});
+    await page.waitForTimeout(400);
+    await grabTexts(page, '見本の結果 ' + C.samples[0].id, bag);
+  }
+
+  var lines = Object.keys(bag);
+  var idsN = (CONTENT_N.references || []).map(function (r) { return r.id; });
+  var hits = { id: [], camel: [], mark: [], tex: [], junk: [] };
+  lines.forEach(function (l) {
+    idsN.forEach(function (id) {
+      if (new RegExp('(^|[^a-z0-9])' + id + '([^a-z0-9]|$)').test(l)) hits.id.push(bag[l] + '：' + l.slice(0, 60));
+    });
+    var re = /(^|[^A-Za-z])([a-z][a-z0-9]*[A-Z][A-Za-z0-9]*)/g, m;
+    while ((m = re.exec(l))) {
+      var w = m[2];
+      if (TEXT_UNIT_OK.concat(TEXT_ABBR_OK).some(function (a) { return w === a || w.indexOf(a) === 0; })) continue;
+      hits.camel.push(bag[l] + '：' + w + '（' + l.slice(0, 50) + '）');
+    }
+    if (/\*\*|__|`/.test(l)) hits.mark.push(bag[l] + '：' + l.slice(0, 50));
+    if (/\^\{|_\{|\\/.test(l)) hits.tex.push(bag[l] + '：' + l.slice(0, 50));
+    if (/undefined|NaN|\[object/.test(l)) hits.junk.push(bag[l] + '：' + l.slice(0, 50));
+  });
+  check(lines.length > 1000, '画面に出ている文を集めた（' + lines.length + ' 行）');
+  check(!hits.id.length, '画面の文に出典の内部の id が出ていない' + (hits.id.length ? '：' + hits.id.slice(0, 4).join('／') : ''));
+  check(!hits.camel.length, '画面の文に英字の内部の名前が出ていない' + (hits.camel.length ? '：' + hits.camel.slice(0, 4).join('／') : ''));
+  check(!hits.mark.length, '画面の文に強調の記号が出ていない' + (hits.mark.length ? '：' + hits.mark.slice(0, 4).join('／') : ''));
+  check(!hits.tex.length, '画面の文に TeX の記号が出ていない' + (hits.tex.length ? '：' + hits.tex.slice(0, 4).join('／') : ''));
+  check(!hits.junk.length, '画面の文に undefined・NaN・[object が出ていない' + (hits.junk.length ? '：' + hits.junk.slice(0, 4).join('／') : ''));
+  check(!P.errors.length, 'この確認のあいだ、コンソールのエラーが無い' + (P.errors.length ? '：' + P.errors.slice(0, 3).join(' | ') : ''));
+  await P.close();
+}
+
 /* ---------- 走らせる ---------- */
 
 (async function main() {
@@ -1700,6 +1918,7 @@ async function testRefs(browser) {
     if (want('long')) await testLong(browser);
     if (want('equal')) await testEqual(browser);
     if (want('refs')) await testRefs(browser);
+    if (want('texts')) await testTexts(browser);
   } catch (e) {
     console.log('  NG   途中で止まりました：' + (e && e.stack || e));
     failures.push('途中で止まった：' + (e && e.message || e));

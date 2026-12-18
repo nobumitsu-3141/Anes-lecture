@@ -616,8 +616,8 @@
     engine().setInterventionById(it.id, lv, on);
     if (it.o2 && on) engine().applyOxygen(it.o2);
     var one = (it.levels || [])[on ? lv : interLevel(it)];
-    // 強さの名前に括弧があっても重ねない（状態の名前と同じ「名前：強さ」の形）
-    onParamChange((on ? '開始：' : '中止：') + it.name + (on && one && one.label && (it.levels || []).length > 1 ? '：' + one.label : ''));
+    // 病態（「名前：段階」）・症例（「題：N. 段」）と読み方をそろえ、始めた／やめたは括弧で添える
+    onParamChange(it.name + (on && one && one.label && (it.levels || []).length > 1 ? '：' + one.label : '') + (on ? '（開始）' : '（中止）'));
     syncKnobs();
     syncInterUi();
     syncActive();
@@ -630,7 +630,7 @@
     list.forEach(function (x) { if (x.name === name) it = x; });
     if (it) engine().setInterventionById(it.id, null, false);
     else { engine().setMod(name, null); engine().applyState(appState(), null); }
-    onParamChange('中止：' + name);
+    onParamChange(name + '（中止）');
     syncKnobs(); syncInterUi(); syncActive(); ui.shell.syncTopbar();
   }
 
@@ -1098,6 +1098,8 @@
 
   function gotoStep(i) {
     var S = state.scenario;
+    // 当て直しの最中は次の移動を受け付けない（「前へ」の連打で 2 段戻らないように）
+    if (S.applying) return;
     S.shown = false;
     S.watchRows = null;
     S.cancelled = false;
@@ -1106,6 +1108,8 @@
       S.applying = true;
       S.step = i;
       replayTo(i - 1, function () { S.applying = false; renderCases(); });
+      // 当て直しを始めたらすぐ欄を描き直す（戻り先の段を出し、落ち着くまでボタンを押せなくする）
+      renderCases();
       return;
     }
     S.step = i;

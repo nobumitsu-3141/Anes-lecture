@@ -1374,6 +1374,7 @@ body.lecture .tile-lab, body.lecture .tile-foot { font-size: var(--fs-2); }
 .fit-verdict { font-size: var(--fs-4); }
 .fit-status.ok .fit-verdict { color: var(--good); }
 .fit-status.ng .fit-verdict { color: var(--caution); }
+.fit-status.note .fit-verdict { color: var(--ink); }
 .fit-meta { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .table-wrap { overflow-x: auto; max-width: 100%; flex: 0 0 auto; }
 table.grid.fit-table { width: 100%; font-size: var(--fs-3); }
@@ -1385,6 +1386,9 @@ table.grid.fit-table td.diff { color: var(--ink-2); }
 table.grid.fit-table tr.ng td.diff { color: var(--caution); font-weight: 600; }
 table.grid.fit-table tr.cmp th.name, table.grid.fit-table tr.cmp td { color: var(--ink-2); }
 table.grid.fit-table td.mark { width: 22px; padding-left: 0; padding-right: 0; text-align: center; }
+/* 文字の印（参考・振り分けの違い）が入る列は、3〜4 文字で折れる幅にする（22px のままだと 1 文字ずつ縦に割れる） */
+table.grid.fit-table td.mark.mark-text { width: 5.2em; padding-left: 4px; }
+table.grid.fit-table.big td.mark.mark-text { width: 6em; }
 table.grid.fit-table tr.group-row th { font-weight: 500; color: var(--ink-2); }
 /* 列見出しは語の途中で折り返さない（1024 幅で「モデル」が割れた） */
 table.grid.fit-table thead th { white-space: nowrap; }
@@ -1398,6 +1402,11 @@ table.grid.fit-table tr.assumed th.name > span:first-child { font-style: normal;
 .okmark.ok { color: var(--good); }
 .okmark.ng { color: var(--caution); }
 .okmark.cmp { color: var(--ink-3); }
+/* 合否の代わりの文字の印（比較のみ＝参考、動脈ラインの振り分けの違い） */
+.okmark-text { display: inline-block; font-size: var(--fs-1); line-height: 1.2; color: var(--ink-3); white-space: normal; }
+.okmark-text.split { color: var(--ink-2); }
+table.grid.fit-table tr.split td.diff { color: var(--ink-2); }
+table.grid.fit-table tr.derived th.name > span:first-child { color: var(--ink); }
 /* 大きく表示（講義で映して読める大きさ） */
 .dialog.wide { max-width: 1120px; }
 .dialog.wide .dialog-body { gap: var(--sp-4); }

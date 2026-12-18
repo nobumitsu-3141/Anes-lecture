@@ -301,10 +301,16 @@
       if (rows * rowH > env.h * 0.22) {
         useLegend = false;
         ctx.font = '600 ' + plot.fz(env.fs) + 'px ' + plot.FONT_UI;
-        // 短い形（「圧」と「平均」を省く）にして、入らなければ省略記号で切る
-        title = plot.fitText(ctx, set.traces.map(function (t) {
+        // 短い形（「圧」と「平均」を省く）。1 行に入らなければ項目の切れ目で 2 行に折る（それでも入らない行だけ省略記号で切る）
+        var tItems = set.traces.map(function (t) {
           var vv = vals(t); return vv ? t.name.replace(/圧$/, '') + ' ' + vv.replace('（平均 ', '（').replace(/^平均 /, '') : '';
-        }).filter(Boolean).join('・'), env.w - env.fs * 6);
+        }).filter(Boolean), tW = env.w - env.fs * 6, tLines = [''];
+        tItems.forEach(function (it) {
+          var cur = tLines[tLines.length - 1], cand = cur ? cur + '・' + it : it;
+          if (!cur || ctx.measureText(cand).width <= tW || tLines.length >= 2) tLines[tLines.length - 1] = cand;
+          else tLines.push(it);
+        });
+        title = tLines.map(function (l) { return ctx.measureText(l).width <= tW ? l : plot.fitText(ctx, l, tW); }).join('\n');
       }
       ctx.restore();
     }
@@ -324,6 +330,13 @@
       ctx.restore();
       nameLegend = nRows * nRowH <= env.h * 0.22;
     }
+    // 狭い図の心房細動：拍ごとの脈圧のばらつきは、波形の山を隠さないよう、図の上の行に短い 1 行で出す
+    var afHead = null;
+    if (tiny && b && vent && !zoom && !isApnea(b, env.store) && rhythmAf(env)) {
+      var pv0 = ppvState(b, env.store);
+      if (fin(pv0.value) && !pv0.valid && afLike(env, pv0)) afHead = '拍ごとのばらつき ' + pv0.value.toFixed(0) + '%（心房細動）';
+    }
+    if (afHead) title = title ? title + '\n' + afHead : afHead;
     // 縦軸の名前が図の高さに入らないときは短くする
     var yLab = zoom && !tiny ? '圧（mmHg、心房圧に合わせて拡大）' : '圧（mmHg）';
     ctx.save(); ctx.font = plot.fz(env.fs * 0.95) + 'px ' + plot.FONT_UI;
@@ -491,6 +504,7 @@
         var pv = ppvState(b, env.store);
         if (fin(pv.value)) {
           if (pv.valid) twoLines('脈圧変動 ' + pv.value.toFixed(0) + (tiny ? '%' : '%（呼吸 1 周期の最大と最小の差 ÷ 平均）'), null);
+          else if (afHead) { /* 狭い図：図の上の行に出してある */ }
           else if (afLike(env, pv)) {
             // 心房細動：揺れの主な原因は拍の間隔の不規則さ。「呼吸に伴う」とは呼ばない
             twoLines('拍ごとの脈圧のばらつき ' + pv.value.toFixed(0) + '%', '心房細動。呼吸による変動とは区別できません（脈圧変動としては読めません）',

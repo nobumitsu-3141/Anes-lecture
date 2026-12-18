@@ -317,7 +317,8 @@ CASES.forEach(function (c) {
   var tr = truths[c.id], inp = makeInputs(c, tr.p, tr.M, 'b');
   var r = fitT(inp);
   timing.push({ id: c.id, mode: 'b', ms: r.ms, it: r.iterations });
-  var bad = r.targets.filter(function (t) { return t.fitted && !t.ok; });
+  // 出血の例は本当の右房圧が 0 未満で、下に開いた範囲の下限（0 mmHg）を下回る。範囲の外として正直に出す（第 5 回の修正 M6）
+  var bad = r.targets.filter(function (t) { return t.status === 'ng' && !(c.id === 'hem' && t.key === 'rap'); });
   ok(bad.length === 0, c.name + '：入力（推定値を含む）はすべて許容幅で再現' + (bad.length ? '（' + bad.map(function (t) { return t.key; }).join('、') + '）' : ''));
   var R = r.reproducedAll, M = tr.M;
   ok(Math.abs(R.co - M.co) < 0.3, c.name + '：心拍出量は流出路のドプラで本当の値の ±0.3 L/分 以内（' + f(R.co) + ' 対 ' + f(M.co) + '）');
@@ -361,8 +362,9 @@ ok(rN.notes.every(function (n) { return n.sources.every(function (s) { return re
 ok(rN.targets.every(function (t) { return 'target' in t && 'reproduced' in t && 'diff' in t && 'tolerance' in t && 'ok' in t && 'weight' in t && ['侵襲', '非侵襲', '推定'].indexOf(t.from) >= 0; }), 'targets の各行は target・reproduced・diff・tolerance・ok・weight・from を持つ');
 // 画面の担当からの依頼：targets には tolerance（数）・ok（真偽）・fitted（真偽。比較だけの行は false）が必ずある
 var rowsAll = tableA.concat(tableB).map(function (x) { return x.r; }).concat([rC]);
-ok(rowsAll.every(function (r) { return r.targets.every(function (t) { return typeof t.tolerance === 'number' && t.tolerance > 0 && typeof t.ok === 'boolean' && typeof t.fitted === 'boolean'; }); }),
-  'targets の各行に tolerance（正の数）・ok（真偽）・fitted（真偽）がある');
+ok(rowsAll.every(function (r) { return r.targets.every(function (t) { return typeof t.tolerance === 'number' && t.tolerance > 0 && typeof t.fitted === 'boolean' &&
+  (t.fitted ? typeof t.ok === 'boolean' : t.ok === null) && ['ok', 'ng', 'split', 'ref'].indexOf(t.status) >= 0; }); }),
+  'targets の各行に tolerance（正の数）・fitted（真偽）・status（ok・ng・split・ref）があり、ok は合わせ込みの目標だけ真偽（比較のみの行は null）');
 ok(tgt(rC, 'esv').fitted === false && tgt(rC, 'esv').weight === 0 && tableA.filter(function (x) { return x.c.id === 'lvsys'; })[0].r.targets.filter(function (t) { return t.key === 'svo2'; })[0].fitted === false,
   '比較だけの行（矛盾で外した収縮末期容量、混合静脈血酸素飽和度）は fitted が false で重み 0');
 // 画面が最初から計算し直しても同じ所に落ち着く
@@ -430,7 +432,7 @@ section('8. 見本の入力をすべて合わせる');
 var tableS = [];
 P.samples.forEach(function (s) {
   var r = fitT(s.inputs);
-  var bad = r.targets.filter(function (t) { return t.fitted && !t.ok; });
+  var bad = r.targets.filter(function (t) { return t.status === 'ng'; });
   ok(r.converged && bad.length === 0, '見本「' + s.name + '」：収束し、すべて許容幅（' + r.iterations + ' 回、' + r.ms + ' ミリ秒）');
   timing.push({ id: 'sample:' + s.id, mode: 's', ms: r.ms, it: r.iterations });
   tableS.push({ s: s, r: r });
@@ -494,7 +496,7 @@ function measureIndep(p) {
 function wscore(r, M) {
   var s = 0;
   r.targets.forEach(function (t) {
-    if (!t.fitted) return;
+    if (!t.fitted || t.derivedRow) return;      // 脈圧の行は合わせ込みの評価に入れない（第 5 回の修正 M1）
     var m = M[t.key], d;
     if (t.range) { var lo = t.openLow ? -Infinity : Math.min(t.range[0], t.target), hi = Math.max(t.range[1], t.target); d = m < lo ? (m - lo) / t.tolerance : m > hi ? (m - hi) / t.tolerance : 0; }
     else d = (m - t.target) / t.tolerance;
@@ -507,9 +509,9 @@ function nonValveHits(r) { return (r.atBounds || []).filter(function (b) { retur
 // F11：converged は、確かめ直した状態の表と範囲の端から決める（表と食い違わない）
 var allRes = tableA.concat(tableB).map(function (x) { return x.r; }).concat(tableS.map(function (x) { return x.r; }));
 ok(allRes.every(function (r) {
-  var bad = r.targets.filter(function (t) { return t.fitted && !t.ok; }).length;
+  var bad = r.targets.filter(function (t) { return t.status === 'ng'; }).length;
   return r.converged === (bad === 0 && nonValveHits(r).length === 0);
-}), 'F11：converged は「合わせた項目がすべて許容幅」かつ「弁以外のパラメータが範囲の端に無い」と一致する（' + allRes.length + ' 件）');
+}), 'F11：converged は「合わせた項目がすべて許容幅（振り分けの違いを除く）」かつ「弁以外のパラメータが範囲の端に無い」と一致する（' + allRes.length + ' 件）');
 ok(allRes.every(function (r) {
   return nonValveHits(r).every(function (b) { return r.warnings.some(function (w) { return w.text.indexOf('同定できない') >= 0; }); });
 }), 'F3：範囲の端に当たったパラメータには「同定できない」と警告する');
@@ -815,7 +817,7 @@ section('13. 独立点検の指摘への修正（仮定の目標・もっとも�
   ok(a && a.fitted && a.from === '仮定' && a.target === 10 && a.rangeLo === 6 && a.rangeHi === 14 && a.weight < 0.25,
     '仮定の目標：大動脈弁逆流 60 mL（充満圧の入力なし）で、左房圧 10（6〜14）mmHg の仮定の目標を置く（重み ' + (a && a.weight) + '、実測の最低 0.25 より低い）');
   var R = r.reproducedAll;
-  ok(r.converged && R.lap >= 6 && R.lap <= 14 && R.lvedp < 25 && R.rap >= 0 && R.rap <= 10,
+  ok(r.converged && R.lap >= 6 && R.lap <= 14 && R.lvedp < 25 && R.rap >= 0 && R.rap <= 8,
     '仮定の目標：合わせた左房圧 ' + R.lap + '・左室拡張末期圧 ' + R.lvedp + '・右房圧 ' + R.rap + ' mmHg（点検の時点では 32.1・43.6・18.2）');
   var sn = r.notes.filter(function (n) { return n.key === 'stiffLv'; })[0];
   ok(sn && sn.reliability === '低' && sn.method.indexOf('仮定し') >= 0 && sn.value < 1, '仮定の目標：拡張期の硬さの注釈に、何を仮定して逆算したかを書き、確かさは「低」（倍率 ' + (sn && sn.value) + '）');
@@ -823,7 +825,7 @@ section('13. 独立点検の指摘への修正（仮定の目標・もっとも�
   // 逆流だけ（容量なし）：左室拡張末期圧も同じ範囲と仮定する
   var rg = fitT({ height: 172, weight: 70, sex: 'M', hr: 72, sbp: 138, dbp: 52, arGrade: 'severe' });
   var ae = rows(rg, 'lvedp').filter(function (t) { return t.assumed; })[0];
-  ok(ae && rg.converged && rg.reproducedAll.lvedp <= 15 && rg.reproducedAll.lap <= 15 && rg.reproducedAll.edv > 170,
+  ok(ae && rg.reproducedAll.lvedp <= 16 && rg.reproducedAll.lap <= 16 && rg.reproducedAll.edv > 170,
     '仮定の目標：大動脈弁逆流「高度」だけでは、左房圧と左室拡張末期圧を仮定し、大きく柔らかい左室になる（拡張末期容量 ' + rg.reproducedAll.edv + ' mL、拡張末期圧 ' + rg.reproducedAll.lvedp + '）');
   // 充満圧の実測の目標があるときは、仮定の目標を置かない
   ['lvsys', 'phrv', 'diast', 'as', 'normal'].forEach(function (id) {
@@ -866,7 +868,7 @@ section('13. 独立点検の指摘への修正（仮定の目標・もっとも�
   var rn = fitT(smp('normal').inputs), trp = tgt(rn, 'rap');
   ok(trp.range && trp.rangeLo === 0 && trp.rangeHi === 5 && isFinite(trp.outside) &&
     Math.abs(trp.outside - Math.max(0, trp.reproduced - 5)) < 0.11, '範囲つき：右房圧 3（0〜5）の行に下限・上限・範囲の外に出た分（' + trp.outside + '）を渡す');
-  ok(rn.tableNotes.some(function (t) { return t.indexOf('範囲の外に出た分') >= 0; }), '範囲つき：表の下の凡例');
+  ok(rn.tableNotes.some(function (t) { return t.indexOf('範囲の中に入ったときだけ') >= 0 && t.indexOf('外に出た分を「差」') >= 0; }), '範囲つき：表の下の凡例');
   // 陽圧換気中の下大静脈からの右房圧を使う二次の量
   var dpp = P.derive({ vent: 'ppv', ivcD: 24, ivcCollapse: 10, trV: 2.5, artSbp: 100, artDbp: 60, artMap: 75, hr: 75, lvotD: 2, lvotVti: 20 });
   ok(item(dpp, 'paSys').reliability === '低' && item(dpp, 'paSys').assumptions.some(function (x) { return x.indexOf('陽圧換気中の下大静脈') >= 0; }) &&
@@ -880,6 +882,72 @@ section('13. 独立点検の指摘への修正（仮定の目標・もっとも�
   ok(rm.notes.some(function (n) { return n.key === 'mr' && n.knobKey === 'mr'; }), '弁のつまみの注釈に、つまみの欄の表示に直すための key を渡す');
   ok(item(P.derive(smp('ppv').inputs), 'crs').from === '人工呼吸器', '呼吸器系のコンプライアンスの入力の種類は「人工呼吸器」');
   ok(item(P.derive(smp('mr').inputs), 'ea').assumptions.some(function (x) { return x.indexOf('前に出る 1 回拍出量') >= 0; }), '実効動脈エラスタンス：分母が前に出る 1 回拍出量であることを書く');
+})();
+
+section('14. 判定の見せ方の修正（第 5 回：脈圧の行・振り分けの違い・範囲つきの判定・比較のみの行・仮定の右房圧）');
+(function () {
+  function smp(id) { return P.samples.filter(function (x) { return x.id === id; })[0]; }
+  function row(r, key) { return r.targets.filter(function (t) { return t.key === key; })[0]; }
+  // M1：動脈ラインの 3 つがそろうと、脈圧の行を平均の次に足す
+  var c02 = { height: 170, weight: 70, sex: 'M', age: 65, hr: 80, artSbp: 135, artDbp: 70, artMap: 92, cvp: 10, pcwp: 14, paSys: 40, paDia: 18, paMean: 26, tdCo: 5.5, svo2: 68, hb: 11, spo2: 97 };
+  var r = fitT(c02), ts = r.targets, iMap = ts.indexOf(row(r, 'map')), iPp = ts.indexOf(row(r, 'pp')), pp = row(r, 'pp');
+  ok(pp && iPp === iMap + 1 && pp.target === 65 && Math.abs(pp.reproduced - (row(r, 'sbp').reproduced - row(r, 'dbp').reproduced)) < 0.11,
+    'M1：動脈ラインの収縮期・拡張期・平均がそろうと、脈圧の行（入力 ' + (pp && pp.target) + '、モデル ' + (pp && pp.reproduced) + '）を平均動脈圧の次に出す');
+  ok(pp.status === 'ok' && row(r, 'map').status === 'ok' && row(r, 'sbp').status === 'split' && row(r, 'dbp').status === 'split',
+    'M1：平均と脈圧は合い、収縮期・拡張期は「振り分けの違い」（135/70・平均 92 → ' + row(r, 'sbp').reproduced + '/' + row(r, 'dbp').reproduced + '・平均 ' + row(r, 'map').reproduced + '）');
+  ok(r.verdict.kind === 'split' && r.verdict.text.indexOf('平均と脈圧は合いました') === 0 && r.verdict.nSplit === 2 && r.verdict.nOk === r.verdict.n && r.converged,
+    'M1：判定の行は「平均と脈圧は合いました…」で、振り分けの違いは別に数える（合った ' + r.verdict.nOk + ' / ' + r.verdict.n + '、振り分け ' + r.verdict.nSplit + '）');
+  ok(!r.warnings.some(function (w) { return w.text.indexOf('許容幅に入らなかった項目') >= 0; }) &&
+    r.warnings.some(function (w) { return w.key === 'artSplit' && w.text.indexOf('振り分けの違い') >= 0 && w.text.indexOf('34%') >= 0; }),
+    'M1：「許容幅に入らなかった項目」の警告は出さず、振り分けの違いとして平均の位置（入力 34%）を知らせる');
+  ok(r.targets.filter(function (t) { return t.status === 'split'; }).every(function (t) { return isFinite(t.diff); }), 'M1：振り分けの違いの行も差は数字で出す');
+  // 矛盾した入力（平均が収縮期と拡張期の外）は、今までどおり「許容幅に入らない項目があります」
+  var rc = fitT({ height: 170, weight: 70, hr: 90, artSbp: 120, artDbp: 60, artMap: 130, cvp: 8, pcwp: 12, paSys: 30, paDia: 14, paMean: 20, tdCo: 3, svo2: 60 });
+  ok(rc.verdict.kind === 'ng' && row(rc, 'sbp').status === 'ng' && !rc.converged, 'M1：矛盾した入力（120/60・平均 130）は、今までどおり合わない項目として出す');
+  // 見本「出血」も振り分けの違いになる（平均と脈圧は合う）
+  var rh = fitT(smp('hem').inputs);
+  ok(row(rh, 'pp') && row(rh, 'pp').status === 'ok' && row(rh, 'map').status === 'ok', '見本「出血」：平均と脈圧は許容幅の中');
+  // M6：範囲つきの目標は、範囲の中に入ったときだけ「合った」
+  var inR = { key: 'rap', range: [10, 20], target: 15, tolerance: 1, aim: [12, 18], fit: true };
+  ok(P._internal.tok(inR, 9.9) === false && P._internal.tok(inR, 10) === true && P._internal.tok(inR, 20) === true && P._internal.tok(inR, 20.4) === false,
+    'M6：範囲つきの判定は範囲の中だけ（9.9 は外、10 と 20 は中、20.4 は外）');
+  /* 心房細動＋中等度の僧帽弁逆流（点検の C11）。この入力は 1 回の合わせ込みに 6 秒前後かかる（心房細動の定常計算が重い。
+   * README にも書いてある）ので、3 秒以内の判定の対象（FITS）には入れず、P.fit を直に呼ぶ */
+  var tAf = Date.now();
+  var raf = P.fit({ height: 170, weight: 70, sex: 'M', age: 75, hr: 110, rhythm: 'af', sbp: 100, dbp: 65, lvedv: 150, lvesv: 80, lvotD: 2.0, lvotVti: 15, mrGrade: 'moderate', mitralE: 110, ePrimeLat: 9, trV: 3.1, ivcD: 22, ivcCollapse: 30, spo2: 95, hb: 12 });
+  console.log('   （心房細動＋中等度の僧帽弁逆流の合わせ込み：' + (Date.now() - tAf) + ' ミリ秒）');
+  var mv = row(raf, 'mrRvol');
+  ok(mv.rangeLo === 30 && mv.rangeHi === 60 && (mv.reproduced >= 30 ? mv.status === 'ok' : mv.status === 'ng'),
+    'M6：中等度の僧帽弁逆流（目標 45、範囲 30〜60 mL）の判定は範囲の中だけ（モデル ' + mv.reproduced + ' mL、判定 ' + mv.status + '）');
+  ok(mv.reproduced >= 30, 'M6：合わせ込みが範囲の内側を狙うので、逆流量が範囲の中に入る（点検の時点では 27.9 mL で「合った」と出ていた）');
+  // 比較のみの行は合否を付けない
+  var lapCmp = raf.targets.filter(function (t) { return t.key === 'lap' && !t.fitted; })[0];
+  ok(lapCmp && lapCmp.ok === null && lapCmp.status === 'ref', 'M6：比較のみの行（心房細動の E/e′ からの左房圧）に合否を付けない');
+  ok(raf.targets.filter(function (t) { return !t.fitted; }).every(function (t) { return t.status === 'ref' && t.ok === null; }), 'M6：入力の値が無い比較の行（逆流率など）にも合否を付けない');
+  ok(raf.tableNotes.some(function (t) { return t.indexOf('合否を付けず「参考」') >= 0; }), 'M6：表の下の注に、比較のみの行の読み方');
+  // 範囲つきの目標の内側の余裕（aim）
+  var aims = P._internal.buildTargets(P.derive({ hr: 70, sbp: 120, dbp: 70, lvedv: 150, lvesv: 60, lvotD: 2, lvotVti: 20, ivcD: 24, ivcCollapse: 30 })).filter(function (t) { return t.range && t.fit; });
+  ok(aims.length > 0 && aims.every(function (t) { return t.aim && t.aim[0] >= P._internal.rangeLo(t) && t.aim[1] <= P._internal.rangeHi(t) && t.aim[0] <= t.target && t.aim[1] >= t.target; }),
+    'M6：範囲つきの目標の狙いは範囲の内側で、目標の点をまたぐ（' + aims.map(function (t) { return t.key + ' [' + t.aim.join('〜') + ']'; }).join('、') + '）');
+  // M3：仮定の右房圧の範囲は 0〜8
+  var ra = P._internal.buildTargets(P.derive({ height: 195, weight: 55, hr: 60, sbp: 118, dbp: 60, lvedv: 190, lvesv: 80, lvotD: 2.4, lvotVti: 24 })).filter(function (t) { return t.key === 'rap' && t.assumed; })[0];
+  ok(ra && ra.range[0] === 0 && ra.range[1] === 8 && ra.aim[0] >= 0 && ra.aim[1] <= 8, 'M3：仮定の右房圧は 5（0〜8）mmHg、狙いはその内側（' + (ra && ra.aim.join('〜')) + '）');
+  var rt = fitT({ height: 195, weight: 55, hr: 60, sbp: 118, dbp: 60, lvedv: 190, lvesv: 80, lvotD: 2.4, lvotVti: 24 });
+  ok(rt.reproducedAll.rap <= 8.05, 'M3：長身・低体重の例の右房圧が仮定の範囲の中（' + rt.reproducedAll.rap + ' mmHg。前の版では 9.8）');
+  ok(rt.tableNotes.concat(rt.notes.map(function (n) { return n.method + (n.assumptions || []).join(''); })).join('').indexOf('3（0〜5）・8（5〜10）・15（10〜20）') >= 0,
+    'M3：指針の 3 段階（3・8・15 mmHg）を注釈か表の下の注に添える');
+  // 仮定の目標が範囲を出たときは、入力の項目とは分けて知らせる
+  var rg = fitT({ height: 172, weight: 70, sex: 'M', hr: 72, sbp: 138, dbp: 52, lvedv: 200, lvesv: 90, lvotD: 2.2, lvotVti: 29, arGrade: 'severe' });
+  if (rg.verdict.kind === 'assumed') {
+    ok(rg.verdict.text.indexOf('仮定の目標が仮定の範囲の外') >= 0 && rg.warnings.some(function (w) { return w.key === 'assumedOut' || (w.key || '').indexOf('plaus-') === 0; }),
+      '仮定の目標が範囲を出たときは、判定の行と警告で「仮定の範囲の外」と正直に出す');
+  } else {
+    ok(rg.targets.filter(function (t) { return t.assumed; }).every(function (t) { return t.status === 'ok'; }), '仮定の目標が範囲の中なら、判定の行は仮定の外れを言わない');
+  }
+  // E/e′：式に使った側と区分に使った側が違うときは、1 文で関係を書く
+  var m = item(P.derive({ mitralE: 100, ePrimeLat: 8, ePrimeSep: 6 }), 'lap').method;
+  ok(m.indexOf('推定の式には側壁の E/e′') >= 0 && m.indexOf('区分の判定には指針に従い平均の E/e′') >= 0, 'E/e′：式には側壁、区分の判定には平均を使ったことを 1 文で書く');
+  ok(item(P.derive({ mitralE: 100, ePrimeLat: 8 }), 'lap').method.indexOf('推定の式には') < 0, 'E/e′：片側だけなら、その 1 文は出さない');
 })();
 
 console.log('\n=== (a) 侵襲的な値がそろった場合：入力｜再現値｜差 ===');

@@ -180,6 +180,7 @@
       if (value === this.defaults[key]) delete st.params[key];   // 基準と同じなら「差」から外す
       else st.params[key] = value;
       store.scenario.adjusted = true;
+      this.touch();
     },
     setMod: function (name, mod) { store.sim.setMod(name, mod); },
 
@@ -232,6 +233,7 @@
         if (!o.quiet) store.marks.push({ beat: store.sim.beatCount, text: name || '基準' });
       }
       store.eq.measured = null;          // 「数値から始める」の入力の点は、別の状態にしたら消す
+      this.touch();
       store.emit('preset');
       return st;
     },
@@ -309,15 +311,29 @@
       return out;
     },
 
+    /* 操作した時刻（計算の中の時間）を控える。操作の直後は、落ち着きの判定（2 周期ぶんの履歴が要る）が
+     * まだ「変化の途中」を返せないので、この控えからの呼吸 2 周期ぶんは無条件で「変化の途中」とする。 */
+    touch: function () { store.changedAt = store.sim ? store.sim.t : null; },
+    untouch: function () { store.changedAt = null; },
+    // 操作の直後（呼吸 2 周期ぶん）かどうか
+    justChanged: function () {
+      var sim = store.sim;
+      if (!sim || store.changedAt == null) return false;
+      var rr = sim.e && fin(sim.e.rr) && sim.e.rr > 0 ? sim.e.rr : 12;
+      var dt = sim.t - store.changedAt;
+      return dt >= 0 && dt < 2 * (60 / rr);
+    },
+
     /* まだ落ち着いていない（変化の途中）か：計算が周期ごとに出す cycle.steady（settle と同じ材料・同じ式。
      * docs/ARCHITECTURE.md 9.2）で決める。換気中のうなりで 1 周期だけ外れることがあるので、
      * 2 周期続けて外れたら「変化の途中」とし、1 周期でも満たせば消す。
      * reflex：反射の成分（いちばん遅いのは静脈の調節。時定数 20 秒）がまだ動いているか。flow：流量がまだ動いているか。 */
     steady: function () {
-      var c = store.cycle, st = c && c.steady;
-      if (!st) return { settling: false, flow: false, reflex: false };
+      var c = store.cycle, st = c && c.steady, fresh = this.justChanged();
+      if (!st) return { settling: fresh, flow: false, reflex: false, fresh: fresh };
       this._notOk = st.ok ? 0 : (this._notOk || 0) + 1;
-      return { settling: this._notOk >= 2, flow: !st.flowOk, reflex: !!st.reflexOn && !st.reflexOk, ok: !!st.ok };
+      return { settling: this._notOk >= 2 || fresh, flow: !st.flowOk, reflex: !!st.reflexOn && !st.reflexOk,
+        ok: !!st.ok && !fresh, fresh: fresh };
     },
 
     // 「数値から始める」の結果をそのまま当てる（値は計算の内部の単位）
@@ -486,6 +502,35 @@
         a.vVasc = a.vMean[I.AS] + a.vMean[I.VS] + a.vMean[I.AP] + a.vMean[I.VP];
       }
       a.rapMean = Q.pul > 1e-6 ? (a.pap - a.pvp) / Q.pul : c.rapMean;
+      /* 弁の集計も窓の中でまとめ直す（数値の一覧の逆流量・逆流率・平均圧較差が、帯と同じ「呼吸 1 周期ぶん」になる）。
+       *   順流・逆流：拍の単純平均（mL/拍）
+       *   逆流率：窓の中の逆流の和 ÷ 順流の和（拍ごとの比の平均にしない。呼吸で順流が拍ごとに動く右心系で差が出る）
+       *   平均圧較差：順方向に流れていた時間で重みをつけた平均 */
+      var VK = ['av', 'mv', 'tv', 'pv'], vacc = null;
+      for (i = 0; i < n; i++) {
+        var vv = r[i].valves;
+        if (!vv) continue;
+        if (!vacc) { vacc = {}; for (j = 0; j < VK.length; j++) vacc[VK[j]] = { fwd: 0, reg: 0, g: 0, t: 0, n: 0 }; }
+        for (j = 0; j < VK.length; j++) {
+          var x = vv[VK[j]], acc = vacc[VK[j]];
+          if (!x) continue;
+          acc.fwd += fin(x.fwd) ? x.fwd : 0; acc.reg += fin(x.reg) ? x.reg : 0;
+          if (fin(x.meanGrad) && fin(x.tFwd) && x.tFwd > 0) { acc.g += x.meanGrad * x.tFwd; acc.t += x.tFwd; }
+          acc.n++;
+        }
+      }
+      if (vacc) {
+        a.valves = {};
+        for (j = 0; j < VK.length; j++) {
+          var ac = vacc[VK[j]];
+          if (!ac.n) continue;
+          a.valves[VK[j]] = {
+            fwd: ac.fwd / ac.n, reg: ac.reg / ac.n, net: (ac.fwd - ac.reg) / ac.n,
+            regFrac: ac.fwd > 1e-9 ? Math.min(1, Math.max(0, ac.reg / ac.fwd)) : 0,
+            meanGrad: ac.t > 1e-9 ? ac.g / ac.t : 0, tFwd: ac.t / ac.n
+          };
+        }
+      }
       a.dptiSpti = a.spti > 1e-6 ? a.dpti / a.spti : null;
       a.rvSupplyDemand = a.rvDemand > 1e-6 ? a.rvSupply / a.rvDemand : null;
       a.sevr = a.dptiSpti; a.rvSupplyRatio = a.rvSupplyDemand;
@@ -513,6 +558,7 @@
       d.rvSupply = a.rvSupply; d.rvDemand = a.rvDemand;
       d.rvSupplyDemand = a.rvSupplyDemand; d.rvSupplyRatio = a.rvSupplyRatio;
       d.ppv = a.ppv; d.svv = a.svv;
+      if (a.valves) d.valves = a.valves;      // 逆流量・逆流率・平均圧較差も呼吸 1 周期ぶん（逆流率は和どうしの比）
       d.averaged = true;
       return d;
     },
@@ -609,6 +655,7 @@
         unhook = this.hookSteps(sim);
         try { while (!sim.vent && guard-- > 0) sim.step(DT); } finally { unhook(); }
       }
+      this.untouch();
       this.sync(true);
       return sim.settleInfo;
     },
@@ -638,6 +685,7 @@
         }
         self.settleRun = null;
         self.settleBusy = null;
+        self.untouch();
         store.steady = self.steady();
         var info = {}, k, si = sim.settleInfo || {};
         for (k in si) info[k] = si[k];

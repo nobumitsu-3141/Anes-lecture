@@ -492,9 +492,12 @@
   function takeSnapshot() {
     if (store.snapshots.length >= 3) { toast('記録は 3 つまでです。「比較」の表で、どれかを消してください。'); return; }
     var cap = ui.engine.capture(), info = store.curveInfo;
+    /* 落ち着いていないうちに記録したら、名札にそう書く（上の帯の枠・比較の表の見出しに出る）。
+     * 判定：落ち着かせている最中、落ち着きの判定が「変化の途中」、または直前の操作から呼吸 2 周期ぶん経っていない。 */
+    var moving = !!(ui.engine.settling() || (store.steady && store.steady.settling) || ui.engine.justChanged());
     store.snapshots.push({
       name: 'ABC'.charAt(store.snapshots.length),
-      label: scenarioName(),
+      label: scenarioName() + (moving ? '（変化の途中）' : ''),
       beat: cap.beat,
       disp: cap.disp ? mergeDisp(cap.beat, cap.disp) : cap.beat,
       avg: cap.avg,
@@ -505,7 +508,8 @@
       curveJob: info.pending ? ui.engine.pinCurve() : null      // 計算し直しの最中なら、届いたときに入れる
     });
     snapshotsChanged();
-    toast('いまの状態を記録 ' + store.snapshots[store.snapshots.length - 1].name + ' にしました。条件を変えると、図に重ねて比べられます。');
+    toast('いまの状態を記録 ' + store.snapshots[store.snapshots.length - 1].name + ' にしました。条件を変えると、図に重ねて比べられます。'
+      + (moving ? 'まだ落ち着いていないので、名札に「変化の途中」と付けました（「落ち着くまで進める」のあとで記録し直せます）。' : ''));
   }
   function mergeDisp(beat, own) {
     var d = Object.create(beat), k;
@@ -559,11 +563,25 @@
     return packNum({ label: q.label, beat: beat, disp: own, avg: q.avg, params: q.params, state: q.state || null,
       curve: lite ? null : q.curve, eq: eq, cycle: q.cycle, o2: q.o2, vent: q.vent, lite: !!lite });
   }
+  /* 上限を超えるときは、大きい記録から 1 つずつ「数値だけ」にする（全部をまとめて落とさない）。
+   * 遅い心拍では 1 つの記録の時系列が大きくなるので、ふつうは 1 つ落とせば残りの線は残せる。 */
   function packSnapshots() {
     try {
-      var full = store.snapshots.map(function (q) { return packOne(q, false); });
-      if (JSON.stringify(full).length <= SNAP_LIMIT) return full;
-      return store.snapshots.map(function (q) { return packOne(q, true); });
+      var packed = store.snapshots.map(function (q) { return packOne(q, false); });
+      var lite = packed.map(function () { return false; });
+      var guard = packed.length;
+      while (JSON.stringify(packed).length > SNAP_LIMIT && guard-- > 0) {
+        var worst = -1, worstLen = -1;
+        packed.forEach(function (p, i) {
+          if (lite[i]) return;
+          var n = JSON.stringify(p).length;
+          if (n > worstLen) { worstLen = n; worst = i; }
+        });
+        if (worst < 0) break;
+        lite[worst] = true;
+        packed[worst] = packOne(store.snapshots[worst], true);
+      }
+      return packed;
     } catch (e) { return []; }
   }
   // 持ち越した記録を戻す。形の合わないものは捨てる。古い形（記録なし）なら何もしない
