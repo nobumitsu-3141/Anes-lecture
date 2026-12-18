@@ -148,8 +148,8 @@ ok(Array.isArray(Content.howto) && Content.howto.length > 0 && Content.howto.len
      typeof h.text === 'string' && h.text.length > 0, '使い方 ' + i + ' に題と本文がある');
 });
 
-ok(Array.isArray(Content.limits) && Content.limits.length >= 8 && Content.limits.length <= 18,
-  '限界が 8〜18 項目（' + (Content.limits ? Content.limits.length : 0) + ' 項目）');
+ok(Array.isArray(Content.limits) && Content.limits.length >= 8 && Content.limits.length <= 20,
+  '限界が 8〜20 項目（' + (Content.limits ? Content.limits.length : 0) + ' 項目）');
 (Content.limits || []).forEach(function (l, i) {
   ok(typeof l.title === 'string' && l.title.length > 0 &&
      typeof l.text === 'string' && l.text.length > 0, '限界 ' + i + ' に題と本文がある');
@@ -191,6 +191,98 @@ FILES.forEach(function (rel) {
   });
 });
 
+/* ---------------------------------------------------- 6. 画面に出る文の点検（第 7 回） */
+
+section('画面に出る文に、内部の名前や記号が出ない');
+
+/* 画面に出る文をすべて集める：内容（病態・介入・症例・つまみ・用語集・図の読み方・使い方・限界）と、
+ * 画面の定義（数値の帯の札・「すべての数値」の行の名前・用語の吹き出し）。 */
+require(path.join(ROOT, 'js/content/knobs.js'));
+require(path.join(ROOT, 'js/content/presets.js'));
+require(path.join(ROOT, 'js/content/interventions.js'));
+require(path.join(ROOT, 'js/content/scenarios.js'));
+
+var screenText = [];
+['presets', 'interventions', 'scenarios', 'knobs', 'oxygenKnobs', 'glossary', 'readings', 'howto', 'limits', 'notice']
+  .forEach(function (k) { collectStrings(Content[k], k, screenText); });
+
+// 画面の定義（js/app-data.js）。ブラウザ用なので、必要な窓口だけ作って読み込む
+global.window = { HemoApp: { _ui: { util: { f: function () { return ''; } } } }, HemoContent: Content };
+require(path.join(ROOT, 'js/app-data.js'));
+var D = global.window.HemoApp._ui.data;
+D.TILES.forEach(function (t) {
+  screenText.push({ text: t.lab, where: 'TILES.' + t.id + '.lab' });
+  (t.parts || []).forEach(function (q, i) { screenText.push({ text: q, where: 'TILES.' + t.id + '.parts[' + i + ']' }); });
+  if (t.short) screenText.push({ text: t.short, where: 'TILES.' + t.id + '.short' });
+});
+D.ALL_ROWS.forEach(function (g) {
+  screenText.push({ text: g.g, where: 'ALL_ROWS.' + g.g });
+  (g.rows || []).forEach(function (r, i) { screenText.push({ text: r.lab, where: 'ALL_ROWS.' + g.g + '[' + i + '].lab' }); });
+});
+collectStrings(D.glossary && D.glossary(), 'app-data.glossary', screenText);
+
+// 出典の id を持つ欄（see・sources）は画面には出ない（著者・年に直して出る）ので、点検の対象から外す
+screenText = screenText.filter(function (sx) { return !/\.(see|sources)\[\d+\]$/.test(sx.where); });
+
+ok(screenText.length > 500, '画面に出る文を集めた（' + screenText.length + ' 件）');
+
+// (a) 出典の内部の id（本文に「出典 xxx」の形や、id がそのまま出ること）
+var idList = Object.keys(ids);
+var hitId = null;
+screenText.forEach(function (sx) {
+  if (hitId) return;
+  idList.forEach(function (id) {
+    if (hitId) return;
+    // id は英小文字＋数字なので、英字の前後が英字でないときだけ「出た」とみなす
+    var re = new RegExp('(^|[^a-z0-9])' + id + '([^a-z0-9]|$)');
+    if (re.test(sx.text)) hitId = sx.where + ' に 出典の id「' + id + '」';
+  });
+});
+ok(!hitId, '画面の文に出典の内部の id が出ない（' + (hitId || 'なし') + '）');
+
+// (b) つまみの内部の名前（key）が、つまみの名前・説明に出ないこと
+var keyHit = null;
+(Content.knobs || []).forEach(function (g) {
+  (g.items || []).forEach(function (it) {
+    var txt = [it.lab, it.desc, it.nullLabel].filter(Boolean).join(' ');
+    var re = new RegExp('(^|[^A-Za-z])' + it.key + '([^A-Za-z]|$)');
+    if (!keyHit && re.test(txt)) keyHit = 'つまみ「' + it.lab + '」の文に key「' + it.key + '」';
+  });
+});
+ok(!keyHit, 'つまみの名前・説明に、計算の内部の名前（key）が出ない（' + (keyHit || 'なし') + '）');
+
+// (c) 強調の記号（**・__・`）
+var markHit = null;
+screenText.forEach(function (sx) {
+  if (markHit) return;
+  var m = /\*\*|__|`/.exec(sx.text);
+  if (m) markHit = sx.where + ' に ' + JSON.stringify(m[0]);
+});
+ok(!markHit, '画面の文に強調の記号（**・__・`）が出ない（' + (markHit || 'なし') + '）');
+
+// (d) TeX の記号（^{ ・ _{ ・ バックスラッシュ）
+var texHit = null;
+screenText.forEach(function (sx) {
+  if (texHit) return;
+  var m = /\^\{|_\{|\\/.exec(sx.text);
+  if (m) texHit = sx.where + ' に ' + JSON.stringify(m[0]);
+});
+ok(!texHit, '画面の文に TeX の記号（^{・_{・\\）が出ない（' + (texHit || 'なし') + '）');
+
+// (e) 「?」の行き先（数値の帯・すべての数値・つまみ）が、用語集にある見出しを指すこと
+function checkTerm(t, where) {
+  if (!t) return;
+  ok(!!terms[t], where + ' の「?」が用語集の見出し「' + t + '」を開く');
+}
+D.TILES.forEach(function (t) { checkTerm(t.term, '数値の帯「' + t.lab + '」'); });
+D.ALL_ROWS.forEach(function (g) {
+  (g.rows || []).forEach(function (r) { checkTerm(r.term, 'すべての数値「' + r.lab + '」'); });
+});
+(Content.knobs || []).forEach(function (g) {
+  (g.items || []).forEach(function (it) { checkTerm(it.help, 'つまみ「' + it.lab + '」'); });
+});
+(Content.oxygenKnobs || []).forEach(function (it) { checkTerm(it.help, 'つまみ「' + it.lab + '」'); });
+
 /* ---------------------------------------------------- まとめ */
 
 console.log('');
@@ -200,4 +292,4 @@ if (fail) {
   failures.forEach(function (f) { console.log('  × ' + f); });
   process.exit(1);
 }
-console.log('出典 ' + refs.length + ' 件、用語 ' + gl.length + ' 語、図 ' + VIEW_IDS.length + ' つ。');
+console.log('出典 ' + refs.length + ' 件、用語 ' + gl.length + ' 語、図 ' + VIEW_IDS.length + ' つ、画面に出る文 ' + screenText.length + ' 件。');

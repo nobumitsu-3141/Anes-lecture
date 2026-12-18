@@ -27,7 +27,11 @@
     },
     clear: function (node) { while (node.firstChild) node.removeChild(node.firstChild); },
     clamp: function (v, a, b) { return v < a ? a : (v > b ? b : v); },
-    f: function (x, d) { return (isFinite(x) ? x : 0).toFixed(d == null ? 0 : d); },
+    // 数値の文字列。丸めた結果が 0 になるときは負の符号を付けない（「-0.0」と出さない）
+    f: function (x, d) {
+      var t = (isFinite(x) ? x : 0).toFixed(d == null ? 0 : d);
+      return /^-0(\.0*)?$/.test(t) ? t.slice(1) : t;
+    },
     svg: function (tag) { return document.createElementNS('http://www.w3.org/2000/svg', tag); }
   };
 

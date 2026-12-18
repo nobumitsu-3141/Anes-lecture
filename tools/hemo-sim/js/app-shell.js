@@ -285,6 +285,9 @@
       }
       e.num.textContent = t.get(b, store);
       e.sub.textContent = t.sub ? t.sub(b, store) : '';
+      // 短くした添え書き（脈圧変動の「読めない理由」）は、全文を title で読めるようにする
+      var sTitle = t.subTitle ? t.subTitle(b, store) : '';
+      if (sTitle) e.sub.title = sTitle; else e.sub.removeAttribute('title');
       clear(e.diff);
       var dn = t.diff(b, store), ds = snap ? t.diff(snapDisp(snap), snap) : NaN;
       if (snap && isFinite(dn) && isFinite(ds)) {
@@ -339,11 +342,11 @@
         title: why.join('') + '「落ち着くまで進める」で落ち着いた状態まで進められます。' });
     }
     // 反射の利得は、入っているあいだ、いつもこの場所に出す（病態が反射を動かしたことが分かるように）
-    var rtext = reflexText();
-    if (rtext) {
-      items.push({ cls: 'reflex gain', text: rtext,
-        title: '圧受容器反射の利得（0 で切、1 で健常な覚醒時。全身麻酔中の目安は 0.3〜0.5）。つまみの「反射の利得」と同じ値です。' });
-    }
+    /* 反射の状態は、利得が 0（切）のときも必ず見えるようにする（基準・頻脈・徐脈・心房細動・換気の病態は
+       反射 0 が設計の肝なので、「札が無い＝切」では伝わらない）。切のときは薄い色の札にする。 */
+    var rtext = reflexText(), rtitle = '圧受容器反射の利得（0 で切、1 で健常な覚醒時。全身麻酔中の目安は 0.3〜0.5）。つまみの「反射の利得」と同じ値です。';
+    if (rtext) items.push({ cls: 'reflex gain', text: rtext, title: rtitle });
+    else items.push({ cls: 'reflex gain off', text: '反射 切', title: rtitle });
     var parts = ui.engine.reflexParts ? ui.engine.reflexParts() : [];
     if (parts.length) {
       parts.forEach(function (p) {
@@ -621,6 +624,8 @@
       b.onclick = function () { ui.panels.setLayout(parseInt(b.dataset.layoutBtn, 10)); };
     });
     $('btnMore').onclick = function () { toggleMenu(); };
+    // はじめての人の入口（上の帯の「その他」の隣。狭い画面でも押せるように wide-only にしない）
+    if ($('btnHowto')) $('btnHowto').onclick = function () { openHelp(); };
     $('mobilePrev').onclick = function () { ui.panels.stepMobile(-1); };
     $('mobileNext').onclick = function () { ui.panels.stepMobile(1); };
     Array.prototype.forEach.call(document.querySelectorAll('[data-drawer-tab]'), function (b) {
@@ -740,7 +745,7 @@
         return Array.isArray(t) ? t : [t.title, t.text];
       }));
       body.appendChild(el('h3', null, 'キーボードの近道'));
-      body.appendChild(el('p', null, '入力欄やボタンにフォーカスがあるときは、その部品の操作が優先されます（近道は働きません）。'));
+      body.appendChild(el('p', null, '文字を打てる欄（入力欄・選択肢）にいるときは働きません。ボタンにフォーカスがあっても働きます（Space と Enter だけはボタンの操作が優先されます）。'));
       var t = el('table', 'grid keys'), tb = el('tbody');
       SHORTCUTS.forEach(function (k) {
         var tr = el('tr');
@@ -1072,7 +1077,7 @@
       ['全血液量', f(it.tbv), 'mL'],
       ['右房の経壁圧', f(b.cvp - b.pit - b.pperi, 1), 'mmHg'],
       ['左室の拡張末期の経壁圧', f(b.edp - b.pit - b.pperi, 1), 'mmHg'],
-      ['静脈還流に対する抵抗', f(b.rvr / 0.06, 2), 'mmHg·分/L'],
+      ['静脈還流抵抗', f(b.rvr / 0.06, 2), 'mmHg·分/L'],
       ['反射の出力（−0.6〜1）', f(it.reflex, 2), ''],
       ['いま効いている心拍数', f(it.hr), '/分'],
       ['いま効いている左室の収縮性', f(it.eesLv, 2), 'mmHg/mL'],

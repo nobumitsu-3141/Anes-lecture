@@ -833,13 +833,16 @@
 
   /* 症例の最中の状態の名前：「症例の題：N. 段の題」（当て終わった段で決める。病態の「病態：段階」と同じ形）。
    * 始まりは「症例の題：はじめ」。やめたあとは caseQuitName（基準ではないことが分かる名前を残す）。 */
+  /* 症例の題に「：」が入っているとき（例「出血と輸液：平面が上下する」）は、コロンが 2 つ並ばないよう、
+     状態の名前には題の「：」の前までを使う（経過の図の印・記録の名札・知らせも同じ名前になる）。 */
+  function caseHead(sc) { return String(sc.title).split('：')[0]; }
   function caseName(S) {
     var a = fin(S.applied) ? S.applied : -1, step = a >= 0 ? S.sc.steps[a] : null;
-    return S.sc.title + '：' + (step ? (a + 1) + '. ' + step.title : 'はじめ');
+    return caseHead(S.sc) + '：' + (step ? (a + 1) + '. ' + step.title : 'はじめ');
   }
   function caseQuitName(S) {
     var a = fin(S.applied) ? S.applied : -1;
-    return S.sc.title + '：' + (a >= 0 ? (a + 1) + ' 段目までの状態' : '始まりの状態');
+    return caseHead(S.sc) + '：' + (a >= 0 ? (a + 1) + ' 段目までの状態' : '始まりの状態');
   }
   // 症例をやめる：状態はそのまま残し、名前だけを「…段目までの状態」にする（知らせにも同じ名前を出す）
   function quitCase() {

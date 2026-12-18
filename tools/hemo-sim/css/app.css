@@ -486,6 +486,7 @@ svg { display: block; }
   white-space: nowrap;
 }
 .status-chip.reflex { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.status-chip.reflex.off { color: var(--ink-2); border-color: var(--line); font-weight: 400; }
 .status-chip.reflex-part { color: var(--ink); font-variant-numeric: tabular-nums; }
 .status-chip.moving { color: var(--caution); border-color: var(--caution); }
 .status-chip.warn { color: var(--danger); border-color: var(--danger); background: var(--danger-bg); }
@@ -1171,6 +1172,8 @@ body.lecture .tile-lab, body.lecture .tile-foot { font-size: var(--fs-2); }
   .tile-val { gap: 2px; flex-wrap: wrap; }
   .tile-lab { line-height: 1.25; font-size: 11px; }
   .tile-foot { min-height: 0; flex-wrap: wrap; font-size: 11px; }
+  /* 狭い画面では、添え書き（脈圧変動の「読めない理由」など）を切らずに折り返す */
+  .tile-sub { overflow: visible; text-overflow: clip; white-space: normal; line-height: 1.25; }
   .tile-val.alt { font-size: calc(var(--fs-num) * .72); }
   .tile-val .unit { font-size: 11px; }
   /* 図は上に固定し、操作は下にスクロール */

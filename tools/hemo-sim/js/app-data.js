@@ -267,13 +267,13 @@
       get: function (b) { return f(b.sbp) + '/' + f(b.dbp); },
       sub: function (b) { return '平均 ' + f(b.map); },
       diff: function (b) { return b.map; }, dd: 0, diffLab: '平均' },
-    { id: 'hr', lab: '心拍数', unit: '/分', get: function (b) { return f(b.hr); }, diff: function (b) { return b.hr; }, dd: 0 },
+    { id: 'hr', lab: '心拍数', unit: '/分', term: '心拍数', get: function (b) { return f(b.hr); }, diff: function (b) { return b.hr; }, dd: 0 },
     { id: 'co', lab: '心拍出量', short: '心拍出量', unit: 'L/分', term: '心拍出量',
       get: function (b) { return f(b.co, 1); },
       // 補助循環があるときは「心臓を通る流量」であることを添える
       sub: function (b, s) { return assisted(b, s) ? '心臓を通る分' : ''; },
       diff: function (b) { return b.co; }, dd: 1 },
-    { id: 'flow', lab: '全身への流量', unit: 'L/分', term: '心拍出量',
+    { id: 'flow', lab: '全身への流量', unit: 'L/分', term: '全身への流量',
       when: function (b, s) { return assisted(b, s); },
       get: function (b) { return f(b.flow, 1); },
       sub: function () { return '補助循環を含む'; },
@@ -285,8 +285,8 @@
       diff: function (b) { return b.svFwd; }, dd: 0 },
     { id: 'cvp', lab: '中心静脈圧', unit: 'mmHg', term: '中心静脈圧',
       get: function (b) { return f(b.cvp, 1); }, diff: function (b) { return b.cvp; }, dd: 1 },
-    { id: 'lap', lab: '左房圧', unit: 'mmHg', term: '肺動脈楔入圧', get: function (b) { return f(b.lap, 1); }, diff: function (b) { return b.lap; }, dd: 1 },
-    { id: 'pap', lab: '肺動脈圧', unit: 'mmHg', alt: true, term: '肺高血圧',
+    { id: 'lap', lab: '左房圧', unit: 'mmHg', term: '左房圧', get: function (b) { return f(b.lap, 1); }, diff: function (b) { return b.lap; }, dd: 1 },
+    { id: 'pap', lab: '肺動脈圧', unit: 'mmHg', alt: true, term: '肺動脈圧',
       get: function (b) { return f(b.papSys) + '/' + f(b.papDia); },
       sub: function (b) { return '平均 ' + f(b.papMean); },
       diff: function (b) { return b.papMean; }, dd: 0, diffLab: '平均' },
@@ -299,9 +299,22 @@
     { id: 'ppv', lab: '脈圧変動', unit: '%', term: '脈圧変動',
       when: function (b, s) { return !!b && (b.vent === 'ppv' || b.vent === 'spont'); },
       get: function (b, s) { var v = ppvValue(b, s); return fin(v.value) ? f(v.value) : '—'; },
-      sub: function (b, s) { var v = ppvValue(b, s); return fin(v.value) ? '' : v.why; },
+      // 帯には短い理由だけを出し、長い理由は title と「?」（用語集の脈圧変動）で読めるようにする
+      sub: function (b, s) { var v = ppvValue(b, s); return fin(v.value) ? '' : shortWhy(v.why); },
+      subTitle: function (b, s) { var v = ppvValue(b, s); return fin(v.value) ? '' : v.why; },
       diff: function (b, s) { return ppvValue(b, s).value; }, dd: 0 }
   ];
+
+  /* 読めない理由を、帯に入る短さにする（括弧の前まで。長い理由は title と用語集で読む） */
+  function shortWhy(why) {
+    if (!why) return '';
+    var head = String(why).split('（')[0].trim();
+    if (!head) return '読めません';
+    if (/^無呼吸/.test(head)) return '無呼吸';
+    if (/^呼吸 1 周期に入る拍/.test(head)) return '拍が足りません';
+    if (/読めません|測れていません/.test(head)) return head;
+    return head + 'では読めません';
+  }
 
   /* 脈圧変動：計算が読めない理由を返したときは、値の代わりにその理由を短く出す。
    * 計算が理由を返さないときは、こちらで分かる範囲の理由（自発呼吸・不整脈・まだ測れていない）を出す。 */
@@ -368,7 +381,7 @@
       rows.push(row(v.name + 'の逆流率', function (b) {
         var x = valveOf(b, v.k);
         return x && fin(x.regFrac) ? f(x.regFrac * 100) : '—';
-      }, '%', '逆流量', function (b) { var x = valveOf(b, v.k); return !!x && fin(x.regFrac); }));
+      }, '%', '逆流率', function (b) { var x = valveOf(b, v.k); return !!x && fin(x.regFrac); }));
       rows.push(row(v.name + 'の平均圧較差', function (b) {
         var x = valveOf(b, v.k);
         return x && fin(x.meanGrad) ? f(x.meanGrad, 1) : '—';
@@ -383,27 +396,27 @@
 
   var ALL_ROWS = [
     { g: '体循環', rows: [
-      row('収縮期血圧', function (b) { return f(b.sbp); }, 'mmHg', null),
-      row('拡張期血圧', function (b) { return f(b.dbp); }, 'mmHg', null),
+      row('収縮期血圧', function (b) { return f(b.sbp); }, 'mmHg', '収縮期血圧'),
+      row('拡張期血圧', function (b) { return f(b.dbp); }, 'mmHg', '拡張期血圧'),
       row('平均動脈圧', function (b) { return f(b.map); }, 'mmHg', '平均動脈圧'),
       row('脈圧', function (b) { return f(b.pp); }, 'mmHg', '脈圧'),
       row('中心静脈圧', function (b) { return f(b.cvp, 1); }, 'mmHg', '中心静脈圧'),
       row('心拍数', function (b) { return f(b.hr); }, '/分', '心拍数'),
       row('心拍出量（心臓を通る流量）', function (b) { return f(b.co, 2); }, 'L/分', '心拍出量'),
-      row('全身への流量（補助循環を含む）', function (b) { return f(b.flow, 2); }, 'L/分', '心拍出量'),
+      row('全身への流量（補助循環を含む）', function (b) { return f(b.flow, 2); }, 'L/分', '全身への流量'),
       row('体血管抵抗', function (b) { return f(b.svr); }, 'dyn·秒/cm⁵', '体血管抵抗'),
-      row('体循環だけの平均充満圧', function (b) { return f(b.pmsfSys, 1); }, 'mmHg', '平均体血管充満圧'),
+      row('平均体血管充満圧', function (b) { return f(b.pmsfSys, 1); }, 'mmHg', '平均体血管充満圧'),
       optRow('平均循環充満圧', ['pmcf', 'pmsf', 'pmsfTotal'], 'mmHg', 1, '平均循環充満圧'),
-      row('静脈還流に対する抵抗', function (b) { return fin(b.rvr) ? f(b.rvr / 0.06, 2) : '—'; }, 'mmHg·分/L', '静脈還流抵抗'),
+      row('静脈還流抵抗', function (b) { return fin(b.rvr) ? f(b.rvr / 0.06, 2) : '—'; }, 'mmHg·分/L', '静脈還流抵抗'),
       row('脈圧変動', function (b, s) { var v = ppvValue(b, s); return fin(v.value) ? f(v.value) : '—'; }, '%', '脈圧変動'),
       row('1 回拍出量変動', function (b) { return f(b.svv); }, '%', '1 回拍出量変動')
     ] },
     { g: '肺循環', rows: [
-      row('肺動脈圧（収縮期／拡張期／平均）', function (b) { return f(b.papSys) + ' / ' + f(b.papDia) + ' / ' + f(b.papMean); }, 'mmHg', '肺高血圧'),
-      row('左房圧', function (b) { return f(b.lap, 1); }, 'mmHg', '肺動脈楔入圧'),
+      row('肺動脈圧（収縮期／拡張期／平均）', function (b) { return f(b.papSys) + ' / ' + f(b.papDia) + ' / ' + f(b.papMean); }, 'mmHg', '肺動脈圧'),
+      row('左房圧', function (b) { return f(b.lap, 1); }, 'mmHg', '左房圧'),
       row('肺静脈圧', function (b) { return f(b.pvp, 1); }, 'mmHg', null),
       row('肺血管抵抗', function (b) { return f(b.pvr); }, 'dyn·秒/cm⁵', '肺血管抵抗'),
-      row('実効の肺血管抵抗（肺気量の影響込み）', function (b, s) { return s.cycle && fin(s.cycle.rapEff) ? f(s.cycle.rapEff * 1333, 0) : '—'; }, 'dyn·秒/cm⁵', null)
+      row('肺の細動脈の抵抗（肺気量の影響込み）', function (b, s) { return s.cycle && fin(s.cycle.rapEff) ? f(s.cycle.rapEff * 1333, 0) : '—'; }, 'dyn·秒/cm⁵', null)
     ] },
     { g: '左室', rows: [
       row(KEYS.svFwd.lab, function (b) { return f(b.svFwd); }, 'mL', '1 回拍出量'),
@@ -411,7 +424,7 @@
       row('左室駆出率', function (b) { return f(b.ef * 100); }, '%', '駆出率'),
       row('左室の拡張末期容量', function (b) { return f(b.edv); }, 'mL', '拡張末期容量'),
       row('左室の収縮末期容量', function (b) { return f(b.esv); }, 'mL', '収縮末期容量'),
-      row('左室の拡張末期圧', function (b) { return f(b.edp, 1); }, 'mmHg', '拡張末期圧容積関係'),
+      row('左室の拡張末期圧', function (b) { return f(b.edp, 1); }, 'mmHg', '拡張末期圧'),
       row('左室の収縮末期圧', function (b) { return f(b.esp, 1); }, 'mmHg', null),
       row('収縮末期エラスタンス（心室全体）', function (b) { return f(b.ees, 2); }, 'mmHg/mL', '収縮末期エラスタンス'),
       optRow('収縮末期エラスタンス（自由壁）', ['eesFw'], 'mmHg/mL', 2, null),
@@ -450,7 +463,7 @@
     { g: '循環平衡（周期平均）', rows: [
       row('周期の長さ', function (b, s) { return s.cycle ? f(s.cycle.dur, 2) : '—'; }, '秒', null),
       row('周期に入った拍の数', function (b, s) { return s.cycle ? f(s.cycle.beats) : '—'; }, '拍', null),
-      row('平均右房圧', function (b, s) { return eqv(s, 'rap', 2); }, 'mmHg', '中心静脈圧'),
+      row('平均右房圧', function (b, s) { return eqv(s, 'rap', 2); }, 'mmHg', '右房圧'),
       row('max(右房圧, 0) の平均', function (b, s) { return eqv(s, 'raPos', 2); }, 'mmHg', '静脈還流'),
       row('平均左房圧', function (b, s) { return eqv(s, 'lap', 2); }, 'mmHg', '肺動脈楔入圧'),
       row('心臓と肺を通る流量', function (b, s) { return eqv(s, 'co', 2); }, 'L/分', '心拍出量'),
@@ -463,7 +476,7 @@
     ] },
     { g: '換気（周期ごと）', rows: [
       row('換気の様式', function (b) { return b.vent === 'ppv' ? '陽圧換気' : b.vent === 'spont' ? '自発呼吸' : '無呼吸'; }, '', null),
-      row('最高気道内圧', function (b, s) { return ventV(s, 'peak', 1); }, 'cmH₂O', null),
+      row('最高気道内圧', function (b, s) { return ventV(s, 'peak', 1); }, 'cmH₂O', '気道内圧'),
       row('プラトー圧', function (b, s) { return ventV(s, 'plateau', 1); }, 'cmH₂O', 'プラトー圧'),
       row('設定した PEEP', function (b, s) { return ventV(s, 'peepSet', 1); }, 'cmH₂O', '呼気終末陽圧'),
       row('呼気終末の肺胞の圧（総 PEEP）', function (b, s) { return ventV(s, 'peepTotal', 1); }, 'cmH₂O', '呼気終末陽圧'),
@@ -528,7 +541,7 @@
     KEYS: KEYS, keyInfo: keyInfo, contentKeys: contentKeys,
     knobs: knobs, oxygenKnobs: oxygenKnobs, knobsFromContent: knobsFromContent, knobK: knobK,
     presets: presets, interventions: interventions, scenarios: scenarios,
-    TILES: TILES, ALL_ROWS: ALL_ROWS, ppvValue: ppvValue,
+    TILES: TILES, ALL_ROWS: ALL_ROWS, ppvValue: ppvValue, shortWhy: shortWhy,
     glossary: glossary, term: term, readings: readings, howto: howto,
     limitsText: limitsText, notice: notice, references: references, reference: reference
   };

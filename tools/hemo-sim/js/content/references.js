@@ -84,7 +84,7 @@
     },
     {
       id: 'sakamoto2011',
-      authors: 'Sakamoto T, Murayama Y, Tanaka A, et al',
+      authors: 'Sakamoto T, Murayama Y, Tanaka A, ほか',
       year: 2011,
       title: 'Impact of baroreflex on venous return surface',
       journal: 'Conf Proc IEEE Eng Med Biol Soc 2011:4295-6',
@@ -94,7 +94,7 @@
     },
     {
       id: 'sakamoto2015',
-      authors: 'Sakamoto K, Saku K, Kishi T, et al',
+      authors: 'Sakamoto K, Saku K, Kishi T, ほか',
       year: 2015,
       title: 'Prediction of the impact of venoarterial extracorporeal membrane oxygenation on hemodynamics',
       journal: 'Am J Physiol Heart Circ Physiol 2015;308(8):H921-30',
@@ -104,7 +104,7 @@
     },
     {
       id: 'kakino2017',
-      authors: 'Kakino T, Saku K, Sakamoto T, et al',
+      authors: 'Kakino T, Saku K, Sakamoto T, ほか',
       year: 2017,
       title: 'Prediction of hemodynamics under left ventricular assist device',
       journal: 'Am J Physiol Heart Circ Physiol 2017;312(1):H80-H88',
@@ -166,7 +166,7 @@
     },
     {
       id: 'persichini2012',
-      authors: 'Persichini R, Silva S, Teboul JL, et al',
+      authors: 'Persichini R, Silva S, Teboul JL, ほか',
       year: 2012,
       title: 'Effects of norepinephrine on mean systemic pressure and venous return in human septic shock',
       journal: 'Crit Care Med 2012;40(12):3146-53',
@@ -176,7 +176,7 @@
     },
     {
       id: 'convertino2015',
-      authors: 'Convertino VA, Howard JT, Hinojosa-Laborde C, Cardin S, et al',
+      authors: 'Convertino VA, Howard JT, Hinojosa-Laborde C, Cardin S, ほか',
       year: 2015,
       title: 'Individual-specific, beat-to-beat trending of significant human blood loss: the compensatory reserve',
       journal: 'Shock 2015;44 Suppl 1:27-32',
@@ -186,7 +186,7 @@
     },
     {
       id: 'mutschler2013',
-      authors: 'Mutschler M, Nienaber U, Brockamp T, et al',
+      authors: 'Mutschler M, Nienaber U, Brockamp T, ほか',
       year: 2013,
       title: 'A critical reappraisal of the ATLS classification of hypovolaemic shock: does it really reflect clinical reality?',
       journal: 'Resuscitation 2013;84(3):309-13',
@@ -207,8 +207,18 @@
       supports: '心室と動脈の負荷を圧容積の線で表し、交点から 1 回拍出量を予測する考え方（摘出イヌ心 8 例）。'
     },
     {
+      id: 'bastos2020',
+      authors: 'Bastos MB, Burkhoff D, Maly J, ほか',
+      year: 2020,
+      title: 'Invasive left ventricle pressure-volume analysis: overview and practical clinical implications',
+      journal: 'Eur Heart J 2020;41(12):1286-1297',
+      url: 'https://doi.org/10.1093/eurheartj/ehz552',
+      level: '本文',
+      supports: '僧帽弁逆流では等容収縮が短くなり、大動脈弁が閉じたあとも左室圧が左房圧を下回るまで容量が減ること。大動脈弁逆流では逆流のために等容弛緩が無くなること。逆流では 1 回拍出量（ループの幅）が「前へ出る量 ＋ 逆流量」になるため、全体の駆出率が収縮性を表さないこと。静脈脱血・動脈送血は左室の後負荷を上げ、大動脈弁の開放を妨げて自己の 1 回拍出量を減らすこと。'
+    },
+    {
       id: 'kelly1992',
-      authors: 'Kelly RP, Ting CT, Yang TM, et al',
+      authors: 'Kelly RP, Ting CT, Yang TM, ほか',
       year: 1992,
       title: 'Effective arterial elastance as index of arterial vascular load in humans',
       journal: 'Circulation 1992;86(2):513-21',
@@ -228,7 +238,7 @@
     },
     {
       id: 'chen2001',
-      authors: 'Chen CH, Fetics B, Nevo E, et al',
+      authors: 'Chen CH, Fetics B, Nevo E, ほか',
       year: 2001,
       title: 'Noninvasive single-beat determination of left ventricular end-systolic elastance in humans',
       journal: 'J Am Coll Cardiol 2001;38(7):2028-34',
@@ -238,7 +248,7 @@
     },
     {
       id: 'klotz2006',
-      authors: 'Klotz S, Hay I, Dickstein ML, et al',
+      authors: 'Klotz S, Hay I, Dickstein ML, ほか',
       year: 2006,
       title: 'Single-beat estimation of end-diastolic pressure-volume relationship: a novel method with potential for noninvasive application',
       journal: 'Am J Physiol Heart Circ Physiol 2006;291(1):H403-12',
@@ -258,7 +268,7 @@
     },
     {
       id: 'andersen2020',
-      authors: 'Andersen ØS, Krogh MR, Boe E, Storsten P, Aalen JM, Larsen CK, et al',
+      authors: 'Andersen ØS, Krogh MR, Boe E, Storsten P, Aalen JM, Larsen CK, ほか',
       year: 2020,
       title: 'Left bundle branch block increases left ventricular diastolic pressure during tachycardia due to incomplete relaxation',
       journal: 'J Appl Physiol 2020;128(4):729-738',
@@ -288,7 +298,7 @@
     },
     {
       id: 'takaoka1993',
-      authors: 'Takaoka H, Takeuchi M, Odake M, et al',
+      authors: 'Takaoka H, Takeuchi M, Odake M, ほか',
       year: 1993,
       title: 'Comparison of hemodynamic determinants for myocardial oxygen consumption under different contractile states in human ventricle',
       journal: 'Circulation 1993;87(1):59-69',
@@ -360,7 +370,7 @@
     },
     {
       id: 'adler2015',
-      authors: 'Adler Y, Charron P, Imazio M, et al',
+      authors: 'Adler Y, Charron P, Imazio M, ほか',
       year: 2015,
       title: '2015 ESC Guidelines for the diagnosis and management of pericardial diseases',
       journal: 'Eur Heart J 2015;36(42):2921-2964',
@@ -372,7 +382,7 @@
     /* ---------------- 換気と循環 ---------------- */
     {
       id: 'jellinek2000',
-      authors: 'Jellinek H, Krenn H, Oczenski W, et al',
+      authors: 'Jellinek H, Krenn H, Oczenski W, ほか',
       year: 2000,
       title: 'Influence of positive airway pressure on the pressure gradient for venous return in humans',
       journal: 'J Appl Physiol 2000;88(3):926-32',
@@ -382,7 +392,7 @@
     },
     {
       id: 'berger2016',
-      authors: 'Berger D, Moller PW, Weber A, et al',
+      authors: 'Berger D, Moller PW, Weber A, ほか',
       year: 2016,
       title: 'Effect of PEEP, blood volume, and inspiratory hold maneuvers on venous return',
       journal: 'Am J Physiol Heart Circ Physiol 2016;311(3):H794-806',
@@ -402,7 +412,7 @@
     },
     {
       id: 'fougeres2010',
-      authors: 'Fougères E, Teboul JL, Richard C, et al',
+      authors: 'Fougères E, Teboul JL, Richard C, ほか',
       year: 2010,
       title: 'Hemodynamic impact of a positive end-expiratory pressure setting in acute respiratory distress syndrome: importance of the volume status',
       journal: 'Crit Care Med 2010;38(3):802-7',
@@ -422,7 +432,7 @@
     },
     {
       id: 'pelosi1999',
-      authors: 'Pelosi P, Ravagnan I, Giurati G, et al',
+      authors: 'Pelosi P, Ravagnan I, Giurati G, ほか',
       year: 1999,
       title: 'Positive end-expiratory pressure improves respiratory function in obese but not in normal subjects during anesthesia and paralysis',
       journal: 'Anesthesiology 1999;91(5):1221-31',
@@ -432,7 +442,7 @@
     },
     {
       id: 'akoumianaki2014',
-      authors: 'Akoumianaki E, Maggiore SM, Valenza F, et al',
+      authors: 'Akoumianaki E, Maggiore SM, Valenza F, ほか',
       year: 2014,
       title: 'The application of esophageal pressure measurement in patients with respiratory failure',
       journal: 'Am J Respir Crit Care Med 2014;189(5):520-31',
@@ -442,7 +452,7 @@
     },
     {
       id: 'gattinoni2019',
-      authors: 'Gattinoni L, Giosa L, Bonifazi M, et al',
+      authors: 'Gattinoni L, Giosa L, Bonifazi M, ほか',
       year: 2019,
       title: 'Targeting transpulmonary pressure to prevent ventilator-induced lung injury',
       journal: 'Expert Rev Respir Med 2019;13(8):737-746',
@@ -452,7 +462,7 @@
     },
     {
       id: 'amato2015',
-      authors: 'Amato MBP, Meade MO, Slutsky AS, et al',
+      authors: 'Amato MBP, Meade MO, Slutsky AS, ほか',
       year: 2015,
       title: 'Driving pressure and survival in the acute respiratory distress syndrome',
       journal: 'N Engl J Med 2015;372(8):747-755',
@@ -474,7 +484,7 @@
     /* ---------------- 輸液反応性の指標 ---------------- */
     {
       id: 'michard2000',
-      authors: 'Michard F, Boussat S, Chemla D, et al',
+      authors: 'Michard F, Boussat S, Chemla D, ほか',
       year: 2000,
       title: 'Relation between respiratory changes in arterial pulse pressure and fluid responsiveness in septic patients with acute circulatory failure',
       journal: 'Am J Respir Crit Care Med 2000;162(1):134-8',
@@ -494,7 +504,7 @@
     },
     {
       id: 'chaves2024',
-      authors: 'Chaves RCF, Barbas CSV, Queiroz VNF, et al',
+      authors: 'Chaves RCF, Barbas CSV, Queiroz VNF, ほか',
       year: 2024,
       title: 'Assessment of fluid responsiveness using pulse pressure variation, stroke volume variation, plethysmographic variability index, central venous pressure, and inferior vena cava variation',
       journal: 'Crit Care 2024;28:289',
@@ -516,7 +526,7 @@
     /* ---------------- 薬・麻酔 ---------------- */
     {
       id: 'dewit2016',
-      authors: 'de Wit F, van Vliet AL, de Wilde RB, et al',
+      authors: 'de Wit F, van Vliet AL, de Wilde RB, ほか',
       year: 2016,
       title: 'The effect of propofol on haemodynamics: cardiac output, venous return, mean systemic filling pressure, and vascular resistances',
       journal: 'Br J Anaesth 2016;116(6):784-9',
@@ -526,7 +536,7 @@
     },
     {
       id: 'zucker2022',
-      authors: 'Zucker M, Kagan G, Adi N, Ronel I, et al',
+      authors: 'Zucker M, Kagan G, Adi N, Ronel I, ほか',
       year: 2022,
       title: 'Changes in mean systemic filling pressure as an estimate of hemodynamic response to anesthesia induction using propofol',
       journal: 'BMC Anesthesiol 2022;22(1):234（PMC9306094）',
@@ -626,7 +636,7 @@
     },
     {
       id: 'morelli2013',
-      authors: 'Morelli A, Ertmer C, Westphal M, et al',
+      authors: 'Morelli A, Ertmer C, Westphal M, ほか',
       year: 2013,
       title: 'Effect of heart rate control with esmolol on hemodynamic and clinical outcomes in patients with septic shock',
       journal: 'JAMA 2013;310(16):1683-91',
@@ -636,7 +646,7 @@
     },
     {
       id: 'russell2008',
-      authors: 'Russell JA, Walley KR, Singer J, et al',
+      authors: 'Russell JA, Walley KR, Singer J, ほか',
       year: 2008,
       title: 'Vasopressin versus norepinephrine infusion in patients with septic shock',
       journal: 'N Engl J Med 2008;358(9):877-87',
@@ -666,7 +676,7 @@
     },
     {
       id: 'sessler2019',
-      authors: 'Sessler DI, Bloomstone JA, Aronson S, et al',
+      authors: 'Sessler DI, Bloomstone JA, Aronson S, ほか',
       year: 2019,
       title: 'Perioperative Quality Initiative consensus statement on intraoperative blood pressure, risk and outcomes for elective surgery',
       journal: 'Br J Anaesth 2019;122(5):563-574',
@@ -676,7 +686,7 @@
     },
     {
       id: 'evans2021',
-      authors: 'Evans L, Rhodes A, Alhazzani W, et al',
+      authors: 'Evans L, Rhodes A, Alhazzani W, ほか',
       year: 2021,
       title: 'Surviving Sepsis Campaign: international guidelines for management of sepsis and septic shock 2021',
       journal: 'Intensive Care Med 2021;47(11):1181-1247',
@@ -698,7 +708,7 @@
     },
     {
       id: 'ostadal2018',
-      authors: 'Ostadal P, Mlcek M, Gorhan H, Simundic I, Strunina S, Hrachovina M, Krüger A, Vondrakova D, et al',
+      authors: 'Ostadal P, Mlcek M, Gorhan H, Simundic I, Strunina S, Hrachovina M, Krüger A, Vondrakova D, ほか',
       year: 2018,
       title: 'Electrocardiogram-synchronized pulsatile extracorporeal life support preserves left ventricular function and coronary flow in a porcine model of cardiogenic shock',
       journal: 'PLoS One 2018;13(4):e0196321',
@@ -708,7 +718,7 @@
     },
     {
       id: 'kawashima2011',
-      authors: 'Kawashima D, Gojo S, Nishimura T, et al',
+      authors: 'Kawashima D, Gojo S, Nishimura T, ほか',
       year: 2011,
       title: 'Left ventricular mechanical support with Impella provides more ventricular unloading in heart failure than extracorporeal membrane oxygenation',
       journal: 'ASAIO J 2011;57(3):169-76',
@@ -750,7 +760,7 @@
     },
     {
       id: 'salvi2021',
-      authors: 'Salvi P, Baldi C, Scalise F, et al',
+      authors: 'Salvi P, Baldi C, Scalise F, ほか',
       year: 2021,
       title: 'Comparison Between Invasive and Noninvasive Methods to Estimate Subendocardial Oxygen Supply and Demand Imbalance',
       journal: 'J Am Heart Assoc 2021;10(17):e021207',
@@ -770,7 +780,7 @@
     },
     {
       id: 'vanwolferen2008',
-      authors: 'van Wolferen SA, Marcus JT, Westerhof N, et al',
+      authors: 'van Wolferen SA, Marcus JT, Westerhof N, ほか',
       year: 2008,
       title: 'Right coronary artery flow impairment in patients with pulmonary hypertension',
       journal: 'Eur Heart J 2008;29(1):120-7',
@@ -804,7 +814,7 @@
     /* ---------------- 基準範囲・計測 ---------------- */
     {
       id: 'humbert2022',
-      authors: 'Humbert M, Kovacs G, Hoeper MM, et al',
+      authors: 'Humbert M, Kovacs G, Hoeper MM, ほか',
       year: 2022,
       title: '2022 ESC/ERS Guidelines for the diagnosis and treatment of pulmonary hypertension',
       journal: 'Eur Heart J 2022;43(38):3618-3731',
@@ -824,7 +834,7 @@
     },
     {
       id: 'konstantinides2019',
-      authors: 'Konstantinides SV, Meyer G, Becattini C, et al',
+      authors: 'Konstantinides SV, Meyer G, Becattini C, ほか',
       year: 2019,
       title: '2019 ESC Guidelines for the diagnosis and management of acute pulmonary embolism',
       journal: 'Eur Respir J 2019;54(3):1901647',
@@ -834,7 +844,7 @@
     },
     {
       id: 'lang2015',
-      authors: 'Lang RM, Badano LP, Mor-Avi V, et al',
+      authors: 'Lang RM, Badano LP, Mor-Avi V, ほか',
       year: 2015,
       title: 'Recommendations for cardiac chamber quantification by echocardiography in adults',
       journal: 'J Am Soc Echocardiogr 2015;28(1):1-39 / Eur Heart J Cardiovasc Imaging 2015;16:233-271',
@@ -844,7 +854,7 @@
     },
     {
       id: 'kawelboehm2025',
-      authors: 'Kawel-Boehm N, et al',
+      authors: 'Kawel-Boehm N, ほか',
       year: 2025,
       title: 'SCMR reference values ("normal values") in CMR: 2025 update',
       journal: 'J Cardiovasc Magn Reson 2025;27:101853',
@@ -854,17 +864,17 @@
     },
     {
       id: 'mukherjee2025',
-      authors: 'Mukherjee M, et al',
+      authors: 'Mukherjee M, ほか',
       year: 2025,
       title: 'Guidelines for the echocardiographic assessment of the right heart in adults and special considerations in pulmonary hypertension',
-      journal: 'J Am Soc Echocardiogr 2025;38(3):141-186',
+      journal: 'J Am Soc Echocardiogr 2025;38(3):141-186（訂正あり：J Am Soc Echocardiogr 2025;38(7):641、doi:10.1016/j.echo.2025.05.001）',
       url: 'https://doi.org/10.1016/j.echo.2025.01.006',
       level: '本文',
       supports: '下大静脈の径と虚脱率からの右房圧の推定、三尖弁逆流の最高流速からの肺動脈収縮期圧、右室機能の指標の基準値。'
     },
     {
       id: 'nagueh2025',
-      authors: 'Nagueh SF, et al',
+      authors: 'Nagueh SF, ほか',
       year: 2025,
       title: 'Recommendations for the Evaluation of Left Ventricular Diastolic Function by Echocardiography and for Heart Failure With Preserved Ejection Fraction Diagnosis: An Update From the American Society of Echocardiography',
       journal: 'J Am Soc Echocardiogr 2025;38(7):537-569',
@@ -904,7 +914,7 @@
     },
     {
       id: 'chemla2004',
-      authors: 'Chemla D, Castelain V, Humbert M, et al',
+      authors: 'Chemla D, Castelain V, Humbert M, ほか',
       year: 2004,
       title: 'New formula for predicting mean pulmonary artery pressure using systolic pulmonary artery pressure',
       journal: 'Chest 2004;126(4):1313-1317',
@@ -914,7 +924,7 @@
     },
     {
       id: 'fisher2009',
-      authors: 'Fisher MR, Forfia PR, Chamera E, et al',
+      authors: 'Fisher MR, Forfia PR, Chamera E, ほか',
       year: 2009,
       title: 'Accuracy of Doppler echocardiography in the hemodynamic assessment of pulmonary hypertension',
       journal: 'Am J Respir Crit Care Med 2009;179(7):615-621',
@@ -924,7 +934,7 @@
     },
     {
       id: 'zoghbi2017',
-      authors: 'Zoghbi WA, Adams D, Bonow RO, et al',
+      authors: 'Zoghbi WA, Adams D, Bonow RO, ほか',
       year: 2017,
       title: 'Recommendations for noninvasive evaluation of native valvular regurgitation',
       journal: 'J Am Soc Echocardiogr 2017;30(4):303-371',
@@ -934,7 +944,7 @@
     },
     {
       id: 'baumgartner2017',
-      authors: 'Baumgartner H, Hung J, Bermejo J, et al',
+      authors: 'Baumgartner H, Hung J, Bermejo J, ほか',
       year: 2017,
       title: 'Recommendations on the echocardiographic assessment of aortic valve stenosis: a focused update',
       journal: 'J Am Soc Echocardiogr 2017;30(4):372-392',
@@ -944,7 +954,7 @@
     },
     {
       id: 'otto2020',
-      authors: 'Otto CM, Nishimura RA, Bonow RO, et al',
+      authors: 'Otto CM, Nishimura RA, Bonow RO, ほか',
       year: 2020,
       title: '2020 ACC/AHA Guideline for the management of patients with valvular heart disease',
       journal: 'Circulation 2021;143(5):e72-e227',
@@ -964,7 +974,7 @@
     },
     {
       id: 'chemla1998',
-      authors: 'Chemla D, Hébert JL, Coirault C, et al',
+      authors: 'Chemla D, Hébert JL, Coirault C, ほか',
       year: 1998,
       title: 'Total arterial compliance estimated by stroke volume-to-aortic pulse pressure ratio in humans',
       journal: 'Am J Physiol 1998;274(2):H500-505',
@@ -974,7 +984,7 @@
     },
     {
       id: 'grillo2020',
-      authors: 'Grillo A, Salvi P, Furlanis G, et al',
+      authors: 'Grillo A, Salvi P, Furlanis G, ほか',
       year: 2020,
       title: 'Mean arterial pressure estimated by brachial pulse wave analysis and comparison with currently used algorithms',
       journal: 'J Hypertens 2020;38(11):2161-2168',
@@ -984,7 +994,7 @@
     },
     {
       id: 'joosten2017',
-      authors: 'Joosten A, Desebbe O, Suehiro K, et al',
+      authors: 'Joosten A, Desebbe O, Suehiro K, ほか',
       year: 2017,
       title: 'Accuracy and precision of non-invasive cardiac output monitoring devices in perioperative medicine: a systematic review and meta-analysis',
       journal: 'Br J Anaesth 2017;118(3):298-310',
@@ -1014,7 +1024,7 @@
     },
     {
       id: 'tello2019',
-      authors: 'Tello K, Wan J, Dalmer A, et al',
+      authors: 'Tello K, Wan J, Dalmer A, ほか',
       year: 2019,
       title: 'Validation of the TAPSE/PASP ratio for the assessment of RV-arterial coupling in severe pulmonary hypertension',
       journal: 'Circ Cardiovasc Imaging 2019;12(9):e009047',
@@ -1046,7 +1056,7 @@
     },
     {
       id: 'ronco1993',
-      authors: 'Ronco JJ, Fenwick JC, Tweeddale MG, et al',
+      authors: 'Ronco JJ, Fenwick JC, Tweeddale MG, ほか',
       year: 1993,
       title: 'Identification of the critical oxygen delivery for anaerobic metabolism in critically ill septic and nonseptic humans',
       journal: 'JAMA 1993;270(14):1724-30',
@@ -1056,7 +1066,7 @@
     },
     {
       id: 'shibutani1983',
-      authors: 'Shibutani K, Komatsu T, Kubal K, et al',
+      authors: 'Shibutani K, Komatsu T, Kubal K, ほか',
       year: 1983,
       title: 'Critical level of oxygen delivery in anesthetized man',
       journal: 'Crit Care Med 1983;11(8):640-3',
@@ -1066,7 +1076,7 @@
     },
     {
       id: 'lieberman2000',
-      authors: 'Lieberman JA, Weiskopf RB, Kelley SD, et al',
+      authors: 'Lieberman JA, Weiskopf RB, Kelley SD, ほか',
       year: 2000,
       title: 'Critical oxygen delivery in conscious humans is less than 7.3 ml O2 x kg(-1) x min(-1)',
       journal: 'Anesthesiology 2000;92(2):407-13',
@@ -1076,7 +1086,7 @@
     },
     {
       id: 'weiskopf1998',
-      authors: 'Weiskopf RB, Viele MK, Feiner J, et al',
+      authors: 'Weiskopf RB, Viele MK, Feiner J, ほか',
       year: 1998,
       title: 'Human cardiovascular and metabolic response to acute, severe isovolemic anemia',
       journal: 'JAMA 1998;279(3):217-21',
@@ -1096,7 +1106,7 @@
     },
     {
       id: 'boulain2014',
-      authors: 'Boulain T, Garot D, Vignon P, et al',
+      authors: 'Boulain T, Garot D, Vignon P, ほか',
       year: 2014,
       title: 'Prevalence of low central venous oxygen saturation in the first hours of intensive care unit admission and associated mortality in septic shock patients: a prospective multicentre study',
       journal: 'Crit Care 2014;18(6):609',
@@ -1106,7 +1116,7 @@
     },
     {
       id: 'yarimizu2024',
-      authors: 'Yarimizu K, Onodera Y, Suzuki H, Nakane M, et al',
+      authors: 'Yarimizu K, Onodera Y, Suzuki H, Nakane M, ほか',
       year: 2024,
       title: 'Changes in oxygen supply-demand balance during induction of general anesthesia: an exploratory study using remimazolam',
       journal: 'J Anesth 2024;38(5):622-630（PMC11415443）',
@@ -1157,7 +1167,7 @@
     },
     {
       id: 'narang2014',
-      authors: 'Narang N, Thibodeau JT, Levine BD, et al',
+      authors: 'Narang N, Thibodeau JT, Levine BD, ほか',
       year: 2014,
       title: 'Inaccuracy of estimated resting oxygen uptake in the clinical setting',
       journal: 'Circulation 2014;129(2):203-210',
@@ -1167,7 +1177,7 @@
     },
     {
       id: 'razminia2004',
-      authors: 'Razminia M, Trivedi A, Molnar J, et al',
+      authors: 'Razminia M, Trivedi A, Molnar J, ほか',
       year: 2004,
       title: 'Validation of a new formula for mean arterial pressure calculation',
       journal: 'Catheter Cardiovasc Interv 2004;63(4):419-425',
@@ -1217,7 +1227,7 @@
     },
     {
       id: 'ommen2000',
-      authors: 'Ommen SR, Nishimura RA, Appleton CP, et al',
+      authors: 'Ommen SR, Nishimura RA, Appleton CP, ほか',
       year: 2000,
       title: 'Clinical utility of Doppler echocardiography and tissue Doppler imaging in the estimation of left ventricular filling pressures',
       journal: 'Circulation 2000;102(15):1788-1794',
@@ -1227,7 +1237,7 @@
     },
     {
       id: 'magnino2017',
-      authors: 'Magnino C, Omedè P, Avenatti E, et al',
+      authors: 'Magnino C, Omedè P, Avenatti E, ほか',
       year: 2017,
       title: 'Inaccuracy of right atrial pressure estimates through inferior vena cava indices',
       journal: 'Am J Cardiol 2017;120(9):1667-1673',
@@ -1237,7 +1247,7 @@
     },
     {
       id: 'dabestani1987',
-      authors: 'Dabestani A, Mahan G, Gardin JM, et al',
+      authors: 'Dabestani A, Mahan G, Gardin JM, ほか',
       year: 1987,
       title: 'Evaluation of pulmonary artery pressure and resistance by pulsed Doppler echocardiography',
       journal: 'Am J Cardiol 1987;59(6):662-668',
@@ -1247,7 +1257,7 @@
     },
     {
       id: 'abbas2003',
-      authors: 'Abbas AE, Fortuin FD, Schiller NB, et al',
+      authors: 'Abbas AE, Fortuin FD, Schiller NB, ほか',
       year: 2003,
       title: 'A simple method for noninvasive estimation of pulmonary vascular resistance',
       journal: 'J Am Coll Cardiol 2003;41(6):1021-1027',
@@ -1257,7 +1267,7 @@
     },
     {
       id: 'efick2025',
-      authors: 'Palanques-Tost E, Pallarès-López R, Padrós-Valls R, et al',
+      authors: 'Palanques-Tost E, Pallarès-López R, Padrós-Valls R, ほか',
       year: 2025,
       title: 'Cardiac output estimation in the intensive care unit',
       journal: 'JACC Adv 2025;4(5):101663',

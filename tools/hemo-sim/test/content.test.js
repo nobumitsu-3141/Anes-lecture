@@ -517,7 +517,7 @@ function testValveSeverity() {
   as.levels.forEach(function (lv, i) {
     const b = valveBand(as, i);
     const where = '大動脈弁狭窄 ' + lv.label + '：名前と平均圧較差が指針の区分に合う（' + b.gradAv.toFixed(1) + ' mmHg）';
-    if (/重症/.test(lv.label) && !/頻脈/.test(lv.label)) ok(b.gradAv >= 40, where);
+    if (/高度/.test(lv.label) && !/頻脈/.test(lv.label)) ok(b.gradAv >= 40, where);
     else if (/中等度/.test(lv.label)) ok(b.gradAv >= 20 && b.gradAv < 40, where);
     else pass++;   // 頻脈の段は、流量が減って圧較差が下がることを note に書いてある
   });
