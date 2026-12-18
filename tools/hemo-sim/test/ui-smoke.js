@@ -1027,7 +1027,8 @@ function regressions(browser) {
       });
     })
     // 狭窄＋頻脈では、心室が収縮を始めたあとも房室弁が閉じるまで充満が続き、圧容積ループの四角が右下の角から離れる。
-    // そのときは四角の名前を「収縮の開始」にする（「拡張末期 49 mL」と数値の拡張末期容量 62 mL が食い違って見えないように）
+    // そのときは四角の名前を「心室の興奮開始」にする（「拡張末期 49 mL」と数値の拡張末期容量 62 mL が食い違って見えないように）。
+    // 同じ状態で、一時停止して「1 拍進める」を押しても、輪と札が 1 拍の図と同じ拍へ進む（前の拍の輪を出し続けるのは再生中だけ）
     .then(function () {
       if (!fs.existsSync(path.join(ROOT, 'js/content/presets.js'))) { skip('狭窄＋頻脈の圧容積ループの四角の名前'); return null; }
       return fresh({ viewport: { width: 1440, height: 900 },
@@ -1043,7 +1044,7 @@ function regressions(browser) {
             window.__hemo.play(false);
             window.__txt = []; window.__rec = true; window.__hemo._ui.draw(true); window.__rec = false;
             var b = window.__hemo.store.beat;
-            return { lab: window.__txt.filter(function (x) { return /^(拡張末期|収縮の開始) \d/.test(x); }), edv: b.edv, pt: b.edPoint ? b.edPoint.v : null };
+            return { lab: window.__txt.filter(function (x) { return /^(拡張末期|心室の興奮開始) \d/.test(x); }), edv: b.edv, pt: b.edPoint ? b.edPoint.v : null };
           }).then(function (r) {
             if (r.lab.length || tries <= 0) return r;
             return page.evaluate(function () { window.__hemo.play(true); })
@@ -1072,8 +1073,22 @@ function regressions(browser) {
           .then(function () { return pick('aortic-stenosis', 2); })
           .then(function () { return loopLabels(6); })
           .then(function (r) {
-            check(r.lab.length > 0 && r.lab.every(function (x) { return /^収縮の開始/.test(x); }) && r.edv - r.pt > 3,
-              '大動脈弁狭窄 高度＋頻脈：四角の名前が「収縮の開始」（' + r.lab.join(' / ') + '、数値の拡張末期容量 ' + (r.edv || 0).toFixed(0) + ' mL）');
+            check(r.lab.length > 0 && r.lab.every(function (x) { return /^心室の興奮開始/.test(x); }) && r.edv - r.pt > 3,
+              '大動脈弁狭窄 高度＋頻脈：四角の名前が「心室の興奮開始」（' + r.lab.join(' / ') + '、数値の拡張末期容量 ' + (r.edv || 0).toFixed(0) + ' mL）');
+            // 一時停止 →「1 拍進める」を 4 回。毎回、輪の拍（srcIndex）が 1 拍の図の拍（beatIndex）と同じで、拍が 1 つずつ進む
+            return page.evaluate(function () {
+              window.__hemo.play(false);
+              var out = [], st = function () {
+                var s0 = window.__hemo._ui.panels.list()[0].states['lv-loop'], c = s0 && s0.check;
+                return c ? [c.beatIndex, c.srcIndex] : null;
+              };
+              for (var k = 0; k < 4; k++) { document.getElementById('btnBeat').click(); window.__hemo._ui.draw(true); out.push(st()); }
+              return out;
+            });
+          })
+          .then(function (r) {
+            var okStep = r.every(function (x) { return x && x[0] === x[1]; }) && r.every(function (x, i) { return i === 0 || (x && r[i - 1] && x[0] === r[i - 1][0] + 1); });
+            check(okStep, '一時停止して「1 拍進める」を 4 回：輪と札が毎回 1 拍の図と同じ拍へ進む（拍の番号・輪の拍 ' + JSON.stringify(r) + '）');
             return pick('aortic-stenosis', 1);
           })
           .then(function () { return loopLabels(6); })

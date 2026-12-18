@@ -165,10 +165,10 @@
   // 札の「名前」と「添える言葉」。keepName：入り切らないときに名前のほうを残すか（始めた所は名前、止めた所は「中止」を残す）
   function markParts(text, prevText) {
     var oo = onOff(text), body = bodyOf(text), name = shortMark(body);
-    if (oo === '中止') return { name: name, stage: '中止', keepName: false };
-    if (oo === '開始') return { name: name, stage: levelOf(body) || '開始', keepName: true };
+    if (oo === '中止') return { name: name, stage: '中止', keepName: false, stop: true };
+    if (oo === '開始') return { name: name, stage: levelOf(body) || '開始', keepName: true, stop: false };
     // 病態・症例など：直前の印と名前が同じとき（段階だけを変えたとき）は、段階の名前を残す
-    return { name: name, stage: prevText != null && shortMark(bodyOf(prevText)) === name ? stageOf(text) : null, keepName: false };
+    return { name: name, stage: prevText != null && shortMark(bodyOf(prevText)) === name ? stageOf(text) : null, keepName: false, stop: false };
   }
 
   // 段階の名前（括弧の中は落とした短い形）：「出血：中くらい（約 800 mL）」「出血（中くらい（約 800 mL））」→「中くらい」。無ければ null
@@ -290,7 +290,7 @@
       if (t == null || t < t0 - 1e-6 || t > t1 + 1e-6) return;
       // 直前の印と病態の名前が同じとき（段階だけを変えたとき）は、段階の名前を残す。介入は「強さ」か「開始」「中止」を残す
       var prev = mi > 0 ? allMarks[mi - 1] : null, mp = markParts(m.text, prev ? prev.text : null);
-      marks.push({ t: t, text: String(m.text || ''), x: X(t), name: mp.name, stage: mp.stage, keepName: mp.keepName });
+      marks.push({ t: t, text: String(m.text || ''), x: X(t), name: mp.name, stage: mp.stage, keepName: mp.keepName, stop: mp.stop });
     });
     // 同じ時点に重なった印はまとめる（例：基準へ戻す → 病態）
     marks.sort(function (a, b) { return a.t - b.t; });
@@ -298,8 +298,8 @@
     marks.forEach(function (m) {
       var p = merged[merged.length - 1];
       // 頭の三角が重なるほど近い印は 1 つにまとめる（名前は新しいほう。「ほか n」を添える）
-      if (p && Math.abs(m.x - p.x) < Math.max(1.5, fs * 0.4)) { p.text = m.text; p.name = m.name; p.stage = m.stage; p.keepName = m.keepName; p.n++; p.all.push(m.text); }
-      else merged.push({ t: m.t, x: m.x, text: m.text, name: m.name, stage: m.stage, keepName: m.keepName, n: 1, all: [m.text] });
+      if (p && Math.abs(m.x - p.x) < Math.max(1.5, fs * 0.4)) { p.text = m.text; p.name = m.name; p.stage = m.stage; p.keepName = m.keepName; p.stop = m.stop; p.n++; p.all.push(m.text); }
+      else merged.push({ t: m.t, x: m.x, text: m.text, name: m.name, stage: m.stage, keepName: m.keepName, stop: m.stop, n: 1, all: [m.text] });
     });
 
     // 印の札を段に分けて置く（左から順に、空いている最も上の段へ）。maxLanes 段まで。戻り値は使った段の数。
@@ -318,8 +318,15 @@
         // 札の幅：右の端まで
         var room = (x1 + (side ? colW * 0.6 : 0)) - m.x - laneF * 0.9;
         room = Math.min(room, fs * 11);
-        // 段階つきの名前が入らなければ、段階だけ（介入を始めた所は、強さより名前のほうを残す）
-        if (m.stage && tw(ctx, label) > room) label = (m.keepName ? m.name : m.stage) + more;
+        // 段階つきの名前が入らなければ、段階だけ（介入を始めた所は、強さより名前のほうを残す。
+        // 止めた所は、何を止めたかが分かるように、名前を省略記号で縮めて「…：中止」を残す。名前が 2 文字も入らなければ「中止」だけ）
+        if (m.stage && tw(ctx, label) > room) {
+          if (m.keepName) label = m.name + more;
+          else if (m.stop) {
+            var tail = '：' + m.stage + more, nm = fitText(ctx, m.name, room - tw(ctx, tail));
+            label = nm ? nm + tail : m.stage + more;
+          } else label = m.stage + more;
+        }
         m.label = fitText(ctx, label, room);
         if (!m.label) return;
         m.lane = r;
