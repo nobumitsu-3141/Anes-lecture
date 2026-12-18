@@ -307,7 +307,7 @@
     function placeLanes(maxLanes) {
       var lanesEnd = [], used = 0;
       font(ctx, laneF, 600, false, PK);
-      merged.forEach(function (m) {
+      merged.forEach(function (m, qi) {
         m.lane = -1; m.label = '';
         if (!maxLanes) return;
         var more = m.n > 1 ? '（ほか ' + (m.n - 1) + '）' : '';
@@ -323,7 +323,9 @@
         if (m.stage && tw(ctx, label) > room) {
           if (m.keepName) label = m.name + more;
           else if (m.stop) {
-            var tail = '：' + m.stage + more, nm = fitText(ctx, m.name, room - tw(ctx, tail));
+            // 段が 1 つしか無いとき（4 枚表示など）は、次の印の札の場所を取らない幅までにする（縮めた札が次の札を押し出さないように）
+            var nx = merged[qi + 1], room2 = maxLanes <= 1 && nx ? Math.min(room, nx.x - m.x - laneF * 1.6) : room;
+            var tail = '：' + m.stage + more, nm = fitText(ctx, m.name, room2 - tw(ctx, tail));
             label = nm ? nm + tail : m.stage + more;
           } else label = m.stage + more;
         }

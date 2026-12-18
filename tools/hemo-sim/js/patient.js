@@ -500,7 +500,7 @@
         formula: '右房圧 ≒ 中心静脈圧（平均）', inputsUsed: [used('cvp', v.cvp)],
         assumptions: ['カテーテルの先端が上大静脈か右房にあり、ゼロ点が右房の高さ。'],
         reliability: '高', reliabilityWhy: '直接の測定。',
-        alternatives: ivc ? [{ label: '下大静脈からの推定（3 段階）', value: ivc.value, unit: 'mmHg', method: ivc.text, sources: ['mukherjee2025'] }] : [], from: '侵襲' });
+        alternatives: ivc ? [{ label: '下大静脈からの推定（3・8・15 mmHg のどれか）', value: ivc.value, unit: 'mmHg', method: ivc.text, sources: ['mukherjee2025'] }] : [], from: '侵襲' });
     } else if (ivc) {
       rap = ivc.value; rapRel = '低'; rapFrom = '非侵襲';
       var iw = null;
@@ -509,7 +509,7 @@
         warn('警告', '陽圧換気中の下大静脈による右房圧の推定は当てにならないとされています（米国心エコー図学会の 2025 年の指針）。中心静脈圧があれば入力してください。');
       }
       add({ key: 'rap', label: '右房圧（right atrial pressure：RAP）の推定', value: rap, unit: 'mmHg',
-        method: '下大静脈（inferior vena cava：IVC）の径と呼吸性の虚脱から、指針の 3 段階（3・8・15 mmHg）で右房圧を当てはめました（' + ivc.text + '）。値はとびとびで、範囲は ' + ivc.range[0] + '〜' + ivc.range[1] + ' mmHg。',
+        method: '下大静脈（inferior vena cava：IVC）の径と呼吸性の虚脱から、指針の代表的な 3 つの値（3・8・15 mmHg）のどれかに右房圧を当てはめました（' + ivc.text + '）。値はとびとびで、範囲は ' + ivc.range[0] + '〜' + ivc.range[1] + ' mmHg。',
         formula: '径 21 mm 以下かつ虚脱 50% 以上 → 3、どちらか一方 → 8、径 21 mm 超かつ虚脱 50% 未満 → 15 mmHg',
         inputsUsed: [isNum(v.ivcD) ? used('ivcD', v.ivcD) : null, isNum(v.ivcCollapse) ? used('ivcCollapse', v.ivcCollapse) : null].filter(Boolean),
         assumptions: ['鼻すすり（sniff）での虚脱率。若い健康な人や運動選手では、正常でも径が太いことがある。', '合わせ込みでは、モデルの右房圧が段階の範囲の中にあれば合っているとみなす（値がとびとびのため）。'],
