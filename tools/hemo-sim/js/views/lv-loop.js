@@ -189,10 +189,17 @@
       area -= 0.5 * ((P[i] - ext[i]) + (P[j] - ext[j])) * (V[j] - V[i]);
     }
 
+    /* 計算の「拡張末期」の点は、心室が収縮を始める直前の時点（拡張末期圧容積関係の上に乗る）。頻脈に弁の狭窄が
+     * 重なった状態などでは、そのあとも房室弁が閉じるまで充満が続き、数値の拡張末期容量（その拍の最大の容量＝ループの
+     * 右下の角）と離れる。離れが大きいとき（3 mL と 1 回拍出量の 5% の大きいほうを超える）は、四角の名前を
+     * 「収縮の開始」にし、実効動脈エラスタンスの線は数値の拡張末期容量から引く（傾きが 収縮末期圧 ÷ 1 回拍出量 になる）。 */
+    var edLate = null;
+    if (edFromSim && fin(b[S.edv]) && fin(sv) && b[S.edv] - ed.v > Math.max(3, 0.05 * sv)) edLate = { v: b[S.edv], gap: b[S.edv] - ed.v };
+
     var out = {
       V: V, P: P, ext: ext, n: n, rel: rel, v0: v0, pperi: pperi,
       es: es, iEs: iEs, extEs: extEs, esTm: esTm, slope: slope,
-      ed: ed, iEd: iEd, extEd: extEd, shift: shift, vsEd: vsEd,
+      ed: ed, iEd: iEd, extEd: extEd, shift: shift, vsEd: vsEd, edLate: edLate,
       marks: marks, VV: VV, ejected: ejected, src: b._src || b, loop: !!b._loop,
       sv: sv, ef: ef, ea: ea, eaFwd: fin(eaFwd) ? eaFwd : null,
       eesMeas: pick(b, S.eesMeas), eesModel: S === SIDES.lv ? b.ees : b.eesRvEff,
@@ -226,6 +233,9 @@
     var a = null;
     if (live) {
       var LL = composeLive(b, live, S, irregular);
+      // 拍が替わった直後で、新しい拍の心室がまだ弛緩の途中（充満が始まっていない）なら、前の拍の輪を出し続ける。
+      // 速い心拍では拍の窓より弛緩が長く、ここで描き替えると輪の下半分（弛緩の残りと充満）が毎拍一瞬だけ消えて点滅する
+      if (LL && LL._preFill && c && c.live && c.a && !c.a.grow) return c.a;
       if (LL) a = analyze(LL, S);
       if (a) {
         st[key] = { b: b, prev: prev || null, irr: !!irregular, live: true, nLive: nLive, done: !LL._grow, a: a };
@@ -402,6 +412,9 @@
       if (ib <= 0) { ib = last; grow = true; }
     }
     if (ib <= ia + 8) return null;
+    // 伸びている途中で、拍 k の駆出のあと房室弁がまだ 1 度も開いていない（弛緩の途中）かどうか
+    var preFill = false;
+    if (grow) { preFill = true; for (i = rA.e; i <= ib; i++) if (mi[i]) { preFill = false; break; } }
     var T1 = fin(cb.T) ? cb.T : w1.t[n1 - 1] + dt, w = { t: [] };
     for (i = ia; i <= ib; i++) w.t.push(i < n1 ? w1.t[i] : T1 + w2.t[i - n1]);
     keys.concat(WKEYS_EXTRA).forEach(function (key) {
@@ -411,7 +424,7 @@
       w[key] = a;
     });
     var L = Object.create(cb);
-    L.wave = w; L._loop = true; L._cut = cut; L._src = cb; L._edTo = rA.s - ia; L._grow = grow;
+    L.wave = w; L._loop = true; L._cut = cut; L._src = cb; L._edTo = rA.s - ia; L._grow = grow; L._preFill = preFill;
     L[S.oldV] = null; L[S.oldP] = null;
     if (irregular) {
       S.esPoint.concat(S.edPoint).forEach(function (nm) { L[nm] = null; });
@@ -650,7 +663,7 @@
       }
       labelEDP = lastIn;
     }
-    var edvLine = fin(A.ed.v) ? A.ed.v : A.vmax;
+    var edvLine = A.edLate ? A.edLate.v : fin(A.ed.v) ? A.ed.v : A.vmax;
     // 動脈弁が開かない拍では実効動脈エラスタンスの線を引かない（意味の無い値なので）
     var eaLine = noEj ? null : [[edvLine, 0], [A.es.v, esDisp(A)]];
     var labelEA = noEj ? null : [edvLine - (edvLine - A.es.v) * 0.3, esDisp(A) * 0.3];
@@ -834,7 +847,9 @@
     if (!tiny) {
       noteTry(A.es.v, esDisp(A), [small ? null : '収縮末期 ' + num(A.es.v, 0) + ' mL・' + num(esDisp(A), 0) + ' mmHg', '収縮末期'],
         { color: th.ink, box: true, size: nfs, anchor: ['left', 'above', 'below', 'right'], optional: true });
-      noteTry(A.ed.v, edDisp(A), [small ? null : '拡張末期 ' + num(A.ed.v, 0) + ' mL・' + num(edDisp(A), 0) + ' mmHg', '拡張末期'],
+      // 四角がループの右下の角から離れているとき（A.edLate）は「収縮の開始」と呼ぶ（数値の拡張末期容量＝右下の角 と区別する）
+      var edName = A.edLate ? '収縮の開始' : '拡張末期';
+      noteTry(A.ed.v, edDisp(A), [small ? null : edName + ' ' + num(A.ed.v, 0) + ' mL・' + num(edDisp(A), 0) + ' mmHg', edName],
         { color: th.ink, box: true, size: nfs, anchor: ['right', 'below', 'above', 'left'], optional: true });
     }
 
@@ -1070,6 +1085,9 @@
         + 'そのときは終わりの点に小さな白抜きの三角を置き、始まりと終わりを細い点線で結びます（点線＝次の拍との拡張末期容量の差）。'
         + 'ずれは、呼吸のある状態の右室や心房細動では 10〜30 mL になることがあります。次の拍の拡張末期容量が小さければ充満の線は拡張末期の四角の手前で終わり、'
         + '大きければ四角を越えて右へ伸びます。'
+        + '四角は、心室が収縮を始める直前の時点です。頻脈に弁の狭窄が重なった状態などでは、そのあとも房室弁が閉じるまで充満が続くので、'
+        + '四角がループの右下の角から離れます。そのときは四角の名前を「収縮の開始」とし、数値の拡張末期容量（その拍の最大の容量。右下の角）と区別します。'
+        + '頻脈で前の拍の弛緩が終わりきらないうちに次の収縮が始まる状態では、四角のあともしばらく圧が下がり続けます。'
         + '数値の札は、描いているループの拍（1 拍の図と同じ拍）の値です。回る点は、いま進んでいる次の拍の位置なので、次の拍の収縮が始まると、'
         + 'ループの終わりの点から上へ進み、拍ごとに形が違うときはループの線から離れて動きます。'
         + '時相の名前は、置き場が無いときは短い引き出し線でループの外に出します。'

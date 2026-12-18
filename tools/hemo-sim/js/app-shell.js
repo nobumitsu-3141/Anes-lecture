@@ -326,17 +326,21 @@
     /* 循環が成り立たない状態の知らせ（1 つだけ。いちばん前に置く）。落ち着かせている最中・「変化の途中」の札が
      * 出ているあいだは出さない。出すのは、落ち着いた周期（cycle.steady.ok）で目安に当たったとき。出たあとは、
      * 「変化の途中」になるか目安から外れるまで出し続ける（周期ごとのうなりで点滅させない）。 */
-    var why = collapseWhy(), calm = !ui.engine.settling() && !!st && !st.settling;
+    /* 「変化の途中」は、操作した直後から出す。store.steady は計算の周期の終わりにしか更新されないので
+     * （換気中は最大で呼吸 1 周期ぶん遅れる）、直前の操作（engine.justChanged）も直に見る。 */
+    var fresh = !!(ui.engine.justChanged && ui.engine.justChanged());
+    var movingNow = !ui.engine.settling() && ((!!st && st.settling) || fresh);
+    var why = collapseWhy(), calm = !ui.engine.settling() && !!st && !st.settling && !fresh;
     collapseOn = !!(why.length && calm && (st.ok || collapseOn));
     if (collapseOn) {
       items.push({ cls: 'warn collapse', text: '循環が成り立たない状態です。モデルが扱える範囲の外の読みなので、数値をそのまま臨床像として読まないでください',
         title: '当たった目安：' + why.join('、') + '。目安はモデルの読みの範囲としての目安で、診断の基準ではありません。' });
     }
-    if (st && st.settling && !ui.engine.settling()) {
+    if (movingNow) {
       // 計算の判定（cycle.steady）の内訳で、何が動いているかを出し分ける
       var why = [];
-      if (st.reflex) why.push('反射による調節がまだ動いています（静脈の調節は 1 分ほどかかります）。');
-      if (st.flow) why.push('流量がまだ動いています。');
+      if (st && st.reflex) why.push('反射による調節がまだ動いています（静脈の調節は 1 分ほどかかります）。');
+      if (st && st.flow) why.push('流量がまだ動いています。');
       if (!why.length) why.push('まだ落ち着いていません。');
       items.push({ cls: 'moving', text: '変化の途中（まだ落ち着いていません）',
         title: why.join('') + '「落ち着くまで進める」で落ち着いた状態まで進められます。' });
@@ -498,6 +502,7 @@
     store.snapshots.push({
       name: 'ABC'.charAt(store.snapshots.length),
       label: scenarioName() + (moving ? '（変化の途中）' : ''),
+      moving: moving,
       beat: cap.beat,
       disp: cap.disp ? mergeDisp(cap.beat, cap.disp) : cap.beat,
       avg: cap.avg,
@@ -655,6 +660,7 @@
     store.on(function (what) {
       if (what === 'busy') syncBusy();
       else if (what === 'curve') syncCurveBadge();
+      else if (what === 'params') updateStatusBar();   // つまみ・介入の直後に「変化の途中」を出す（次の拍を待たない）
     });
   }
 
@@ -1043,9 +1049,16 @@
       head.appendChild(snapMark(i));
       head.appendChild(el('span', null, '記録 ' + s.name));
       th.appendChild(head);
-      var lab = el('div', 'snap-label', s.label);
+      // 落ち着く前に取った記録は、名札（幅が狭く末尾が切れる）とは別の小さな札でも知らせる
+      var isMoving = !!s.moving || /（変化の途中）$/.test(s.label || '');
+      var lab = el('div', 'snap-label', isMoving ? String(s.label || '').replace(/（変化の途中）$/, '') : s.label);
       lab.title = s.label;
       th.appendChild(lab);
+      if (isMoving) {
+        var mv = el('div', 'snap-moving', '変化の途中');
+        mv.title = '落ち着く前に取った記録です。「落ち着くまで進める」のあとで記録し直せます。';
+        th.appendChild(mv);
+      }
       var x = el('button', 'btn small quiet', '消す');
       x.type = 'button';
       x.setAttribute('aria-label', '記録 ' + s.name + ' を消す');

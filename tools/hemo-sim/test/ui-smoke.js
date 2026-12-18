@@ -974,6 +974,115 @@ function regressions(browser) {
           return [!!window.HemoApp.view('schematic').placeholder, window.HemoApp.views().filter(function (v) { return v.id === 'schematic'; }).length];
         }).then(function (r) { check(r[0] === false && r[1] === 1, '準備中の図をあとから本物に置き換えられる'); });
       });
+    })
+    // つまみを動かした直後から「変化の途中」の札が出る（次の拍・次の呼吸周期を待たない）。
+    // その間に取った記録は、比較の表の見出しに別の小さな札で印が出る（名札の末尾に付けると幅が足りず切れて見えない）
+    .then(function () {
+      return fresh({ viewport: { width: 1440, height: 900 } }, function (page) {
+        return page.evaluate(function () {
+          var bar = function () { return document.getElementById('statusBar').textContent || ''; };
+          var before = /変化の途中/.test(bar());
+          var r = document.getElementById('knob-hr');
+          r.value = 96;
+          r.dispatchEvent(new Event('input', { bubbles: true }));
+          r.dispatchEvent(new Event('change', { bubbles: true }));
+          var after = /変化の途中/.test(bar());            // 同じ処理の中で読む（拍の終わりを待たない）
+          document.getElementById('btnSnap').click();
+          var s = window.__hemo.store.snapshots[0];
+          document.getElementById('btnCompare').click();
+          return [before, after, !!(s && s.moving), s && s.label];
+        })
+          .then(function (r) {
+            check(r[0] === false && r[1] === true, 'つまみを動かした直後から「変化の途中」の札が出る（前 ' + r[0] + '・直後 ' + r[1] + '）');
+            check(r[2] === true && /（変化の途中）$/.test(r[3] || ''), '落ち着く前に取った記録に印が付く（' + r[3] + '）');
+            return page.waitForTimeout(300);
+          })
+          .then(function () {
+            return page.evaluate(function () {
+              var lab = document.querySelector('.snap-label'), mv = document.querySelector('.snap-moving');
+              var rc = mv && mv.getBoundingClientRect();
+              return [lab && lab.textContent, mv && mv.textContent, !!(rc && rc.width > 20 && rc.height > 8), mv ? mv.scrollWidth <= mv.clientWidth + 1 : false];
+            });
+          })
+          .then(function (r) {
+            check(r[1] === '変化の途中' && r[2] && r[3] && !/（変化の途中）/.test(r[0] || ''),
+              '比較の表の見出しに「変化の途中」の札が切れずに出る（名札「' + r[0] + '」）');
+          });
+      });
+    })
+    // 経過の図の介入の印：止めた所は「中止」、始めた所は強さ（無ければ「開始」）を残す（薬の名前だけだと「ここで入れた」と読める）
+    .then(function () {
+      return fresh({ viewport: { width: 1440, height: 900 } }, function (page) {
+        return page.evaluate(function () {
+          var d = window.__hemo.view('trends').debug;
+          var f = function (t, prev) { var m = d.markParts(t, prev == null ? null : prev); return m.name + '｜' + m.stage; };
+          return [f('ノルアドレナリン：中（開始）'), f('ノルアドレナリン（中止）'), f('回路を外す（開始）'), f('大動脈内バルーンパンピング：多（1 拍ごと）（開始）'),
+            f('輸液 500 mL（1 回目）'), f('出血：重い（約 1200 mL）', '出血：中くらい（約 800 mL）'), f('出血：中くらい（約 800 mL）', '基準')];
+        }).then(function (r) {
+          check(r[0] === 'ノルアドレナリン｜中' && r[1] === 'ノルアドレナリン｜中止' && r[2] === '回路を外す｜開始' && r[3] === '大動脈内バルーンパンピング｜多',
+            '経過の図の介入の印に、強さ・開始・中止が残る（' + r.slice(0, 4).join('、') + '）');
+          check(r[4] === '輸液 500 mL｜null' && r[5] === '出血｜重い' && r[6] === '出血｜null',
+            '病態・1 回ぶんの介入の印は今までどおり（' + r.slice(4).join('、') + '）');
+        });
+      });
+    })
+    // 狭窄＋頻脈では、心室が収縮を始めたあとも房室弁が閉じるまで充満が続き、圧容積ループの四角が右下の角から離れる。
+    // そのときは四角の名前を「収縮の開始」にする（「拡張末期 49 mL」と数値の拡張末期容量 62 mL が食い違って見えないように）
+    .then(function () {
+      if (!fs.existsSync(path.join(ROOT, 'js/content/presets.js'))) { skip('狭窄＋頻脈の圧容積ループの四角の名前'); return null; }
+      return fresh({ viewport: { width: 1440, height: 900 },
+        init: function () {
+          window.__txt = [];
+          var f = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (t) { if (window.__rec) window.__txt.push(String(t)); return f.apply(this, arguments); };
+        } }, function (page) {
+        function idle() { return page.waitForFunction(function () { return !window.__hemo._ui.engine.settling(); }, null, { timeout: 90000, polling: 100 }); }
+        // 再生を止めて描き、描いた拍と読んだ拍を同じにする。注記が重なりで省かれた拍に当たったら、少し進めて読み直す
+        function loopLabels(tries) {
+          return page.evaluate(function () {
+            window.__hemo.play(false);
+            window.__txt = []; window.__rec = true; window.__hemo._ui.draw(true); window.__rec = false;
+            var b = window.__hemo.store.beat;
+            return { lab: window.__txt.filter(function (x) { return /^(拡張末期|収縮の開始) \d/.test(x); }), edv: b.edv, pt: b.edPoint ? b.edPoint.v : null };
+          }).then(function (r) {
+            if (r.lab.length || tries <= 0) return r;
+            return page.evaluate(function () { window.__hemo.play(true); })
+              .then(function () { return page.waitForTimeout(330); })
+              .then(function () { return loopLabels(tries - 1); });
+          });
+        }
+        function pick(id, level) {
+          var sel = '[data-preset="' + id + '"]';
+          return page.evaluate(function () { window.__hemo.play(true); })
+            .then(function () { return page.click('#tab-presets'); })
+            .then(function () {
+              return page.evaluate(function (q) {
+                var c = document.querySelector(q);
+                for (var d = c && c.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+              }, sel);
+            })
+            .then(function () { return page.click(sel + ' .card-pick'); })
+            .then(idle)
+            .then(function () { return page.click(sel + ' .level-row .segmented .btn:nth-child(' + (level + 1) + ')'); })
+            .then(idle)
+            .then(function () { return page.waitForTimeout(1500); });
+        }
+        return page.click('[data-layout-btn="1"]')
+          .then(function () { return page.selectOption('#panel-view-0', 'lv-loop'); })
+          .then(function () { return pick('aortic-stenosis', 2); })
+          .then(function () { return loopLabels(6); })
+          .then(function (r) {
+            check(r.lab.length > 0 && r.lab.every(function (x) { return /^収縮の開始/.test(x); }) && r.edv - r.pt > 3,
+              '大動脈弁狭窄 高度＋頻脈：四角の名前が「収縮の開始」（' + r.lab.join(' / ') + '、数値の拡張末期容量 ' + (r.edv || 0).toFixed(0) + ' mL）');
+            return pick('aortic-stenosis', 1);
+          })
+          .then(function () { return loopLabels(6); })
+          .then(function (r) {
+            var m = /(\d+) mL/.exec(r.lab[0] || '');
+            check(r.lab.length > 0 && r.lab.every(function (x) { return /^拡張末期/.test(x); }) && !!m && Math.abs(Number(m[1]) - r.edv) <= 1,
+              '大動脈弁狭窄 高度：四角は「拡張末期」のままで、数値の拡張末期容量と合う（' + r.lab.join(' / ') + '、数値 ' + (r.edv || 0).toFixed(1) + ' mL）');
+          });
+      });
     });
 }
 

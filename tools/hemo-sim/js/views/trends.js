@@ -144,6 +144,33 @@
     return out || src;
   }
 
+  /* 介入の印の末尾の「（開始）」「（中止）」。括弧ごと落とすと、止めた所の札が薬の名前だけになり
+   * 「ここで入れた」と読めてしまうので、札に残す：
+   *   「ノルアドレナリン：中（開始）」→「ノルアドレナリン：中」  「回路を外す（開始）」→「回路を外す：開始」
+   *   「ノルアドレナリン（中止）」    →「ノルアドレナリン：中止」 */
+  var ONOFF = /（(開始|中止)）\s*$/;
+  function onOff(text) { var m = ONOFF.exec(String(text || '')); return m ? m[1] : null; }
+  function bodyOf(text) { return String(text || '').replace(ONOFF, ''); }
+  // 括弧の外のコロンの後ろ（介入の強さ）。「大動脈内バルーンパンピング：多（1 拍ごと）」→「多」。無ければ null
+  function levelOf(text) {
+    var src = String(text || ''), depth = 0, i, ch;
+    for (i = 0; i < src.length; i++) {
+      ch = src.charAt(i);
+      if (depth === 0 && (ch === '：' || ch === ':')) return shortMark(src.slice(i + 1)) || null;
+      if (ch === '（' || ch === '(') depth++;
+      else if (ch === '）' || ch === ')') { if (depth > 0) depth--; }
+    }
+    return null;
+  }
+  // 札の「名前」と「添える言葉」。keepName：入り切らないときに名前のほうを残すか（始めた所は名前、止めた所は「中止」を残す）
+  function markParts(text, prevText) {
+    var oo = onOff(text), body = bodyOf(text), name = shortMark(body);
+    if (oo === '中止') return { name: name, stage: '中止', keepName: false };
+    if (oo === '開始') return { name: name, stage: levelOf(body) || '開始', keepName: true };
+    // 病態・症例など：直前の印と名前が同じとき（段階だけを変えたとき）は、段階の名前を残す
+    return { name: name, stage: prevText != null && shortMark(bodyOf(prevText)) === name ? stageOf(text) : null, keepName: false };
+  }
+
   // 段階の名前（括弧の中は落とした短い形）：「出血：中くらい（約 800 mL）」「出血（中くらい（約 800 mL））」→「中くらい」。無ければ null
   function stageOf(text) {
     var src = String(text || ''), i, depth = 0, ch, start = -1, inner = null;
@@ -261,10 +288,9 @@
     allMarks.forEach(function (m, mi) {
       var t = markTime(tl, m.beat);
       if (t == null || t < t0 - 1e-6 || t > t1 + 1e-6) return;
-      // 直前の印と病態の名前が同じとき（段階だけを変えたとき）は、段階の名前を残す
-      var prev = mi > 0 ? allMarks[mi - 1] : null, sm = shortMark(m.text), stg = null;
-      if (prev && shortMark(prev.text) === sm) stg = stageOf(m.text);
-      marks.push({ t: t, text: String(m.text || ''), x: X(t), stage: stg });
+      // 直前の印と病態の名前が同じとき（段階だけを変えたとき）は、段階の名前を残す。介入は「強さ」か「開始」「中止」を残す
+      var prev = mi > 0 ? allMarks[mi - 1] : null, mp = markParts(m.text, prev ? prev.text : null);
+      marks.push({ t: t, text: String(m.text || ''), x: X(t), name: mp.name, stage: mp.stage, keepName: mp.keepName });
     });
     // 同じ時点に重なった印はまとめる（例：基準へ戻す → 病態）
     marks.sort(function (a, b) { return a.t - b.t; });
@@ -272,8 +298,8 @@
     marks.forEach(function (m) {
       var p = merged[merged.length - 1];
       // 頭の三角が重なるほど近い印は 1 つにまとめる（名前は新しいほう。「ほか n」を添える）
-      if (p && Math.abs(m.x - p.x) < Math.max(1.5, fs * 0.4)) { p.text = m.text; p.stage = m.stage; p.n++; p.all.push(m.text); }
-      else merged.push({ t: m.t, x: m.x, text: m.text, stage: m.stage, n: 1, all: [m.text] });
+      if (p && Math.abs(m.x - p.x) < Math.max(1.5, fs * 0.4)) { p.text = m.text; p.name = m.name; p.stage = m.stage; p.keepName = m.keepName; p.n++; p.all.push(m.text); }
+      else merged.push({ t: m.t, x: m.x, text: m.text, name: m.name, stage: m.stage, keepName: m.keepName, n: 1, all: [m.text] });
     });
 
     // 印の札を段に分けて置く（左から順に、空いている最も上の段へ）。maxLanes 段まで。戻り値は使った段の数。
@@ -285,15 +311,15 @@
         m.lane = -1; m.label = '';
         if (!maxLanes) return;
         var more = m.n > 1 ? '（ほか ' + (m.n - 1) + '）' : '';
-        var label = shortMark(m.text) + (m.stage ? '：' + m.stage : '') + more;
+        var label = m.name + (m.stage ? '：' + m.stage : '') + more;
         var r = -1;
         for (var q = 0; q < maxLanes; q++) if (lanesEnd[q] == null || m.x - laneF * 0.2 > lanesEnd[q]) { r = q; break; }
         if (r < 0) return;
         // 札の幅：右の端まで
         var room = (x1 + (side ? colW * 0.6 : 0)) - m.x - laneF * 0.9;
         room = Math.min(room, fs * 11);
-        // 段階つきの名前が入らなければ、段階だけ
-        if (m.stage && tw(ctx, label) > room) label = m.stage + more;
+        // 段階つきの名前が入らなければ、段階だけ（介入を始めた所は、強さより名前のほうを残す）
+        if (m.stage && tw(ctx, label) > room) label = (m.keepName ? m.name : m.stage) + more;
         m.label = fitText(ctx, label, room);
         if (!m.label) return;
         m.lane = r;
@@ -690,6 +716,6 @@
     describe: describe,
     draw: draw,
     // 試験と点検のための内部の道具（画面は使わない）
-    debug: { timeline: timeline, markTime: markTime, nearest: nearest, shortMark: shortMark, stageOf: stageOf }
+    debug: { timeline: timeline, markTime: markTime, nearest: nearest, shortMark: shortMark, stageOf: stageOf, markParts: markParts }
   });
 })();

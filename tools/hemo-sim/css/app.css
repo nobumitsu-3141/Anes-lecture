@@ -977,6 +977,8 @@ table.grid.compare th.unit { width: 6.5em; vertical-align: bottom; }
 table.grid.compare td.now { font-weight: 600; }
 .snap-head { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); color: var(--ink); }
 .snap-label { font-weight: 400; color: var(--ink-3); font-size: var(--fs-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 落ち着く前に取った記録の印（比較の表の見出し。名札は幅が狭く末尾が切れるので、別の小さな札にする） */
+.snap-moving { display: inline-block; margin-top: 2px; padding: 0 6px; border: 1px solid var(--caution); border-radius: 999px; background: var(--caution-bg); color: var(--caution); font-size: var(--fs-1); font-weight: 500; white-space: nowrap; }
 table.grid.compare th .btn { margin-top: 2px; }
 
 /* 入れ子の折りたたみ（くわしい設定） */
