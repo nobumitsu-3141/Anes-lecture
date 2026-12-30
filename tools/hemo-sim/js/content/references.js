@@ -391,6 +391,36 @@
       supports: '気道内圧を 0 から 15 cmH2O に上げると右房圧と充満圧が同程度に上がり、還流の圧較差は変わらなかったこと。'
     },
     {
+      id: 'vandenberg2002',
+      authors: 'van den Berg PC, Jansen JR, Pinsky MR',
+      year: 2002,
+      title: 'Effect of positive pressure on venous return in volume-loaded cardiac surgical patients',
+      journal: 'J Appl Physiol 2002;92(3):1223-31',
+      url: 'https://doi.org/10.1152/japplphysiol.00487.2001',
+      level: '抄録',
+      supports: '輸液が足りている心臓手術後の患者 42 人では、気道内圧を 20 cmH2O まで上げても心拍出量も右室拡張末期容量も変わらなかったこと。右房圧の上昇の多くが腹腔内圧の上昇で打ち消される（比 0.73±0.36）。'
+    },
+    {
+      id: 'xing2013',
+      authors: 'Xing CY, Cao TS, Yuan LJ, ほか',
+      year: 2013,
+      title: 'Mechanism study of pulsus paradoxus using mechanical models',
+      journal: 'PLoS One 2013;8(2):e57512',
+      url: 'https://doi.org/10.1371/journal.pone.0057512',
+      level: '抄録',
+      supports: '奇脈の大きさを決めるのは、呼吸による胸腔内圧の変化の大きさ・左右心室の圧の差・心嚢内圧の 3 つであること（機械モデルでの検討）。'
+    },
+    {
+      id: 'sarkar2018',
+      authors: 'Sarkar M, Bhardwaj R, Madabhavi I, ほか',
+      year: 2018,
+      title: 'Pulsus paradoxus',
+      journal: 'Clin Respir J 2018;12(8):2321-31',
+      url: 'https://doi.org/10.1111/crj.12912',
+      level: '抄録',
+      supports: '奇脈の定義（吸気での収縮期血圧の 10 mmHg を超える低下）と、その機序に胸腔内圧の大きな振れ・左右心室の相互作用・左室後負荷の増加が関わること。'
+    },
+    {
       id: 'berger2016',
       authors: 'Berger D, Moller PW, Weber A, ほか',
       year: 2016,

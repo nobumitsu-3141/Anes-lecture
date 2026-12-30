@@ -23,7 +23,9 @@ module.exports = function (t, u) {
   t.ok(Math.abs(B.co - B.flow) < 0.1, '肺を通る流量 ＝ 体循環の流量（補助循環なし）');
   var pmsf = s.meanFillingPressure();
   t.log('平均循環充満圧 ' + pmsf.toFixed(1) + ' mmHg、体循環だけの平均充満圧 ' + B.pmsfSys.toFixed(1) + ' mmHg');
-  t.ok(pmsf > 6 && pmsf < 12, '平均循環充満圧 6〜12 mmHg');
+  /* 第 8 回の較正：平均体血管充満圧をヒトの実測に合わせた（Maas 2009 の吸気ホールド法で 18.8±4.5、
+   * 循環停止時の実測で 10〜15 mmHg 台）。全体の平均循環充満圧は肺循環も含むのでやや低く出る。 */
+  t.ok(pmsf > 11 && pmsf < 20, '平均循環充満圧 11〜20 mmHg（ヒトの実測の範囲）');
   var vrPred = (B.pmsfSys - B.cvp) / B.rvr * 60 / 1000;
   t.ok(Math.abs(vrPred - B.flow) / B.flow < 0.12,
     '静脈還流の式の予測 ' + vrPred.toFixed(2) + ' と実際 ' + B.flow.toFixed(2) + ' が 12% 以内');

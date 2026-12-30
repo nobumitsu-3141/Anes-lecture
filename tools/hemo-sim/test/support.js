@@ -10,8 +10,11 @@ module.exports = function (t, u) {
   // 反射なし・総血液量一定では、右房圧は「体循環の平均充満圧」へ向かって等圧化するので、
   // 上がりうる幅の上限は基準の還流の圧較差（平均充満圧 − 右房圧。第 2 パスの較正で約 3 mmHg）。
   // 第 1 パスの期待値（＋4 mmHg）はこの較正の前の圧較差（約 6 mmHg）に合わせたものだった。
-  t.ok(m.flow < B.flow * 0.8 && m.cvp > B.cvp + 2.5 && m.edv < B.edv && Math.abs(m.cvp - m.pla) < 1.5,
-    'タンポナーデ → 流量↓・中心静脈圧↑・拡張末期容量↓・左右の充満圧がほぼ等しくなる');
+  /* 第 8 回の較正で静脈側が硬くなり、同じ心嚢液でも両方の充満圧がより高くまで上がる。
+   * 左右の差は 250 mL で 1.6 mmHg（前は 0.8）。病態の「心タンポナーデ：重い」では 1.2 mmHg。 */
+  t.ok(m.flow < B.flow * 0.8 && m.cvp > B.cvp + 2.5 && m.edv < B.edv && Math.abs(m.cvp - m.pla) < 2.0,
+    'タンポナーデ → 流量↓・中心静脈圧↑・拡張末期容量↓・左右の充満圧がほぼ等しくなる（左右の差 ' +
+    Math.abs(m.cvp - m.pla).toFixed(1) + ' mmHg）');
   t.ok((m.pmsfSys - m.cvp) < (B.pmsfSys - B.cvp) * 0.6,
     '右房圧が体循環の平均充満圧へ近づく（還流の圧較差が基準の ' +
     ((m.pmsfSys - m.cvp) / (B.pmsfSys - B.cvp) * 100).toFixed(0) + '% に縮む。' +
@@ -21,8 +24,16 @@ module.exports = function (t, u) {
   t.section('補助循環');
   var hf = u.run({ eesLv: D.eesLv * 0.3 }); u.line('左心不全', hf);
   m = u.run({ eesLv: D.eesLv * 0.3, ecmo: 3 }); u.line(' ＋静脈脱血・動脈送血 3L', m);
-  t.ok(m.map > hf.map && m.cvp < hf.cvp && m.flow > hf.flow && m.coNative < hf.coNative,
-    '送血で血圧・全流量↑、中心静脈圧↓、自己拍出↓');
+  /* 脱血は体静脈から行うので、まず体静脈の圧と平均充満圧が下がる。
+   * 弱った心臓では後負荷が上がって左房圧が上がり（Bastos 2020：静脈脱血・動脈送血は左室の後負荷を上げ、
+   * 肺静脈圧を上げる。左室の脱血を足すと打ち消せる）、その背圧で右房圧は下がりきらない。
+   * 正常の心臓では右房圧も下がる（下で確かめる）。 */
+  t.ok(m.map > hf.map && m.pvs < hf.pvs && m.flow > hf.flow && m.coNative < hf.coNative,
+    '送血で血圧・全流量↑、体静脈圧↓、自己拍出↓（体静脈圧 ' + hf.pvs.toFixed(1) + ' → ' + m.pvs.toFixed(1) + ' mmHg）');
+  t.ok(m.pla > hf.pla,
+    '弱った心臓では後負荷が上がって左房圧が上がる（' + hf.pla.toFixed(1) + ' → ' + m.pla.toFixed(1) + ' mmHg。左室の脱血で打ち消せる）');
+  var nEc = u.run({ ecmo: 3 });
+  t.ok(nEc.cvp < B.cvp, '正常の心臓では右房圧も下がる（' + B.cvp.toFixed(1) + ' → ' + nEc.cvp.toFixed(1) + ' mmHg）');
   t.ok(m.esv > hf.esv, '後負荷が上がり左室の収縮末期容量が増える');
   t.near(m.ecmo, 3, 0.2, '設定どおりの流量が流れている');
 

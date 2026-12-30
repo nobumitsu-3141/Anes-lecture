@@ -236,8 +236,14 @@ module.exports = function (t, u) {
     ' mL、落ち着くまで合計 ' + qOn.total.toFixed(1) + ' mL（残り ' + qOn.series.toFixed(1) + ' mL が直列の効果）、' +
     'Vs ' + qOn.vs0.toFixed(2) + '→' + qOn.vs.toFixed(2) + ' mL');
   t.log('中隔なし：2 拍目まで ' + qOff.direct.toFixed(1) + ' mL、合計 ' + qOff.total.toFixed(1) + ' mL');
-  t.ok(Math.abs(qOn.direct) < Math.abs(qOn.series),
-    '直後の数拍の変化（直接の効果）が、落ち着くまでの残り（直列の効果）を上回らない');
+  /* 「2 拍目までの変化」には中隔を介さない成分（肺を通る分の減り始め）も入っている。
+   * 中隔を介した直接の効果は、中隔ありとなしの差で取り出す（Slinker 1986 が比べたのもこの量）。
+   * 心膜を閉じたイヌでは、直接の効果は直列の効果の 1/2（拡張末期）とされる。 */
+  var septDirect = Math.abs(qOn.direct - qOff.direct);
+  t.log('中隔を介した直接の効果 ' + septDirect.toFixed(1) + ' mL（直列の効果 ' + Math.abs(qOn.series).toFixed(1) + ' mL の ' +
+    (septDirect / Math.abs(qOn.series) * 100).toFixed(0) + '%）');
+  t.ok(septDirect < Math.abs(qOn.series),
+    '中隔を介した直接の効果が、落ち着くまでの残り（直列の効果）を上回らない');
   t.ok(Math.abs(qOn.direct) > Math.abs(qOff.direct),
     '直後の変化は中隔ありのほうが大きい（' + qOn.direct.toFixed(1) + ' 対 ' + qOff.direct.toFixed(1) + ' mL）');
 

@@ -152,14 +152,18 @@
     // 大動脈内バルーンパンピングの項（mL）。体動脈の圧は (血液の容量 ＋ バルーンの体積)/cas で
     // 決まるので、平均の血液量は cas·平均圧 − バルーンの体積の平均になる。
     var iabpTerm = (m.iabp != null ? m.iabp : 0);
-    var vEff = vVasc + iabpTerm;            // 式の左辺に立つ「見かけの血管内容量」
+    /* 肺が膨らんだときに肺静脈側から押し出される量（sim.js の vpSqueeze）。
+     * 肺静脈の圧は (V + vpSqueeze·肺気量)/cvp + pit なので、容量に直すと
+     * V[VP] ＝ cvp·(P − pit) − vpSqueeze·肺気量。式の左辺にこのぶんを足して戻す。 */
+    var sqTerm = (e.vpSqueeze || 0) * (m.vl || 0);
+    var vEff = vVasc + iabpTerm + sqTerm;   // 式の左辺に立つ「見かけの血管内容量」
     var pit = m.pit, lap = m.lap, raPos = m.raPos;
     var raf = raPosFn(m);
 
     var out = {
       Cs: c.Cs, Cp: c.Cp, Ws: c.Ws, Wp: c.Wp, W: c.W, Gs: c.Gs, Gp: c.Gp,
       rapEff: c.rapEff, Vvasc: vVasc, Vheart: vHeart, pit: pit, ecmoTerm: ecmoTerm,
-      iabpTerm: iabpTerm,
+      iabpTerm: iabpTerm, sqTerm: sqTerm,
       // 平面の式の残差（mL）。0 に近いほど式が成り立っている。
       residual: vEff - (c.Cs * raPos + c.Cp * (lap - pit) + coMls * c.W + ecmoTerm),
       // この周期平均で平面の式が成り立つ状態か（どこかの部屋が空に近いと崩れる）
@@ -224,7 +228,7 @@
     var e = m.sim.e;
     var c = coefficients(e, m);
     var pred = c.Cs * m.raPos + c.Cp * (m.lap - m.pit) + m.qMean.pul * c.W + m.qecmo * c.casRas;
-    var vEff = m.vVasc + (m.iabp || 0);
+    var vEff = m.vVasc + (m.iabp || 0) + (e.vpSqueeze || 0) * (m.vl || 0);
     return { residual: vEff - pred, mean: m, coef: c, predicted: pred, valid: m.planeValid !== false };
   }
 
@@ -420,7 +424,7 @@
     return {
       dv: dv, rap: cy.rap, raPos: cy.raPos, lap: cy.lap, co: cy.co,
       map: cy.map, sv: cy.sv, hr: cy.hr, flow: cy.flow,
-      vVasc: cy.vVasc, vHeart: cy.vHeart, pit: cy.pit
+      vVasc: cy.vVasc, vHeart: cy.vHeart, pit: cy.pit, vl: cy.vl
     };
   }
 

@@ -236,7 +236,11 @@ async function testCollapse(browser) {
   var P = await open(browser), page = P.page, bad = [];
   var combos = [
     ['心嚢液 300＋全血液量 2600＋陽圧 PEEP 24', { effusion: 300, tbv: 2600, vent: 'ppv', peepCm: 24, reflex: 0.35 }],
-    ['陽圧 1 回換気量 900・呼吸数 40・気道抵抗 40・吸気 0.6', { vent: 'ppv', vt: 900, rr: 40, raw: 40, tiFrac: 0.6 }],
+    /* 第 8 回の静脈側の較正で、気道内圧が上がったときの流量の減り方が小さくなったため、
+     * 吸気の割合 0.6 では循環が成り立たない目安（平均動脈圧 30 mmHg 未満・全身への流量 1 L/分 未満）に
+     * 届かなくなった（実測：平均動脈圧 45・流量 1.83）。空気のとらえこみを一段強くして 0.7 にしてある
+     * （実測：内因性 PEEP 73 cmH2O・平均動脈圧 24・流量 0.19）。 */
+    ['陽圧 1 回換気量 900・呼吸数 40・気道抵抗 40・吸気 0.7', { vent: 'ppv', vt: 900, rr: 40, raw: 40, tiFrac: 0.7 }],
     ['逆流 100%×3 弁＋肺動脈弁逆流＋全狭窄', { ar: 2.5, mr: 2.5, tr: 2.5, pr: 1, as: 1, ms: 1, ts: 1, ps: 1 }],
     ['補助循環最大＋全血液量最小', { ecmo: 6, lvad: 6, iabp: 1, tbv: 2600 }]
   ];
@@ -739,7 +743,10 @@ async function testPatient(browser, server) {
       await page.click('#btnFit');
       await page.waitForTimeout(150);
       var canc = await page.$('#btnFitCancel:not([hidden])');
-      if (canc) { await canc.click(); }
+      /* 合わせ込みが速いと、ボタンを見つけたあとクリックするまでに終わって隠れることがある。
+       * そのときは押せなくてよい（次の検査「計算が止まる」はどちらでも成り立つ）。
+       * 第 8 回の較正で合わせ込みが速くなり、ここで 30 秒待って止まることがあったので短い待ちにした。 */
+      if (canc) { try { await canc.click({ timeout: 2000 }); } catch (e) { /* 先に終わってボタンが消えた */ } }
       await page.waitForTimeout(300);
       check(await page.evaluate(function () { return !window.__hemo._ui.patient.running(); }), '「やめる」で計算が止まる');
       await page.click('#btnPtClear');
