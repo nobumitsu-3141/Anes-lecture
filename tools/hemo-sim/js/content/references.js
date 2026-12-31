@@ -49,8 +49,11 @@
       title: 'Peripheral vasodilatation determines cardiac output in exercising humans: insight from atrial pacing',
       journal: 'J Physiol 2012;590(8):2051-2060',
       url: 'https://doi.org/10.1113/jphysiol.2011.225334',
-      level: '抄録',
-      supports: '健康な成人 10 名で、心房ペーシングで心拍数を最大 54/分 上げても心拍出量は変わらない（1 回拍出量が同じ割合で減る）。安静時と ATP 注入時には平均動脈圧が上がり、どの条件でも中心静脈圧と肺動脈楔入圧が下がった。'
+      level: '本文',
+      supports: '健康な男性 10 名が参加（平均 23 歳、45 度の半臥位、心拍出量はフィック法）。心房ペーシングで心拍数を最大 54/分 上げても心拍出量は変わらない（1 回拍出量が同じ割合で減る）。' +
+        '安静時の試験（8 名）は、心拍数 67 → 118/分 で心拍出量 8.2 L/分 は変わらず、平均動脈圧 96 → 100 mmHg、全身の血管コンダクタンス 90.7 → 89.1 mL/分/mmHg（変化なし）、中心静脈圧は低下、肺動脈楔入圧は最初の段階で低下し最も速い段階ではもとの水準、血漿ノルアドレナリン 0.9 → 0.7 nmol/L（低下は安静時のみ）。' +
+        '著者は、静脈還流が増えないので心拍数が上がるぶん 1 回拍出量が下がり、これは胸郭の外での静脈のつぶれを意味するとしている。収縮性の指標は動脈圧の波形の立ち上がりの速さから求めたもので、その低下は交感神経の活動の低下によるというより、前負荷の低下や拍の間隔の変化によると解釈されている。' +
+        '序論では、迷走神経の遮断による心拍数の上昇は仰臥位では心拍出量を増やすが立位では増やさないという報告を挙げ、胸の中の血液量が大事だろうと述べている。'
     },
     {
       id: 'munch2014',
@@ -399,6 +402,116 @@
       url: 'https://doi.org/10.1152/japplphysiol.00487.2001',
       level: '抄録',
       supports: '輸液が足りている心臓手術後の患者 42 人では、気道内圧を 20 cmH2O まで上げても心拍出量も右室拡張末期容量も変わらなかったこと。右房圧の上昇の多くが腹腔内圧の上昇で打ち消される（比 0.73±0.36）。'
+    },
+    {
+      id: 'hasenfuss1994',
+      authors: 'Hasenfuss G, Holubarsch C, Hermann HP, Astheimer K, Pieske B, Just H',
+      year: 1994,
+      title: 'Influence of the force-frequency relationship on haemodynamics and left ventricular function in patients with non-failing hearts and in patients with dilated cardiomyopathy',
+      journal: 'Eur Heart J 1994;15(2):164-170',
+      url: 'https://doi.org/10.1093/oxfordjournals.eurheartj.a060471',
+      level: '抄録',
+      supports: '心不全のない患者 8 名と拡張型心筋症の患者 9 名。右室ペーシングで心拍数を洞調律の少し上から 100・120・140/分 へ上げると、心係数は心不全のない群で 2.9 → 3.5 L/分/m² に増え、拡張型心筋症では 2.6 → 2.2 に減った。左室圧の立ち上がりの最大速度は、心不全のない群で 1388 → 1671 mmHg/秒 に上がり、不全心では変わらなかった。'
+    },
+    {
+      id: 'rokamp2014',
+      authors: 'Rokamp KZ, Olesen ND, Larsson HBW, Hansen AE, Seifert T, Nielsen HB, Secher NH, Rostrup E',
+      year: 2014,
+      title: 'Glycopyrrolate does not influence the visual or motor-induced increase in regional cerebral perfusion',
+      journal: 'Front Physiol 2014;5:45',
+      url: 'https://doi.org/10.3389/fphys.2014.00045',
+      level: '本文',
+      supports: '健康な若い男性 11 名（仰臥位、磁気共鳴画像の装置の中）にグリコピロレート（1.9 ± 0.34 mg。心拍数がそれ以上上がらなくなるまで）を入れると、心拍数 56 → 114/分、心拍出量 5.6 → 8.0 L/分、1 回拍出量 101 → 71 mL、平均動脈圧 86 → 92 mmHg（有意差なし）、拡張期血圧 69 → 82 mmHg。心拍出量と 1 回拍出量は、橈骨動脈圧の波形から求めた値。'
+    },
+    {
+      id: 'kelbaek1991',
+      authors: 'Kelbaek H, Marving J, Hvid-Jacobsen K, Nielsen SL',
+      year: 1991,
+      title: 'Effects of atropine on left ventricular volumes and ejection and filling rates at rest and during exercise',
+      journal: 'Br J Clin Pharmacol 1991;32(5):585-589',
+      url: 'https://doi.org/10.1111/j.1365-2125.1991.tb03956.x',
+      level: '抄録',
+      supports: '健康な若い男性 8 名（放射性核種による心室造影）。アトロピンで、立位の安静時の心拍数は 67 → 114/分、心拍出量は 4.05 → 5.17 L/分。1 回拍出量・左室拡張末期容量・収縮末期容量は減った。仰臥位でも変化はほぼ同じだった。'
+    },
+    {
+      id: 'rozenman1984',
+      authors: 'Rozenman Y, Weiss AT, Atlan H, Gotsman MS',
+      year: 1984,
+      title: 'Left ventricular function during atrial pacing: a radionuclide angiographic study',
+      journal: 'Clin Cardiol 1984;7(6):349-355',
+      url: 'https://doi.org/10.1002/clc.4960070606',
+      level: '抄録',
+      supports: '正常者 10 名の心房ペーシング（放射性核種による心室造影）。心拍数が上がるにつれて拡張末期容量・収縮末期容量・1 回拍出量が減り、心拍出量と駆出率は変わらなかった。'
+    },
+    {
+      id: 'ingels1977',
+      authors: 'Ingels NB, Ricci DR, Daughters GT ほか',
+      year: 1977,
+      title: 'Effects of heart rate augmentation on left ventricular volumes and cardiac output of the transplanted human heart',
+      journal: 'Circulation 1977;56(3 Suppl):II32-II37',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/328184/',
+      level: '抄録',
+      supports: '心移植の 12〜64 日後の 11 名（神経の切れた移植心）。心房ペーシングで心拍数を平均 40/分 上げると、拡張末期容量 −19%、1 回拍出量 −31% で、心拍出量は変わらなかった。'
+    },
+    {
+      id: 'metting1989b',
+      authors: 'Metting PJ, Kostrzewski KA, Stein PM, Stoos BA, Britton SL',
+      year: 1989,
+      title: 'Quantitative contribution of systemic vascular autoregulation in acute hypertension in conscious dogs',
+      journal: 'J Clin Invest 1989;84(6):1900-1905',
+      url: 'https://doi.org/10.1172/JCI114377',
+      level: '抄録',
+      supports: '反射を保った覚醒イヌ 9 頭。昇圧薬で平均動脈圧を 50% 上げたとき、圧の上昇が引き起こした抵抗の上昇（自己調節）は、バソプレシンでは昇圧の約 4 分の 3 を占めたが、アンジオテンシン II とノルアドレナリンでは有意な成分が見つからなかった。'
+    },
+    {
+      id: 'leier1977',
+      authors: 'Leier CV, Webel J, Bush CA',
+      year: 1977,
+      title: 'The cardiovascular effects of the continuous infusion of dobutamine in patients with severe cardiac failure',
+      journal: 'Circulation 1977;56(3):468-472',
+      url: 'https://doi.org/10.1161/01.cir.56.3.468',
+      level: '抄録',
+      supports: '左室不全と低心拍出量の患者 25 人にドブタミン（10〜15 µg/kg/分）を 72 時間続けて入れた。うち 9 人で、心係数は 1.97 → 3.33 L/分/m² に上がり、肺動脈楔入圧は 28 → 18 mmHg に下がった。心拍数と血圧に有意な変化はなかった。'
+    },
+    {
+      id: 'hill2009',
+      authors: 'Hill MA, Meininger GA, Davis MJ, Laher I',
+      year: 2009,
+      title: 'Therapeutic potential of pharmacologically targeting arteriolar myogenic tone',
+      journal: 'Trends Pharmacol Sci 2009;30(7):363-374',
+      url: 'https://doi.org/10.1016/j.tips.2009.04.008',
+      level: '抄録',
+      supports: '細動脈の筋原性の応答の定義（血管の中の圧が上がると縮み、下がると広がる）と、それが血管抵抗の設定・自己調節による局所の血流の制御・毛細血管圧の制御の鍵であること。'
+    },
+    {
+      id: 'metting1988',
+      authors: 'Metting PJ, Strader JR, Britton SL',
+      year: 1988,
+      title: 'Evaluation of whole body autoregulation in conscious dogs',
+      journal: 'Am J Physiol 1988;255(1 Pt 2):H44-H52',
+      url: 'https://doi.org/10.1152/ajpheart.1988.255.1.H44',
+      level: '抄録',
+      supports: '覚醒したイヌで動脈圧を対照の 75% へ下げて 2 時間保っても、全末梢抵抗は下がらず、全身としての心拍出量の自己調節は起きなかった（自律神経・アンジオテンシン II・バソプレシンを遮断しても同じ）。8 時間を超えると有意な自己調節が現れた。'
+    },
+    {
+      id: 'metting1989',
+      authors: 'Metting PJ, Stein PM, Stoos BA, Kostrzewski KA, Britton SL',
+      year: 1989,
+      title: 'Systemic vascular autoregulation amplifies pressor responses to vasoconstrictor agents',
+      journal: 'Am J Physiol 1989;256(1 Pt 2):R98-R105',
+      url: 'https://doi.org/10.1152/ajpregu.1989.256.1.R98',
+      level: '抄録',
+      supports: '自律神経節を遮断した覚醒イヌ 7 頭で、昇圧薬による平均動脈圧の上昇のうち、圧の上昇が引き起こした抵抗の上昇（自己調節）によるぶんは、バソプレシンで 74%、ノルアドレナリンで 62%、アンジオテンシン II で 34% だった。自己調節は昇圧を打ち消すのではなく大きくする。'
+    },
+    {
+      id: 'meng2019',
+      authors: 'Meng L, Wang Y, Zhang L, McDonagh DL',
+      year: 2019,
+      title: 'Heterogeneity and variability in pressure autoregulation of organ blood flow: lessons learned over 100+ years',
+      journal: 'Crit Care Med 2019;47(3):436-448',
+      url: 'https://doi.org/10.1097/CCM.0000000000003569',
+      level: '抄録',
+      supports: '圧に対する自己調節の強さは臓器で大きく違う。強いのは脳・脊髄・心臓・腎、骨格筋は中くらい、胃・小腸・大腸・肝・膵などの内臓はほとんどが弱い。'
     },
     {
       id: 'xing2013',

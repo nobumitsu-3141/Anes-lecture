@@ -50,7 +50,7 @@
     var ventOn = e.vent !== 'none' && !e.disconnect;
     var acc = {
       V: new Float64Array(8), P: new Float64Array(8),
-      raPos: 0, pit: 0, rapEff: 0, vl: 0, iabp: 0, gated: false, vMin: Infinity,
+      raPos: 0, pit: 0, rapEff: 0, vl: 0, iabp: 0, gated: false, vMin: Infinity, gShift: 0,
       q: { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0 }
     };
     var n = 0, i, k, g = 0, nb, start;
@@ -91,7 +91,6 @@
     r.raPos = acc.raPos / n; r.pit = acc.pit / n; r.rapEff = acc.rapEff / n; r.vl = acc.vl / n;
     r.iabp = acc.iabp / n;                 // バルーンの体積の平均（mL）
     r.gated = acc.gated; r.vMin = isFinite(acc.vMin) ? acc.vMin : null;
-    r.planeValid = !acc.gated;
     r.rap = r.P[I.RA]; r.lap = r.P[I.LA]; r.map = r.P[I.AS];
     r.co = r.q.pul * MLS_TO_LPM;         // L/分
     r.flow = r.q.sys * MLS_TO_LPM;
@@ -102,6 +101,13 @@
     r.vHeart = r.V[I.LV] + r.V[I.LA] + r.V[I.RV] + r.V[I.RA];
     // 実効の肺血管抵抗：周期平均の圧差 ÷ 周期平均の流量
     r.rapMean = r.q.pul > 1e-9 ? (r.P[I.AP] - r.P[I.VP]) / r.q.pul : r.rapEff;
+    /* 絞りが平面をずらした量（mL）と、それを流量に直したもの（L/分）。
+     * 絞りがかすめただけ（gated は真）でも、ずれが小さければ式は成り立っているとする（sim.js の PLANE_TOL）。 */
+    r.gateShift = acc.gShift / n;
+    var wPlane = e.cvs * e.rvs + e.cas * (e.ras + e.rvs) + e.cvp * e.rvp + e.cap * (r.rapMean + e.rvp);
+    r.gateShiftFlow = wPlane > 0 ? r.gateShift / wPlane * MLS_TO_LPM : 0;
+    var tol = (s.constructor && s.constructor.PLANE_TOL != null) ? s.constructor.PLANE_TOL : 0.05;
+    r.planeValid = Math.abs(r.gateShiftFlow) <= tol;
     return r;
   }
 
@@ -114,7 +120,8 @@
     var vmin = V[0];
     for (i = 1; i < 8; i++) if (V[i] < vmin) vmin = V[i];
     if (vmin < acc.vMin) acc.vMin = vmin;
-    if (vmin < 5) acc.gated = true;        // sim.js の GBAND。絞りが働くと平面の式が崩れる
+    if (vmin < 5) acc.gated = true;        // sim.js の GBAND。絞りが働いた（式が崩れたかどうかは gateShift で決める）
+    acc.gShift += s.gateShift || 0;
     for (k in acc.q) acc.q[k] += s.Q[k];
   }
 
@@ -166,8 +173,10 @@
       iabpTerm: iabpTerm, sqTerm: sqTerm,
       // 平面の式の残差（mL）。0 に近いほど式が成り立っている。
       residual: vEff - (c.Cs * raPos + c.Cp * (lap - pit) + coMls * c.W + ecmoTerm),
-      // この周期平均で平面の式が成り立つ状態か（どこかの部屋が空に近いと崩れる）
+      // この周期平均で平面の式が成り立つ状態か（絞りが平面を 0.05 L/分 より大きくずらすと崩れたとする）
       valid: m.planeValid !== false, gated: !!m.gated,
+      gateShift: m.gateShift != null ? m.gateShift : 0,
+      gateShiftFlow: m.gateShiftFlow != null ? m.gateShiftFlow : 0,
       vMin: m.vMin != null ? m.vMin : null,
       raPosOf: raf,
       // 平均右房圧 rap・平均左房圧 lap のときに平面が示す流量（L/分）

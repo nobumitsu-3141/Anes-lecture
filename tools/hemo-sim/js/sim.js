@@ -150,6 +150,10 @@
 
   var TREL = 0.14;     // 心室の弛緩にかかる時間（秒）
   var GBAND = 5;       // 容量がこの値（mL）を下回ると流出を比例して絞る
+  /* 絞りが働いても、平面の式がすぐに崩れるわけではない。絞りが平面の位置を流量で
+   * この値（L/分）より大きくずらしたときに、「式が成り立たない」と知らせる（_endCycle を参照）。
+   * 0.05 L/分 は基準の心拍出量の 1%。 */
+  var PLANE_TOL = 0.05;
   var EXPMAX = 40;     // exp の引数の上限（無限大を出さないため）
   // 刻みの約束（F11・独立検証 F1）。step(dt) は内部で DT_MAX 以下に分け、
   // それでも破綻しそうなステップは DT_MIN まで細かく分け直す。
@@ -315,6 +319,7 @@
   Sim.DEFAULTS = DEFAULTS;
   Sim.IDX = { LV: LV, LA: LA, RV: RV, RA: RA, AS: AS, VS: VS, AP: AP, VP: VP };
   Sim.NS = NS;
+  Sim.PLANE_TOL = PLANE_TOL;   // 絞りが平面をこれ以上（L/分）ずらしたら、平面の式が成り立たないとする
   Sim.CMH2O_PER_MMHG = CMH2O_PER_MMHG;
   Sim.UNITS = UNITS;          // つまみの次元（体格による拡大縮小に使う）
   // 基準モデルの体格（成人 70 kg・170 cm。体表面積は Mosteller の式で約 1.82 m²）
@@ -366,6 +371,7 @@
     this.pperi = 0; this.ev = 0; this.rapEff = this.e.rap;
     this.vIabp = 0;          // バルーンの体積（mL）
     this.vsept = 0;          // 心室中隔の変位（mL。正なら右室側へ張り出す）
+    this.gateShift = 0;      // 絞りが平面をずらす量（mL。その瞬間の値。絞りが働いていなければ 0）
     this._septIter = 0;      // 中隔の連立を解いた反復の総数（速さの検査用）
     this._septPL = null; this._septPR = null;   // 連立を解いたときの左室・右室の経壁圧
     this._septBisect = 0;    // 二分法に切り替えた回数（同上）
@@ -800,11 +806,21 @@
     Q.mv = thr(qmv, V[LA], V[LV]);
     Q.tv = thr(qtv, V[RA], V[RV]);
     Q.pv = thr(qpv, V[RV], V[AP]);
-    Q.sys = thr((P[AS] - P[VS]) / e.ras, V[AS], V[VS]);
+    var qSysLin = (P[AS] - P[VS]) / e.ras;
     // 右房圧が大気圧より低いと大静脈がつぶれて還流が頭打ちになる
-    Q.vr = thr((P[VS] - Math.max(P[RA], 0)) / e.rvs, V[VS], V[RA]);
+    var qVrLin = (P[VS] - Math.max(P[RA], 0)) / e.rvs;
+    var qPvlaLin = (P[VP] - P[LA]) / e.rvp;
+    Q.sys = thr(qSysLin, V[AS], V[VS]);
+    Q.vr = thr(qVrLin, V[VS], V[RA]);
     Q.pul = thr((P[AP] - P[VP]) / rapEff, V[AP], V[VP]);
-    Q.pvla = thr((P[VP] - P[LA]) / e.rvp, V[VP], V[LA]);
+    Q.pvla = thr(qPvlaLin, V[VP], V[LA]);
+    /* 絞りが平面をずらす量（mL）。平面の式は「圧の差 ＝ 抵抗 × 流量」を使って血管の圧を流量で
+     * 書き直したものなので、絞りで流量が線形の式より小さくなったぶん（絞られた流量）に、
+     * その上流にある血管のコンプライアンス × 抵抗を掛けた量だけ、式の左辺が右辺より大きくなる。
+     * 肺動脈から肺静脈への流れの絞りは、実効の肺血管抵抗（平均の圧差 ÷ 平均の流量）に
+     * 吸収されるので、ここには入らない。周期平均したものが平面の式の残差に一致する。 */
+    this.gateShift = (e.cvs + e.cas) * e.rvs * (qVrLin - Q.vr) + e.cas * e.ras * (qSysLin - Q.sys) +
+      (e.cvp + e.cap) * e.rvp * (qPvlaLin - Q.pvla);
     Q.ecmo = e.ecmo > 0 ? e.ecmo * 1000 / 60 * clamp((V[VS] - 100) / 200, 0, 1) : 0;
     Q.lvad = e.lvad > 0 ? e.lvad * 1000 / 60 * clamp((V[LV] - e.v0Lv - 5) / 20, 0, 1) : 0;
     Q.gas = this._gasFlow(e, VL, tResp);
@@ -1086,7 +1102,7 @@
       qInt: { av: 0, mv: 0, tv: 0, pv: 0, sys: 0, vr: 0, pul: 0, pvla: 0, ecmo: 0, lvad: 0 },
       ppMax: -1e9, ppMin: 1e9, svMax: -1e9, svMin: 1e9, beats: 0, resp: 0,
       sSv: 0, sHr: 0, sSbp: 0, sDbp: 0, sEdv: 0, sEsv: 0, sEf: 0, sEdp: 0,
-      sIabp: 0, gated: false, assist: false, vMin: Infinity,
+      sIabp: 0, gated: false, assist: false, vMin: Infinity, sGate: 0,
       sDpti: 0, sSpti: 0, sRvSupply: 0, sRvSpti: 0,   // 心筋の需給の積分の和（E1）
       coMax: -1e9, coMin: 1e9            // 拍ごとの流量の幅（落ち着きの判定に使う。D2）
     };
@@ -1177,10 +1193,17 @@
     cy.rvSupplyDemand = c.sRvSpti > 1e-6 ? c.sRvSupply / c.sRvSpti : null;
     cy.sevr = cy.dptiSpti; cy.rvSupplyRatio = cy.rvSupplyDemand;
     /* 平面の式が成り立つ状態かどうか（独立検証 F3）。
-     * どこかの部屋が空に近づいて流出が絞られると、流れと圧の線形の関係が崩れる。 */
+     * どこかの部屋が空に近づいて流出が絞られると、流れと圧の線形の関係が崩れる。
+     * gated は「この周期のどこかで絞りが働いた」という事実だけを表す。
+     * 絞りが一瞬かすめただけでは式はほとんど崩れないので（出血の重い段で 0.03 mL 未満）、
+     * 式が成り立たないとするのは、絞りが平面を流量で PLANE_TOL より大きくずらしたときだけにする。
+     * こうしないと、心拍と呼吸の重なり方しだいで、周期ごとに旗が立ったり消えたりする。 */
     cy.gated = c.gated; cy.vMin = isFinite(c.vMin) ? c.vMin : null;
     cy.assistLimited = c.assist;
-    cy.planeValid = !c.gated;
+    cy.gateShift = c.sGate / n;                       // 絞りが平面をずらした量（mL。式の残差に当たる）
+    var wPlane = e.cvs * e.rvs + e.cas * (e.ras + e.rvs) + e.cvp * e.rvp + e.cap * (cy.rapMean + e.rvp);
+    cy.gateShiftFlow = wPlane > 0 ? cy.gateShift / wPlane * 60 / 1000 : 0;   // 同じ量を流量に直したもの（L/分）
+    cy.planeValid = Math.abs(cy.gateShiftFlow) <= PLANE_TOL;
     cy.hrSet = e.hr;
     /* 表示をさらに落ち着かせるための移動平均（指数移動平均。窓ごとの値のちらつきを
      * 画面側で平らにしなくて済むように）。心房細動では窓を長くしても ±5% 前後の
@@ -1324,6 +1347,7 @@
     b.sPperi += this.pperi; c.sPperi += this.pperi;
     b.sRapEff += this.rapEff; c.sRapEff += this.rapEff;
     b.sVL += this.VL; c.sVL += this.VL;
+    c.sGate += this.gateShift;
     b.sVs += this.vsept; c.sVs += this.vsept;
     if (this.vsept > b.vsMax) b.vsMax = this.vsept;
     if (this.vsept < b.vsMin) b.vsMin = this.vsept;

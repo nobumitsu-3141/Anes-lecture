@@ -25,7 +25,7 @@
  *   HEMO_SAMPLE_CONTENT=見本のファイル  内容（病態・介入・症例）がまだ空・少ないあいだ、約束どおりの形の見本を先に読み込む
  *                                      （本物のファイルに中身があれば、そちらが上書きする）
  *   E2E_QUICK=1                        幅は 3 種、長時間は 30 秒、見本の合わせ込みは代替の経路を 3 例に（開発中の確認用）
- *   E2E_ONLY=presets,cases,...         一部だけ走らせる（presets・collapse・inter・cases・caseonce・patient・views・dialogs・widths・keys・hot・long・equal・refs・texts。
+ *   E2E_ONLY=presets,cases,...         一部だけ走らせる（presets・collapse・plane・inter・cases・caseonce・patient・views・dialogs・widths・keys・hot・long・equal・refs・texts。
  *                                      caseonce は 2b だけ。cases は 2 と 2b）
  * 終了コード：失敗があれば 1。
  */
@@ -273,6 +273,34 @@ async function testCollapse(browser) {
 }
 
 /* ---------- 1b. 介入 ---------- */
+
+/* ---------- 2b. 出血の重い段で、図の「平面の式が成り立ちません」が点滅しない（E2E_ONLY=plane） ----------
+ * 第 8 回のあとの不具合の再発防止。16 呼吸周期ぶん進めて、図に渡る「式が成り立つか」が変わらないことを見る。 */
+async function testPlaneNotice(browser) {
+  var P = await open(browser), page = P.page;
+  await tab(page, 'presets');
+  await page.evaluate(function () {
+    var c = document.querySelector('[data-preset="hemorrhage"]'); var d = c && c.closest('details'); if (d) d.open = true;
+  });
+  await page.click('[data-preset="hemorrhage"] .card-pick');
+  await idle(page);
+  await page.click('[data-preset="hemorrhage"] .level-row .segmented .btn:nth-child(3)');
+  await idle(page);
+  var r = await page.evaluate(function () {
+    var h = window.__hemo, e = h._ui.engine, s = h.store, T = 60 / (s.sim.p.rr || 12), seq = '', vmin = Infinity, i, sf;
+    for (i = 0; i < 16; i++) {
+      e.advance(T); sf = s.eq && s.eq.surface;
+      seq += (sf && sf.valid === false) ? 'x' : 'o';
+      if (sf && sf.vMin != null && sf.vMin < vmin) vmin = sf.vMin;
+    }
+    return { name: document.getElementById('stateName').textContent, seq: seq, vmin: vmin };
+  });
+  note('出血の重い段（' + r.name + '）：16 呼吸周期の「式が成り立つか」 ' + r.seq + '、いちばん小さい容量 ' + (isFinite(r.vmin) ? r.vmin.toFixed(2) : '—') + ' mL');
+  check(/重い/.test(r.name) && r.seq === 'oooooooooooooooo',
+    '出血の重い段で、図の「平面の式が成り立ちません」が点いたり消えたりしない（' + r.seq + '）');
+  check(!P.errors.length, '出血の重い段を進めても、エラーが出ない（' + P.errors.join(' / ') + '）');
+  await P.close();
+}
 
 async function testInterventions(browser) {
   section('1b. 全部の介入（全段階）を順に当てる');
@@ -1912,6 +1940,7 @@ async function testTexts(browser) {
     await P.close();
     if (want('presets')) await testPresets(browser);
     if (want('presets') || want('collapse')) await testCollapse(browser);
+    if (want('presets') || want('plane')) await testPlaneNotice(browser);
     if (want('inter')) await testInterventions(browser);
     if (want('cases')) await testCases(browser);
     if (want('cases') || want('caseonce')) await testCaseOnce(browser);

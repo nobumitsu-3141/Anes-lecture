@@ -318,6 +318,50 @@ module.exports = function (t, u) {
     '部屋が空に近づいて流出が絞られると planeValid が偽になる');
   var sfc = Eq.surface(col, col.cycle);
   t.ok(sfc.valid === false && sfc.gated === true, 'surface() の戻り値にも旗が入る');
+
+  /* 絞りがかすめただけでは、式は崩れない（第 9 回）。
+   * 第 8 回で肺の押し出しを入れたあと、出血の重い段で肺静脈の容量が吸気の終わりに 4.1〜5.4 mL になり、
+   * 絞りの境目（5 mL）を周期ごとにまたいで、図の「式が成り立ちません」が点いたり消えたりした。
+   * 判定は「絞りが平面を流量で 0.05 L/分 より大きくずらしたか」で決める。 */
+  t.ok(Sim.PLANE_TOL === 0.05, '式が成り立たないとする境目は、平面のずれ 0.05 L/分（Sim.PLANE_TOL）');
+  function watchPlane(sim, cycles) {
+    var r = { n: 0, gated: 0, invalid: 0, maxFlow: 0, vMin: Infinity }, c, c0, g;
+    for (c = 0; c < cycles; c++) {
+      c0 = sim.cycleCount; g = 0;
+      while (sim.cycleCount === c0 && g++ < 300000) sim.step(0.001);
+      r.n++;
+      if (sim.cycle.gated) r.gated++;
+      if (sim.cycle.planeValid === false) r.invalid++;
+      if (Math.abs(sim.cycle.gateShiftFlow) > r.maxFlow) r.maxFlow = Math.abs(sim.cycle.gateShiftFlow);
+      if (sim.cycle.vMin < r.vMin) r.vMin = sim.cycle.vMin;
+    }
+    return r;
+  }
+  var ppvLow = { reflex: 0.35, vent: 'ppv', peepCm: 5, vt: 500, rr: 12 };
+  function withP(o) { var q = {}, k; for (k in ppvLow) q[k] = ppvLow[k]; for (k in o) q[k] = o[k]; return q; }
+  var okW = watchPlane(u.settled({}, null, 160, 0.0008), 6);
+  t.ok(okW.gated === 0 && okW.invalid === 0 && okW.maxFlow === 0, 'ふつうの状態では、絞りが平面をずらした量がちょうど 0');
+  var graze = watchPlane(u.settled(withP({ tbv: 4000 }), null, 400, 0.0008), 12);
+  t.log('絞りが毎周期かすめる状態（陽圧換気で 1000 mL の出血）：絞り ' + graze.gated + '/12 周期、式が不成立 ' + graze.invalid +
+    '/12、いちばん小さい容量 ' + graze.vMin.toFixed(2) + ' mL、平面のずれ ' + graze.maxFlow.toFixed(4) + ' L/分');
+  t.ok(graze.gated === 12 && graze.invalid === 0 && graze.maxFlow < 0.02,
+    '絞りが毎周期かすめても、平面のずれが小さければ planeValid は真のまま');
+  var sev = watchPlane(u.settled(withP({ tbv: 3900, vu: 3500 }), null, 400, 0.0008), 12);
+  t.log('出血の重い段：絞り ' + sev.gated + '/12 周期、式が不成立 ' + sev.invalid + '/12、いちばん小さい容量 ' +
+    sev.vMin.toFixed(2) + ' mL、平面のずれ ' + sev.maxFlow.toFixed(4) + ' L/分');
+  t.ok(sev.invalid === 0 && sev.maxFlow < 0.01, '出血の重い段で、planeValid が周期ごとに変わらない（図の知らせが点滅しない）');
+  var deepSim = u.settled(withP({ tbv: 3900, peepCm: 15, vt: 800 }), null, 400, 0.0008);
+  var deep = watchPlane(deepSim, 12);
+  t.log('絞りが深い状態（出血 ＋ PEEP 15 ＋ 1 回換気量 800 mL）：式が不成立 ' + deep.invalid + '/12、平面のずれ ' + deep.maxFlow.toFixed(3) + ' L/分');
+  t.ok(deep.invalid === 12 && deep.maxFlow > 0.1, '絞りが平面を 0.05 L/分 より大きくずらすと、毎周期 planeValid が偽');
+  var deepMean = Eq.meanState(deepSim, {}), deepSurf = Eq.surface(deepSim, deepMean);
+  t.log('同じ状態を長く平均：絞りが平面をずらした量 ' + deepSurf.gateShift.toFixed(3) + ' mL、平面の式の残差 ' + deepSurf.residual.toFixed(3) + ' mL');
+  t.ok(deepSurf.valid === false && Math.abs(deepSurf.gateShift - deepSurf.residual) < 0.5,
+    '絞りが平面をずらした量（gateShift）が、平面の式の残差に一致する');
+  var grazeSim = u.settled(withP({ tbv: 4000 }), null, 400, 0.0008);
+  var grazeSurf = Eq.surface(grazeSim, Eq.meanState(grazeSim, {}));
+  t.ok(grazeSurf.valid === true && grazeSurf.gated === true && Math.abs(grazeSurf.gateShift - grazeSurf.residual) < 0.5,
+    'meanState と surface() も同じ判定になる（絞りはかすめたが、式は成り立つ）');
   t.ok(Math.abs(col.totalVolume() - col.sbvApplied) / col.sbvApplied < 1e-9,
     '崩壊に近い状態でも血液量は保存される');
 

@@ -768,6 +768,44 @@ function testHemorrhageSurfaceVsCurve() {
   ok(dSlope2 > 1, '出血（反射 0.35）：1000 mL で平面の傾きが 1% を超えて変わる', dSlope2.toFixed(3) + '%');
 }
 
+// ── 平面の式の知らせが、病態・症例のどの段でも点いたり消えたりしない（第 9 回） ──
+// 第 8 回のあと、出血の重い段で「いまは心腔が空に近く、平面の式が成り立ちません」が呼吸周期ごとに
+// 点いたり消えたりした（肺静脈の容量が絞りの境目 5 mL をまたいだため）。1 周期だけ見る検査では見逃すので、
+// 10 周期（無呼吸なら 10 拍）ぶん見る。
+function testPlaneNoticeStable() {
+  function watch(st) {
+    const sim = new HemoSim(st.params);
+    Object.keys(st.mods).forEach(function (n) { sim.setMod(n, st.mods[n]); });
+    sim.trace = false;
+    sim.settle(300, 0.001, 0.0008);
+    let bad = 0, n = 0;
+    for (let c = 0; c < 10; c++) {
+      const c0 = sim.cycleCount; let g = 0;
+      while (sim.cycleCount === c0 && g++ < 300000) sim.step(0.001);
+      n++; if (sim.cycle.planeValid === false) bad++;
+    }
+    return { bad: bad, n: n };
+  }
+  const flick = [], invalid = []; let count = 0;
+  function see(tag, st) {
+    const r = watch(st); count++;
+    if (r.bad > 0 && r.bad < r.n) flick.push(tag + '（' + r.bad + '/' + r.n + ' 周期）');
+    else if (r.bad === r.n) invalid.push(tag);
+  }
+  C.presets.forEach(function (p) {
+    (p.levels && p.levels.length ? p.levels : [{}]).forEach(function (lv, k) {
+      const st = newState(); applyPreset(C, st, { id: p.id, level: k });
+      see('病態 ' + p.id + ' の段 ' + (k + 1), st);
+    });
+  });
+  C.scenarios.forEach(function (sc) {
+    for (let n = 0; n < sc.steps.length; n++) see('症例 ' + sc.id + ' の段 ' + (n + 1), A.stateAt(C, sc, n, HemoSim.DEFAULTS));
+  });
+  ok(count > 100, '平面の式の知らせの検査：病態と症例の段を全部見ている（' + count + ' 段）');
+  ok(flick.length === 0, '病態と症例のどの段でも、平面の式の知らせが周期ごとに点いたり消えたりしない', flick.join('、'));
+  ok(invalid.length === 0, '病態と症例のどの段でも、平面の式が成り立つ（知らせが出たままにならない）', invalid.join('、'));
+}
+
 function main() {
   const t0 = Date.now();
   testShape();
@@ -784,6 +822,7 @@ function main() {
   testChronotropeOnTachycardia();
   testKnobRangeOfContent();
   testHemorrhageSurfaceVsCurve();
+  testPlaneNoticeStable();
   const sec = ((Date.now() - t0) / 1000).toFixed(1);
   if (fails.length) {
     console.log('失敗 ' + fails.length + ' 件：');
