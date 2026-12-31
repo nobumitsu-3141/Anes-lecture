@@ -362,9 +362,25 @@ button.danger { color: var(--danger); }
   var LS_COLLAPSED = 'outline-map-collapsed-v1';
   var LS_ZOOM = 'outline-map-zoom-v1';
 
-  var col = null;
+  /* 保存先：項目は 1 個ずつ、保存先（collection）の文書として持つ。
+   * 1 つの保存先から一度に読めるのは READ_MAX 個まで（保存の仕組みの決まり）なので、
+   * 保存先を PARTS 個に分けて読み合わせる。項目は、作ったときに入った保存先にずっといる
+   * （保存先の間で移さない）。最初の保存先は、これまでと同じ「nodes」。 */
+  var PARTS = 10;            // 保存先の数
+  var PART_FILL = 950;       // 1 つの保存先に新しく入れてよい個数（READ_MAX に届かないよう、余裕を残す）
+  var READ_MAX = 1000;       // 1 つの保存先から一度に読める個数
+  var CAPACITY = PARTS * PART_FILL;   // 追加できる項目数の目安
+  function partName(k) { return k === 0 ? 'nodes' : 'nodes-' + (k + 1); }
+  var cols = [];             // 保存先の並び
+  var partBase = [];         // 保存先ごとの、届いた状態（id → 状態）
+  var partSeen = [];         // 保存先ごとに、1 回でも中身が届いたか
+  var partFresh = [];        // 保存先ごとに、最新の中身を確かめられたか
+  var partOver = [];         // 保存先ごとに、読める上限に達してしまっているか（見えていない項目があるおそれ）
+  var home = new Map();      // id → その項目が入っている保存先の番号
+  var placing = new Map();   // id → これから入れる保存先の番号（保存がまだ済んでいない新しい項目）
+  function allOf(a) { return a.length > 0 && a.every(Boolean); }
   var loaded = false;
-  var base = new Map();      // 保存先から届いた状態
+  var base = new Map();      // 保存先から届いた状態（全部の保存先を合わせたもの）
   var desired = new Map();   // まだ保存が済んでいない変更（id → 状態、null は削除）
   var drafts = new Map();    // 名前を入力中の新しい項目（まだ保存しない）
   var inflight = new Set();
@@ -481,7 +497,34 @@ button.danger { color: var(--danger); }
   function newId() { return 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
   /* ---------- 保存 ---------- */
+  // 全部の保存先から 1 回は中身が届くまで、変更は受け付けない
+  // （読み込めていない項目を「無いもの」として書き換えてしまわないため）
+  function ready() {
+    if (allOf(partSeen)) return true;
+    showToast('まだ全部の項目を読み込めていないので、いまは変更できません。');
+    return false;
+  }
+  // その保存先にある（これから入る）項目の数
+  function partCount(k) {
+    var n = partBase[k].size;
+    placing.forEach(function (kk, id) { if (kk === k && !partBase[k].has(id)) n++; });
+    return n;
+  }
+  // 項目 id を書き込む保存先の番号。-1：どこも満杯、-2：まだ中身を確かめられていない保存先がある（待つ）
+  function partFor(id) {
+    var h = home.get(id);
+    if (h !== undefined && partBase[h].has(id)) return h;      // いま入っている保存先
+    if (placing.has(id)) return placing.get(id);
+    // 新しく入れる（消した項目を元に戻すときも、空きのある保存先に入れ直す）
+    var waiting = false;
+    for (var k = 0; k < PARTS; k++) {
+      if (!partFresh[k]) { waiting = true; continue; }
+      if (partCount(k) < PART_FILL) { placing.set(id, k); return k; }
+    }
+    return waiting ? -2 : -1;
+  }
   function commit(changes, record) {
+    if (!ready()) { rebuild(); render(); return; }
     var inverse = [];
     changes.forEach(function (ch) {
       var before = nodes.has(ch.id) && !drafts.has(ch.id) ? nodes.get(ch.id) : null;
@@ -495,20 +538,28 @@ button.danger { color: var(--danger); }
     rebuild(); render(); pump();
   }
   function pump() {
-    if (col) {
+    if (cols.length) {
       desired.forEach(function (v, id) {
         if (inflight.size >= 4 || inflight.has(id)) return;
+        var h = home.get(id), k, p;
+        var stored = (h !== undefined && partBase[h].has(id)) || placing.has(id);
+        if (v === null && !stored) k = -3;          // どこにも保存されていない項目の削除：することがない
+        else k = partFor(id);
+        if (k === -2) return;                       // 中身を確かめられるまで待つ（届いたら、もう一度ここへ来る）
         inflight.add(id);
-        var ref = col.doc(id);
-        var p;
-        try { p = v === null ? ref.delete() : ref.set({ text: v.text, note: v.note, parent: v.parent, order: v.order }); }
-        catch (e) { p = Promise.reject(e); }
-        p.then(function () { settled(id, v, null); }, function (e) { settled(id, v, e || {}); });
+        if (k === -3) p = Promise.resolve();
+        else if (k === -1) p = Promise.reject({ code: 'full' });
+        else {
+          var ref = cols[k].doc(id);
+          try { p = v === null ? ref.delete() : ref.set({ text: v.text, note: v.note, parent: v.parent, order: v.order }); }
+          catch (e) { p = Promise.reject(e); }
+        }
+        p.then(function () { settled(id, v, null, k); }, function (e) { settled(id, v, e || {}, k); });
       });
     }
     updateChrome();
   }
-  function settled(id, v, err) {
+  function settled(id, v, err, k) {
     inflight.delete(id);
     if (err) {
       if (err.code === 'unavailable' && !retried.has(id)) {
@@ -517,11 +568,18 @@ button.danger { color: var(--danger); }
         return;
       }
       retried.delete(id);
+      if (k >= 0 && placing.get(id) === k && !partBase[k].has(id)) placing.delete(id);
       if (desired.get(id) === v) desired.delete(id);
-      showToast('保存できませんでした。変更は元に戻しました（' + (err.code || '原因不明') + '）。');
+      showToast(err.code === 'full'
+        ? '項目がいっぱいです（およそ ' + CAPACITY + ' 個まで）。これ以上は追加できません。変更は元に戻しました。'
+        : '保存できませんでした。変更は元に戻しました（' + (err.code || '原因不明') + '）。');
       rebuild(); render();
     } else {
       retried.delete(id);
+      if (k >= 0) {
+        if (v === null) partBase[k].delete(id); else { partBase[k].set(id, v); home.set(id, k); }
+        placing.delete(id);
+      }
       if (v === null) base.delete(id); else base.set(id, v);
       if (desired.get(id) === v) desired.delete(id);
     }
@@ -548,7 +606,7 @@ button.danger { color: var(--danger); }
   }
   function render() {
     var has = nodes.size > 0;
-    $('emptyState').hidden = has || !loaded;
+    $('emptyState').hidden = has || !loaded || !allOf(partFresh);   // 中身を確かめられるまでは「まだ項目がありません」を出さない
     sizer.hidden = !has;
     if (!has) { updateChrome(); return; }
 
@@ -707,6 +765,7 @@ button.danger { color: var(--danger); }
   function startEdit(id, isNew) {
     if (editing) finishEdit(true);
     if (!nodes.has(id)) return;
+    if (!isNew && !ready()) return;
     editing = { id: id, isNew: !!isNew };
     editor.value = nodes.get(id).text;
     render();
@@ -743,7 +802,7 @@ button.danger { color: var(--danger); }
   /* ---------- 操作 ---------- */
   function addChild(pid) {
     finishEdit(true);
-    if (!nodes.has(pid)) return;
+    if (!nodes.has(pid) || !ready()) return;
     collapsed.delete(pid); saveView();
     var ch = childrenOf(pid);
     var order = ch.length ? nodes.get(ch[ch.length - 1]).order + 1 : 1;
@@ -757,7 +816,7 @@ button.danger { color: var(--danger); }
   }
   function addSibling(id) {
     finishEdit(true);
-    if (!nodes.has(id)) return;
+    if (!nodes.has(id) || !ready()) return;
     if (id === ROOT) { addChild(ROOT); return; }
     var pid = parentOf(id), sib = childrenOf(pid), i = sib.indexOf(id);
     var cur = nodes.get(id).order;
@@ -858,7 +917,7 @@ button.danger { color: var(--danger); }
   /* ---------- メモ ---------- */
   function flushNote() {
     if (noteTimer !== null) { clearTimeout(noteTimer); noteTimer = null; }
-    if (!noteFor || !nodes.has(noteFor)) return;
+    if (!noteFor || !nodes.has(noteFor) || !allOf(partSeen)) return;
     var n = nodes.get(noteFor), v = noteText.value;
     if (v !== n.note) {
       var id = noteFor;
@@ -1028,6 +1087,7 @@ button.danger { color: var(--danger); }
   };
   $('btnDialogClose').onclick = function () { $('dialog').hidden = true; };
   $('btnFirst').onclick = function () {
+    if (!allOf(partFresh)) return;
     commit([{ id: ROOT, after: { text: '中心の項目', note: '', parent: '', order: 0 } }]);
     select(ROOT); startEdit(ROOT, false);
   };
@@ -1040,34 +1100,72 @@ button.danger { color: var(--danger); }
       setStatus('保存先につながりません。Claude にサインインした状態で、このページを開き直してください。', true);
       return;
     }
-    col = db.collection('nodes');
-    var timer = setTimeout(function () {
-      timer = null;
-      setStatus(loaded ? '最新の内容をまだ確認できていません。表示は前回開いたときのものかもしれません。'
-                       : 'データにまだ届いていません。通信の状態を確認してください。');
-    }, 10000);
-    col.limit(1000).onSnapshot(function (snap) {
-      var next = new Map();
-      snap.docs.forEach(function (d) { if (d.exists) next.set(d.id, clean(d.data())); });
-      base = next;
+    var fatal = '', foldDefault = !hasStoredCollapsed, k;
+    for (k = 0; k < PARTS; k++) {
+      cols.push(db.collection(partName(k)));
+      partBase.push(new Map()); partSeen.push(false); partFresh.push(false); partOver.push(false);
+    }
+    // 上の帯に出す知らせ
+    function note() {
+      if (fatal) { setStatus(fatal, true); return; }
+      var over = [];
+      partOver.forEach(function (o, n) { if (o) over.push(partName(n)); });
+      if (over.length) {
+        setStatus('保存先のひとつ（' + over.join('、') + '）が、一度に読める ' + READ_MAX + ' 個に達しました。表示できていない項目があるおそれがあります。これ以上は追加せず、この文面を Claude に伝えてください。', true);
+        return;
+      }
+      if (timer === null && !allOf(partSeen)) {
+        setStatus(loaded ? 'まだ読み込めていない項目があるかもしれません。通信の状態を確認してください（全部を読み込むまで、変更はできません）。'
+                         : 'データにまだ届いていません。通信の状態を確認してください。');
+        return;
+      }
+      if (timer === null && !allOf(partFresh)) {
+        setStatus('最新の内容をまだ確認できていません。表示は前回開いたときのものかもしれません。');
+        return;
+      }
+      setStatus(allOf(partFresh) && base.size >= CAPACITY * 0.95
+        ? '項目が ' + base.size + ' 個あります。追加できるのは、およそ ' + CAPACITY + ' 個までです。' : '');
+    }
+    // 届いた中身を地図に組み立てて描く
+    function show() {
       var first = !loaded;
       loaded = true;
-      if (!snap.metadata.fromCache) {
-        if (timer) { clearTimeout(timer); timer = null; }
-        setStatus(next.size >= 950 ? '項目が ' + next.size + ' 個あります。1000 個を超えると表示しきれないので、地図を分けることを検討してください。' : '');
-      } else if (first) {
-        setStatus('');
-      }
       rebuild();
-      if (first && !hasStoredCollapsed) {
+      if (foldDefault && (first || allOf(partSeen))) {      // はじめて開く端末では、2 段目より下をたたんで見せる
         nodes.forEach(function (n, id) { if ((depthOf.get(id) || 0) >= 2 && childrenOf(id).length) collapsed.add(id); });
+        if (allOf(partSeen)) foldDefault = false;
       }
       render();
-    }, function (err) {
-      if (timer) { clearTimeout(timer); timer = null; }
-      loaded = true;
-      setStatus('データを読めなくなりました（' + ((err && err.code) || '原因不明') + '）。ページを開き直してください。', true);
-      render();
+      note();
+      pump();
+    }
+    var timer = setTimeout(function () {
+      timer = null;
+      if (!loaded && partSeen.some(Boolean)) show();        // 10 秒たっても届かない保存先があるときは、届いたぶんだけを見せる
+      else note();
+    }, 10000);
+    cols.forEach(function (c, n) {
+      c.limit(READ_MAX).onSnapshot(function (snap) {
+        var next = new Map();
+        snap.docs.forEach(function (d) { if (d.exists) next.set(d.id, clean(d.data())); });
+        partBase[n] = next;
+        next.forEach(function (v, id) { home.set(id, n); if (placing.get(id) === n) placing.delete(id); });
+        partSeen[n] = true;
+        if (!snap.metadata.fromCache) partFresh[n] = true;
+        partOver[n] = snap.docs.length >= READ_MAX;
+        base = new Map();
+        partBase.forEach(function (m) { m.forEach(function (v, id) { base.set(id, v); }); });
+        if (timer !== null && allOf(partFresh)) { clearTimeout(timer); timer = null; }
+        // 全部の保存先から届くまでは、地図を組み立てない（親と子が別の保存先にあると、ばらばらに見えるため）
+        if (!loaded && timer !== null && !allOf(partSeen)) return;
+        show();
+      }, function (err) {
+        if (timer !== null) { clearTimeout(timer); timer = null; }
+        fatal = 'データを読めなくなりました（' + ((err && err.code) || '原因不明') + '）。ページを開き直してください。';
+        loaded = true;
+        note();
+        render();
+      });
     });
   }
   var useDb = window.claude && typeof window.claude.use === 'function' ? window.claude.use('db') : Promise.resolve(null);
