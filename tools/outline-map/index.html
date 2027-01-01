@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>呼吸循環 構成マップ</title>
+<meta name="claude:search" content="項目を入れ子の地図（マインドマップ）として並べて編集するページ。項目を足す・名前を変える・移す・たたむができ、項目ごとにメモと図を付けられる。右の欄に、選んだ項目のメモ・図・表が出る。アウトライナーや構成表としても使える。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 :root {
-  /* 配置: 上に道具の帯、中央に縦横へ動かせる地図、下に「選んだ項目」の操作帯、右（狭い画面では下）にメモ欄 */
+  /* 配置: 上に道具の帯、中央に縦横へ動かせる地図、下に「選んだ項目」の操作帯、右（狭い画面では下）にメモと図の欄 */
   --bg: #F3F5F8;
   --surface: #FFFFFF;
   --ink: #17202A;
@@ -78,7 +79,7 @@ button {
   white-space: nowrap;
 }
 button:hover { border-color: var(--accent); }
-button:focus-visible, textarea:focus-visible, .node:focus-visible { outline: 3px solid var(--select); outline-offset: 2px; }
+button:focus-visible, textarea:focus-visible, .node:focus-visible, .frame:focus-visible, #viewerCap:focus-visible { outline: 3px solid var(--select); outline-offset: 2px; }
 button:disabled { opacity: .45; cursor: default; }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 button.danger { color: var(--danger); }
@@ -165,7 +166,7 @@ button.danger { color: var(--danger); }
   font-size: 12px;
   font-weight: 700;
 }
-.node .noteMark { margin-left: 6px; color: var(--muted); font-size: 12px; }
+.node .noteMark { margin-left: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .node.d0 .noteMark { color: var(--accent-ink); }
 
 .fold {
@@ -197,19 +198,24 @@ button.danger { color: var(--danger); }
 }
 
 #panel {
-  width: min(360px, 42vw);
+  width: min(480px, 46vw);
   border-left: 1px solid var(--line);
   background: var(--surface);
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 12px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
+#panel:focus { outline: none; }
+#panel.dropping { box-shadow: inset 0 0 0 3px var(--accent); }
+#panel > * { flex-shrink: 0; }
 #panel h2 { font-family: var(--font-display); font-size: 15px; margin: 0; overflow-wrap: anywhere; }
 #panel .hint { color: var(--muted); font-size: 13px; margin: 0; }
 #noteText {
-  flex: 1;
-  min-height: 120px;
+  flex: 1 0 auto;
+  min-height: 160px;
   font: inherit;
   color: var(--ink);
   background: var(--bg);
@@ -218,7 +224,58 @@ button.danger { color: var(--danger); }
   padding: 8px 10px;
   resize: none;
 }
-.panelHead { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }
+.panelHead {
+  display: flex; align-items: flex-start; gap: 8px; justify-content: space-between;
+  position: sticky; top: -12px; z-index: 1;
+  margin: -12px -16px 0; padding: 12px 16px 8px;
+  background: var(--surface);
+}
+
+#figs, #figList, #noteTables { display: flex; flex-direction: column; gap: 12px; }
+.fig { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.figOpen { display: block; width: 100%; min-height: 60px; padding: 6px; background: #FFFFFF; cursor: zoom-in; }
+.figOpen img { display: block; width: 100%; height: auto; max-height: 240px; object-fit: contain; }
+.figFail { margin: 0; padding: 16px 10px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; }
+.figCap { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.figCap a, #viewerCap a { color: var(--accent); }
+.figCapEdit {
+  font: inherit; font-size: 13px; width: 100%; min-height: 84px; resize: vertical;
+  color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+}
+.figTools { display: flex; gap: 6px; }
+.figTools button { min-height: 32px; padding: 3px 10px; font-size: 13px; }
+#figBusy { margin: 0; color: var(--muted); font-size: 13px; }
+#figAdd { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+
+.noteTable { min-width: 0; }
+.noteTable .title { margin: 0 0 4px; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.noteTable .frame { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.noteTable table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 13px; }
+.noteTable th, .noteTable td {
+  border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top;
+  min-width: 4em; max-width: 14em; overflow-wrap: break-word;
+}
+.noteTable tr > :first-child { border-left: 0; }
+.noteTable tr > :last-child { border-right: 0; }
+.noteTable thead th { background: var(--bg); border-top: 0; font-weight: 700; }
+.noteTable tbody tr:last-child td { border-bottom: 0; }
+.noteTable tbody th.section { background: var(--bg); color: var(--muted); font-weight: 700; text-align: left; max-width: none; }
+
+#viewer {
+  position: fixed; inset: 0; z-index: 18;
+  background: rgba(0,0,0,.8);
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px 16px;
+}
+#btnViewerClose { align-self: flex-end; }
+#viewerStage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#viewerImg { display: block; background: #FFFFFF; border-radius: 4px; }
+#viewerFail { margin: 0; padding: 16px; background: var(--surface); border-radius: 8px; }
+#viewerCap {
+  flex: 0 0 auto; align-self: center; max-width: min(900px, 100%); max-height: 24vh; overflow-y: auto;
+  background: var(--surface); border-radius: 8px; padding: 8px 12px; font-size: 14px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
 
 #actions {
   display: flex;
@@ -266,7 +323,8 @@ button.danger { color: var(--danger); }
 
 @media (max-width: 760px) {
   .work { flex-direction: column; }
-  #panel { width: auto; border-left: 0; border-top: 1px solid var(--line); height: 38%; }
+  #panel { width: auto; border-left: 0; border-top: 1px solid var(--line); height: 46%; }
+  #panel h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }   /* 長い名前で欄が埋まらないように */
   .bar { padding: 6px 12px; gap: 4px 8px; }
   .bar h1 { font-size: 16px; }
   .tools { gap: 4px; }
@@ -313,11 +371,21 @@ button.danger { color: var(--danger); }
       </div>
     </div>
   </main>
-  <aside id="panel" hidden aria-label="メモ">
+  <aside id="panel" hidden tabindex="-1" aria-label="メモと図">
     <div class="panelHead">
       <h2 id="panelTitle"></h2>
       <button id="btnPanelClose" type="button">閉じる</button>
     </div>
+    <div id="figs" hidden>
+      <div id="figList"></div>
+      <p id="figBusy" role="status" hidden></p>
+    </div>
+    <div id="figAdd" hidden>
+      <button id="btnFigAdd" type="button">＋ 図を追加</button>
+      <p class="hint">画像を選ぶか、この欄に貼り付け・ドロップしても付けられます。</p>
+      <input id="figFile" type="file" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml">
+    </div>
+    <div id="noteTables" hidden></div>
     <p class="hint">この項目の詳しい中身（主張・式・数値・出典など）を書く欄です。入力は自動で保存されます。</p>
     <textarea id="noteText" aria-label="メモの本文"></textarea>
   </aside>
@@ -334,13 +402,22 @@ button.danger { color: var(--danger); }
   <button id="actIn" type="button">深く ▶</button>
   <button id="actMove" type="button">別の場所へ移す</button>
   <span class="sep"></span>
-  <button id="actNote" type="button">メモ</button>
+  <button id="actNote" type="button">メモ・図</button>
   <button id="actDelete" type="button" class="danger">削除</button>
 </nav>
 
 <div id="toast" hidden role="status">
   <span id="toastText"></span>
   <button id="toastAction" type="button" hidden></button>
+</div>
+
+<div id="viewer" hidden role="dialog" aria-modal="true" aria-label="図を大きく見る">
+  <button id="btnViewerClose" type="button">閉じる</button>
+  <div id="viewerStage">
+    <img id="viewerImg" alt="">
+    <p id="viewerFail" hidden>図を読み込めませんでした</p>
+  </div>
+  <div id="viewerCap" tabindex="0" hidden></div>
 </div>
 
 <div id="dialog" hidden>
@@ -384,6 +461,7 @@ button.danger { color: var(--danger); }
   var desired = new Map();   // まだ保存が済んでいない変更（id → 状態、null は削除）
   var drafts = new Map();    // 名前を入力中の新しい項目（まだ保存しない）
   var inflight = new Set();
+  var sending = new Map();   // id → いま保存先に書いている状態（inflight にある間だけ意味がある）
   var retried = new Set();
   var nodes = new Map();     // 画面に出す状態
   var kids = new Map();
@@ -404,6 +482,20 @@ button.danger { color: var(--danger); }
   var noteTimer = null;
   var undoStack = [];
   var toastTimer = null;
+
+  /* 図：項目は図の id と説明だけを持ち、画像そのものはページ付属の図の保存先に入る */
+  var FIG_MAX = 12;                          // 1 項目に付けられる枚数
+  var FIG_ID = /^[A-Za-z0-9_-]{8,64}$/;      // 図の id として受け付ける形
+  var MIB = 1024 * 1024;
+  var FIG_TYPES = { 'image/png': 20 * MIB, 'image/jpeg': 20 * MIB, 'image/gif': 20 * MIB, 'image/webp': 20 * MIB, 'image/svg+xml': 2 * MIB };   // 種類ごとの大きさの上限
+  var assets = null;         // 図の保存先（使えなければ null）
+  var figQueue = Promise.resolve();   // 図は 1 枚ずつ順に保存する
+  var figBusy = new Map();   // id → その項目に付けるために保存中の枚数
+  var figFor = null;         // 図の欄に出している項目
+  var figViews = new Map();  // 図の欄に出している図（見分けの名前 → 画面の部品）
+  var capEdit = null;        // 説明を編集中の図 {id, key, orig, area}
+  var pointerHeld = false;   // 指やマウスのボタンが押されたままか
+  var viewerBack = null;     // 大きく見る画面を閉じたあとに戻るボタン
 
   var stage = $('stage'), sizer = $('sizer'), canvas = $('canvas'), links = $('links');
   var editor = $('editor'), noteText = $('noteText');
@@ -430,14 +522,43 @@ button.danger { color: var(--danger); }
       text: d.text == null ? '' : String(d.text),
       note: d.note == null ? '' : String(d.note),
       parent: d.parent == null ? '' : String(d.parent),
-      order: typeof d.order === 'number' && isFinite(d.order) ? d.order : 0
+      order: typeof d.order === 'number' && isFinite(d.order) ? d.order : 0,
+      figs: cleanFigs(d.figs)
     };
   }
+  function cleanFigs(a) {
+    if (!Array.isArray(a)) return [];
+    return a.filter(function (f) { return f && typeof f === 'object' && typeof f.id === 'string' && FIG_ID.test(f.id); })
+      .map(function (f) { return { id: f.id, cap: f.cap == null ? '' : String(f.cap) }; });
+  }
+  // いまの状態 n を写して、patch にある欄だけを差し替える。
+  // 保存は文書を丸ごと置き換えるので、いまある項目を変えるときは必ずこれを使う（欄を書き並べると、落とした欄が消える）
+  function withChange(n, patch) {
+    return Object.assign({ text: n.text, note: n.note, parent: n.parent, order: n.order, figs: n.figs }, patch);
+  }
+  // 保存先に書く形（図が無い項目には figs の欄を付けない）
+  function docOf(v) {
+    var d = { text: v.text, note: v.note, parent: v.parent, order: v.order };
+    if (v.figs.length) d.figs = v.figs.map(function (f) { return { id: f.id, cap: f.cap }; });
+    return d;
+  }
+  // 図の変更（from → to）を、いまの図の並び cur に当てはめる。from にも to にも無い図（あとから別に付いた図）は残す。
+  // keep が真なら、減ったぶんは当てはめない
+  function mergeFigs(from, to, cur, keep) {
+    function at(list, id) { return list.findIndex(function (f) { return f.id === id; }); }
+    var out = cur.filter(function (f) { return keep || at(from, f.id) < 0 || at(to, f.id) >= 0; }).map(function (f) {
+      var a = from[at(from, f.id)], b = to[at(to, f.id)];
+      return a && b && a.cap !== b.cap && f.cap === a.cap ? { id: f.id, cap: b.cap } : f;
+    });
+    to.forEach(function (f, i) { if (at(from, f.id) < 0 && at(out, f.id) < 0) out.splice(i, 0, f); });
+    return out;
+  }
+  function sameFigs(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   function rebuild() {
     nodes = new Map(base);
     desired.forEach(function (v, id) { if (v === null) nodes.delete(id); else nodes.set(id, v); });
     drafts.forEach(function (v, id) { nodes.set(id, v); });
-    if (nodes.size && !nodes.has(ROOT)) nodes.set(ROOT, { text: '（中心の項目）', note: '', parent: '', order: 0 });
+    if (nodes.size && !nodes.has(ROOT)) nodes.set(ROOT, { text: '（中心の項目）', note: '', parent: '', order: 0, figs: [] });
     kids = new Map();
     nodes.forEach(function (n, id) {
       if (id === ROOT) return;
@@ -513,7 +634,8 @@ button.danger { color: var(--danger); }
   // 項目 id を書き込む保存先の番号。-1：どこも満杯、-2：まだ中身を確かめられていない保存先がある（待つ）
   function partFor(id) {
     var h = home.get(id);
-    if (h !== undefined && partBase[h].has(id)) return h;      // いま入っている保存先
+    // いま入っている保存先。届いているのが前回の控えだけのうちは待つ（古い控えをもとに丸ごと書くと、あとから付いた図が消えるため）
+    if (h !== undefined && partBase[h].has(id)) return partFresh[h] ? h : -2;
     if (placing.has(id)) return placing.get(id);
     // 新しく入れる（消した項目を元に戻すときも、空きのある保存先に入れ直す）
     var waiting = false;
@@ -528,7 +650,7 @@ button.danger { color: var(--danger); }
     var inverse = [];
     changes.forEach(function (ch) {
       var before = nodes.has(ch.id) && !drafts.has(ch.id) ? nodes.get(ch.id) : null;
-      inverse.push({ id: ch.id, after: before });
+      inverse.push({ id: ch.id, after: before, from: ch.after });
       desired.set(ch.id, ch.after);
     });
     if (record !== false) {
@@ -546,12 +668,12 @@ button.danger { color: var(--danger); }
         if (v === null && !stored) k = -3;          // どこにも保存されていない項目の削除：することがない
         else k = partFor(id);
         if (k === -2) return;                       // 中身を確かめられるまで待つ（届いたら、もう一度ここへ来る）
-        inflight.add(id);
+        inflight.add(id); sending.set(id, v);
         if (k === -3) p = Promise.resolve();
         else if (k === -1) p = Promise.reject({ code: 'full' });
         else {
           var ref = cols[k].doc(id);
-          try { p = v === null ? ref.delete() : ref.set({ text: v.text, note: v.note, parent: v.parent, order: v.order }); }
+          try { p = v === null ? ref.delete() : ref.set(docOf(v)); }
           catch (e) { p = Promise.reject(e); }
         }
         p.then(function () { settled(id, v, null, k); }, function (e) { settled(id, v, e || {}, k); });
@@ -560,7 +682,7 @@ button.danger { color: var(--danger); }
     updateChrome();
   }
   function settled(id, v, err, k) {
-    inflight.delete(id);
+    inflight.delete(id); sending.delete(id);
     if (err) {
       if (err.code === 'unavailable' && !retried.has(id)) {
         retried.add(id);
@@ -601,8 +723,9 @@ button.danger { color: var(--danger); }
         label.appendChild(document.createTextNode(part));
       }
     });
-    el.lastChild.textContent = n.note ? '≡' : '';
-    el.lastChild.title = n.note ? 'メモあり' : '';
+    var hasFig = n.figs.length > 0;
+    el.lastChild.textContent = (hasFig ? '▣' : '') + (hasFig && n.note ? ' ' : '') + (n.note ? '≡' : '');
+    el.lastChild.title = hasFig ? (n.note ? '図とメモあり' : '図あり') : (n.note ? 'メモあり' : '');
   }
   function render() {
     var has = nodes.size > 0;
@@ -730,11 +853,15 @@ button.danger { color: var(--danger); }
       if (noteFor !== selected) {
         noteFor = selected;
         noteText.value = nodes.get(selected).note;
+        $('panel').scrollTop = 0;
       } else if (document.activeElement !== noteText && noteTimer === null) {
         noteText.value = nodes.get(selected).note;
       }
+      renderFigs();
+      renderTables(noteText.value);
     } else {
       noteFor = null;
+      renderFigs();
     }
   }
   function shortName(id) {
@@ -745,6 +872,7 @@ button.danger { color: var(--danger); }
   /* ---------- 選択・編集 ---------- */
   function select(id, scroll) {
     flushNote();
+    endCap(true);
     selected = id;
     render();
     if (id && scroll !== false) {
@@ -773,6 +901,7 @@ button.danger { color: var(--danger); }
     if (isNew) editor.select(); else editor.setSelectionRange(editor.value.length, editor.value.length);
   }
   function finishEdit(save) {
+    endCap(true);
     if (!editing) return;
     var e = editing; editing = null;
     editor.hidden = true;
@@ -784,7 +913,7 @@ button.danger { color: var(--danger); }
       rebuild();
       if (save && text && draft) {
         if (wasSelected) selected = e.id;
-        commit([{ id: e.id, after: { text: text, note: '', parent: draft.parent, order: draft.order } }]);
+        commit([{ id: e.id, after: withChange(draft, { text: text }) }]);
       } else {
         if (wasSelected && draft && nodes.has(draft.parent)) selected = draft.parent;
         render();
@@ -793,7 +922,7 @@ button.danger { color: var(--danger); }
     }
     var n = nodes.get(e.id);
     if (save && n && text !== n.text) {
-      commit([{ id: e.id, after: { text: text, note: n.note, parent: n.parent, order: n.order } }]);
+      commit([{ id: e.id, after: withChange(n, { text: text }) }]);
     } else {
       render();
     }
@@ -807,7 +936,7 @@ button.danger { color: var(--danger); }
     var ch = childrenOf(pid);
     var order = ch.length ? nodes.get(ch[ch.length - 1]).order + 1 : 1;
     var id = newId();
-    drafts.set(id, { text: '', note: '', parent: pid, order: order });
+    drafts.set(id, { text: '', note: '', parent: pid, order: order, figs: [] });
     selected = id;
     rebuild(); render();
     startEdit(id, true);
@@ -823,7 +952,7 @@ button.danger { color: var(--danger); }
     var order = i < sib.length - 1 ? (cur + nodes.get(sib[i + 1]).order) / 2 : cur + 1;
     if (!(order > cur)) { renumber(pid); addSibling(id); return; }
     var nid = newId();
-    drafts.set(nid, { text: '', note: '', parent: pid, order: order });
+    drafts.set(nid, { text: '', note: '', parent: pid, order: order, figs: [] });
     selected = nid;
     rebuild(); render();
     startEdit(nid, true);
@@ -832,13 +961,12 @@ button.danger { color: var(--danger); }
     var changes = [];
     childrenOf(pid).forEach(function (c, i) {
       var n = nodes.get(c);
-      if (n.order !== i + 1 && !drafts.has(c)) changes.push({ id: c, after: { text: n.text, note: n.note, parent: n.parent, order: i + 1 } });
+      if (n.order !== i + 1 && !drafts.has(c)) changes.push({ id: c, after: withChange(n, { order: i + 1 }) });
     });
     if (changes.length) commit(changes, false);
   }
   function withOrder(id, parent, order) {
-    var n = nodes.get(id);
-    return { id: id, after: { text: n.text, note: n.note, parent: parent, order: order } };
+    return { id: id, after: withChange(nodes.get(id), { parent: parent, order: order }) };
   }
   function moveStep(id, dir) {
     finishEdit(true);
@@ -892,7 +1020,11 @@ button.danger { color: var(--danger); }
     finishEdit(true);
     var inv = undoStack.pop();
     if (!inv) return;
-    commit(inv, false);
+    commit(inv.map(function (x) {
+      var cur = nodes.get(x.id);      // 戻す変更のあとに別に付いた図は、残したまま戻す
+      var figs = x.after && x.from && cur ? (sameFigs(x.from.figs, cur.figs) ? x.after.figs : mergeFigs(x.from.figs, x.after.figs, cur.figs)) : null;
+      return { id: x.id, after: figs ? withChange(x.after, { figs: figs }) : x.after };
+    }), false);
     hideToast();
   }
   function toggleFold(id) {
@@ -921,16 +1053,357 @@ button.danger { color: var(--danger); }
     var n = nodes.get(noteFor), v = noteText.value;
     if (v !== n.note) {
       var id = noteFor;
-      desired.set(id, { text: n.text, note: v, parent: n.parent, order: n.order });
-      undoStack.push([{ id: id, after: n }]);
+      var after = withChange(n, { note: v });
+      desired.set(id, after);
+      undoStack.push([{ id: id, after: n, from: after }]);
       rebuild(); pump();
     }
   }
   noteText.addEventListener('input', function () {
     if (noteTimer !== null) clearTimeout(noteTimer);
     noteTimer = setTimeout(function () { noteTimer = null; flushNote(); render(); }, 800);
+    renderTables(noteText.value);
   });
   noteText.addEventListener('blur', function () { flushNote(); render(); });
+
+  /* ---------- メモの中の表（読むだけ） ---------- */
+  // 全角の縦棒で区切った行が 2 行以上続くところを表とみなす。直前の行がコロンで終わっていれば、それを題にする。
+  // ・全体が ［…］ で囲まれた行（札の行）は、表の行にしない
+  // ・表の途中にある、全体が 【…】 の行は、区切りの見出し（横いっぱいの行）として表に含める
+  // ・題が無いときは、列の数が全部の行でそろっているものだけを表にする（文の中の縦棒を表と取り違えないため）
+  function parseTables(text) {
+    var lines = text.split(/\r?\n/), out = [], i = 0;
+    function isRow(l) { return l.indexOf('｜') >= 0 && !/^［.*］$/.test(l.trim()); }
+    function isSection(l) { return /^【[^】｜]*】$/.test(l.trim()); }
+    while (i < lines.length) {
+      if (!isRow(lines[i])) { i++; continue; }
+      var from = i, end = i + 1, j = i + 1;
+      while (j < lines.length && (isRow(lines[j]) || isSection(lines[j]))) { if (isRow(lines[j])) end = j + 1; j++; }
+      i = end;                                   // 末尾に残った区切りの見出しは、表に入れない
+      var rows = [], n = 0, width = 0, same = true;
+      lines.slice(from, end).forEach(function (l) {
+        if (!isRow(l)) { rows.push({ section: l.trim().slice(1, -1) }); return; }
+        var cells = l.split('｜').map(function (x) { return x.trim(); });
+        if (!n) width = cells.length; else if (cells.length !== width) same = false;
+        n++; rows.push(cells);
+      });
+      var before = from > 0 ? lines[from - 1].trim() : '';
+      var title = /[：:]$/.test(before) ? before : '';
+      if (n < 2 || (!title && !same)) continue;
+      out.push({ title: title, rows: rows });
+    }
+    return out;
+  }
+  var tablesText = '';
+  function renderTables(text) {
+    if (text === tablesText) return;
+    tablesText = text;
+    var box = $('noteTables'), list = parseTables(text);
+    box.textContent = '';
+    box.hidden = !list.length;
+    list.forEach(function (t) {
+      var wrap = make('div', 'noteTable');
+      if (t.title) wrap.appendChild(make('p', 'title', t.title));
+      var frame = make('div', 'frame'), table = make('table'), head = make('thead'), body = make('tbody');
+      frame.tabIndex = 0;      // はみ出した表を、キーボードでも横に動かせるように
+      frame.setAttribute('role', 'region');
+      frame.setAttribute('aria-label', t.title || 'メモの中の表');
+      var cols = Math.max.apply(null, t.rows.map(function (r) { return r.section === undefined ? r.length : 1; }));
+      t.rows.forEach(function (r, i) {
+        var tr = make('tr');
+        if (r.section !== undefined) {           // 区切りの見出し：横いっぱいの 1 マス
+          var sec = make('th', 'section', r.section);
+          sec.colSpan = cols; sec.scope = 'colgroup';
+          tr.appendChild(sec);
+        } else {
+          for (var c = 0; c < cols; c++) {
+            var cell = make(i ? 'td' : 'th', '', r[c] || '');
+            if (!i) cell.scope = 'col';
+            tr.appendChild(cell);
+          }
+        }
+        (i ? body : head).appendChild(tr);
+      });
+      table.appendChild(head); table.appendChild(body);
+      frame.appendChild(table); wrap.appendChild(frame); box.appendChild(wrap);
+    });
+  }
+
+  /* ---------- 図 ---------- */
+  function make(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text) el.textContent = text;
+    return el;
+  }
+  function makeButton(text, onclick) {
+    var b = make('button', '', text);
+    b.type = 'button'; b.onclick = onclick;
+    return b;
+  }
+  // 説明の文を入れる（https:// で始まるところだけリンクにする）
+  function fillCap(box, text) {
+    box.textContent = '';
+    text.split(/(https:\/\/[A-Za-z0-9\-._~:\/?#\[\]@!$&'()*+,;=%]+)/).forEach(function (part, i) {
+      if (!(i % 2)) { if (part) box.appendChild(document.createTextNode(part)); return; }
+      var url = part.replace(/[.,;:!?']+$/, '');      // 文の終わりの記号は URL に含めない
+      while (/\)$/.test(url) && url.split(')').length > url.split('(').length) url = url.slice(0, -1).replace(/[.,;:!?']+$/, '');
+      var a = make('a', '', url);
+      a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      box.appendChild(a);
+      if (url.length < part.length) box.appendChild(document.createTextNode(part.slice(url.length)));
+    });
+  }
+  // 図の見分けの名前（同じ図が 2 回付いていても区別できるよう、id に何回目かを添える）
+  function figKeys(figs) {
+    var count = {};
+    return figs.map(function (f) { var k = '$' + f.id; count[k] = (count[k] || 0) + 1; return f.id + '#' + count[k]; });
+  }
+  function figIndex(id, key) { return nodes.has(id) ? figKeys(nodes.get(id).figs).indexOf(key) : -1; }
+
+  // 図の欄を、いまの状態に合わせる。残る図の部品は作り直さない（説明の入力や、押している途中のボタンを壊さないため）
+  function renderFigs() {
+    var id = $('panel').hidden ? null : selected;
+    var list = $('figList');
+    if (figFor !== id) {
+      capEdit = null; figFor = id;
+      figViews.clear(); list.textContent = '';
+    }
+    if (!id) return;
+    var figs = nodes.get(id).figs, keys = figKeys(figs), busy = figBusy.get(id) || 0;
+    if (capEdit && keys.indexOf(capEdit.key) < 0) capEdit = null;
+    $('figs').hidden = !figs.length && !busy;
+    $('figBusy').hidden = !busy;
+    $('figBusy').textContent = busy ? '図を保存しています…' + (busy > 1 ? '（残り ' + busy + ' 枚）' : '') : '';
+    if (!assets && $('figAdd').contains(document.activeElement)) $('panel').focus({ preventScroll: true });
+    $('figAdd').hidden = !assets;
+    figViews.forEach(function (v, key) {
+      if (keys.indexOf(key) >= 0) return;
+      // 消える部品にフォーカスがあれば欄へ移す（地図へ移ると、次の Delete で項目が消えてしまうため）
+      if (v.root.contains(document.activeElement)) $('panel').focus({ preventScroll: true });
+      v.root.remove(); figViews.delete(key);
+    });
+    figs.forEach(function (f, i) {
+      var key = keys[i], v = figViews.get(key);
+      if (!v) { v = makeFig(id, key, f); figViews.set(key, v); }
+      if (list.children[i] !== v.root) list.insertBefore(v.root, list.children[i] || null);
+      if (v.text !== f.cap) { v.text = f.cap; fillCap(v.cap, f.cap); }
+      var name = '図 ' + (i + 1);
+      v.open.setAttribute('aria-label', name + ' を大きく見る');
+      v.edit.setAttribute('aria-label', name + ' の説明を編集');
+      v.remove.setAttribute('aria-label', name + ' を外す');
+      var on = !!capEdit && capEdit.key === key;
+      if (on && !capEdit.area.parentNode) v.root.insertBefore(capEdit.area, v.cap);
+      var area = v.root.querySelector('textarea');
+      if (area && !(on && area === capEdit.area)) area.remove();
+      v.cap.hidden = on || !f.cap;
+      v.edit.hidden = on;
+    });
+  }
+  function makeFig(id, key, f) {
+    var v = { root: make('div', 'fig'), text: null, cap: make('div', 'figCap') };
+    var img = make('img'), fail = make('p', 'figFail', '図を読み込めませんでした'), tools = make('div', 'figTools');
+    img.loading = 'lazy'; img.decoding = 'async'; img.alt = ''; img.draggable = false;
+    v.open = makeButton('', function () { openViewer(f.id, v.text, v.open); });
+    v.open.className = 'figOpen';
+    v.open.appendChild(img);
+    fail.hidden = true;
+    img.onerror = function () {
+      if (document.activeElement === v.open) $('panel').focus({ preventScroll: true });
+      v.open.hidden = true; fail.hidden = false;
+    };
+    img.src = '/_blob/' + f.id;
+    v.edit = makeButton('説明を編集', function () { startCap(id, key); });
+    v.remove = makeButton('外す', function () { removeFig(id, key); });
+    tools.appendChild(v.edit); tools.appendChild(v.remove);
+    [v.open, fail, v.cap, tools].forEach(function (x) { v.root.appendChild(x); });
+    return v;
+  }
+  function setFigs(id, figs) { commit([{ id: id, after: withChange(nodes.get(id), { figs: figs }) }]); }
+  function removeFig(id, key) {
+    endCap(true);
+    var at = figIndex(id, key);
+    if (at < 0 || !ready()) return;
+    setFigs(id, nodes.get(id).figs.filter(function (f, i) { return i !== at; }));
+    showToast('図を外しました。', '元に戻す', undo);
+  }
+
+  function startCap(id, key) {
+    endCap(true);
+    var at = figIndex(id, key);
+    if (at < 0 || !ready()) return;
+    var c = { id: id, key: key, orig: nodes.get(id).figs[at].cap, area: make('textarea', 'figCapEdit') };
+    c.area.value = c.orig;
+    c.area.setAttribute('aria-label', '図の説明');
+    c.area.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229 || e.key !== 'Escape') return;
+      e.preventDefault();
+      endCap(false);
+      var v = figViews.get(key);
+      if (v) v.edit.focus();
+    });
+    c.area.addEventListener('blur', function () {
+      if (capEdit !== c) return;
+      saveCap(c);
+      // 入力欄を片づけると下のボタンの位置がずれるので、いま押しているボタンの操作が済んでから片づける
+      var close = function () { setTimeout(function () { if (capEdit === c) endCap(true); }, 0); };
+      if (pointerHeld) document.addEventListener('pointerup', close, { once: true }); else close();
+    });
+    capEdit = c;
+    renderFigs();
+    c.area.focus();
+  }
+  function saveCap(c) {
+    var text = c.area.value.replace(/\s+$/, ''), at = figIndex(c.id, c.key);
+    if (text === c.orig.replace(/\s+$/, '') || at < 0) return;
+    c.orig = text;
+    setFigs(c.id, nodes.get(c.id).figs.map(function (f, i) { return i === at ? { id: f.id, cap: text } : f; }));
+  }
+  function endCap(save) {
+    var c = capEdit;
+    if (!c) return;
+    if (save) saveCap(c);
+    capEdit = null;
+    renderFigs();
+  }
+  document.addEventListener('pointerdown', function () { pointerHeld = true; }, true);
+  document.addEventListener('pointerup', function () { pointerHeld = false; }, true);
+  document.addEventListener('pointercancel', function () { pointerHeld = false; if (capEdit && document.activeElement !== capEdit.area) endCap(true); }, true);
+
+  // 図を保存して、項目 id に付ける（1 枚ずつ順に）
+  function addFigs(id, files) {
+    if (!assets || !files.length || !ready()) return;
+    if (drafts.has(id)) finishEdit(true);            // 名前を入力中の新しい項目は、先に確定する
+    if (!nodes.has(id)) { showToast('先に項目の名前を入力してから、図を付けてください。'); return; }
+    var said = [], room = FIG_MAX - nodes.get(id).figs.length - (figBusy.get(id) || 0);
+    function say(text) { if (said.indexOf(text) < 0) said.push(text); showToast(said.join(' ')); }
+    var list = files.filter(function (f) {
+      var max = FIG_TYPES.hasOwnProperty(f.type) ? FIG_TYPES[f.type] : 0;
+      if (!max) { say('付けられるのは画像（PNG・JPEG・GIF・WebP・SVG）だけです。'); return false; }
+      if (f.size > max) { say('図が大きすぎます（' + max / MIB + ' MB まで' + (f.type === 'image/svg+xml' ? '。SVG の場合' : '') + '）。'); return false; }
+      return true;
+    });
+    if (list.length > room) {
+      list = list.slice(0, Math.max(0, room));
+      say('図は 1 つの項目に ' + FIG_MAX + ' 枚までです。入りきらない図は付けていません。');
+    }
+    var stopped = false;
+    list.forEach(function (file) {
+      figBusy.set(id, (figBusy.get(id) || 0) + 1);
+      figQueue = figQueue.then(function () {
+        if (stopped || !assets) return;
+        if (!nodes.has(id)) { say('図を付ける項目がなくなっていたので、図は付けていません。'); return; }
+        return uploadFig(file, true).then(function (res) {
+          if (!res || typeof res.id !== 'string' || !FIG_ID.test(res.id)) throw {};
+          // 保存を待つあいだに項目が変わっていることがあるので、いまの状態に足す
+          if (!nodes.has(id)) { say('図を付ける項目がなくなっていたので、図は付けていません。'); return; }
+          if (nodes.get(id).figs.length >= FIG_MAX) { say('図は 1 つの項目に ' + FIG_MAX + ' 枚までです。入りきらない図は付けていません。'); return; }
+          setFigs(id, nodes.get(id).figs.concat([{ id: res.id, cap: '' }]));
+        });
+      }).catch(function (e) {
+        var code = (e && e.code) || '';
+        if (/^(quota_or_state|rate_limited|upstream_auth|capability_disabled|not_granted|capability_removed)$/.test(code)) stopped = true;   // 続けても同じ結果になるもの
+        if (/^(capability_disabled|not_granted|capability_removed)$/.test(code)) assets = null;
+        say(figError(code));
+      }).then(function () {
+        var left = figBusy.get(id) - 1;
+        if (left > 0) figBusy.set(id, left); else figBusy.delete(id);
+        updateChrome();
+      });
+    });
+    updateChrome();
+  }
+  function uploadFig(file, again) {
+    return new Promise(function (ok) { ok(assets.upload(file, { type: file.type })); }).catch(function (e) {
+      if (!again || !e || e.code !== 'store_unavailable') throw e;
+      return new Promise(function (ok) { setTimeout(ok, 1200 + Math.random() * 600); }).then(function () {
+        if (!assets) throw e;
+        return uploadFig(file, false);
+      });
+    });
+  }
+  function figError(code) {
+    var text = {
+      too_large: '図が大きすぎて保存できませんでした',
+      unsupported_type: 'この種類の画像は保存できません',
+      quota_or_state: '図を保存できる量がいっぱいです。これ以上は保存できません',
+      rate_limited: '続けて保存しすぎたようです。少し待ってから、もう一度付けてください',
+      upstream_auth: '図を保存できませんでした。このページを開き直してから、もう一度付けてください',
+      store_unavailable: '図の保存先につながりませんでした。しばらくしてから、もう一度付けてください',
+      capability_disabled: 'いまは図を追加できません',
+      not_granted: 'いまは図を追加できません',
+      capability_removed: 'いまは図を追加できません'
+    };
+    return (text.hasOwnProperty(code) ? text[code] : '図を保存できませんでした') + '（' + (code || '原因不明') + '）。';
+  }
+
+  var figTarget = null;      // ファイルを選び始めたときの項目
+  $('btnFigAdd').onclick = function () { finishEdit(true); figTarget = selected; $('figFile').click(); };
+  $('figFile').onchange = function () {
+    var files = Array.from(this.files);
+    this.value = '';
+    if (figTarget) addFigs(figTarget, files);
+  };
+  document.addEventListener('paste', function (e) {
+    if (!assets || $('panel').hidden || !$('viewer').hidden || !selected || !e.clipboardData) return;
+    var files = Array.from(e.clipboardData.files || []).filter(function (f) { return /^image\//.test(f.type); });
+    if (!files.length) return;
+    if (!e.clipboardData.getData('text/plain')) e.preventDefault();      // 文字もあれば、文字は入力欄に入るようにしておく
+    addFigs(selected, files);
+  });
+  // ファイルのドロップ：欄の上なら図として付ける。ほかの場所では何もしない（ブラウザがファイルを開くのも止める）
+  function hasFiles(e) { return !!e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0; }
+  function onPanel(e) { return !!assets && !!e.target.closest && !!e.target.closest('#panel'); }
+  document.addEventListener('dragover', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = onPanel(e) ? 'copy' : 'none';
+    $('panel').classList.toggle('dropping', onPanel(e));
+  });
+  document.addEventListener('dragleave', function (e) { if (!e.relatedTarget) $('panel').classList.remove('dropping'); });
+  document.addEventListener('drop', function (e) {
+    $('panel').classList.remove('dropping');
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if (onPanel(e) && selected) addFigs(selected, Array.from(e.dataTransfer.files));
+  });
+
+  /* ---------- 図を大きく見る画面 ---------- */
+  function setBehind(off) { document.querySelectorAll('.bar, #moveBanner, .work, #actions').forEach(function (el) { el.inert = off; }); }
+  function openViewer(figId, cap, back) {
+    viewerBack = back;
+    $('viewer').hidden = false;
+    setBehind(true);
+    fillCap($('viewerCap'), cap || '');
+    $('viewerCap').hidden = !cap;
+    $('viewerCap').scrollTop = 0;
+    $('viewerFail').hidden = true;
+    var img = $('viewerImg');
+    img.hidden = false; img.style.visibility = 'hidden';       // 大きさが決まるまで見せない
+    img.src = '/_blob/' + figId;
+    $('btnViewerClose').focus();
+  }
+  function fitViewer() {
+    var img = $('viewerImg'), box = $('viewerStage'), w = img.naturalWidth || 400, h = img.naturalHeight || 300;
+    var k = Math.min(box.clientWidth / w, box.clientHeight / h);
+    img.style.width = Math.floor(w * k) + 'px'; img.style.height = Math.floor(h * k) + 'px';
+    img.style.visibility = '';
+  }
+  function closeViewer() {
+    if ($('viewer').hidden) return;
+    $('viewer').hidden = true;
+    setBehind(false);
+    $('viewerImg').removeAttribute('src');
+    var b = viewerBack && viewerBack.isConnected ? viewerBack : $('panel');
+    viewerBack = null;
+    b.focus({ preventScroll: true });
+    if (document.activeElement !== b) $('panel').focus({ preventScroll: true });      // 元のボタンが隠れていたとき
+  }
+  $('viewerImg').onload = fitViewer;
+  $('viewerImg').onerror = function () { if (!$('viewer').hidden) { this.hidden = true; $('viewerFail').hidden = false; } };
+  $('btnViewerClose').onclick = closeViewer;
+  $('viewer').addEventListener('click', function (e) { if (!e.target.closest('#viewerImg, #viewerCap')) closeViewer(); });
+  window.addEventListener('resize', function () { if (!$('viewer').hidden && $('viewerImg').naturalWidth) fitViewer(); });
 
   /* ---------- 書き出し ---------- */
   function exportText() {
@@ -938,6 +1411,9 @@ button.danger { color: var(--danger); }
     (function walk(id, depth) {
       var n = nodes.get(id), pad = new Array(depth + 1).join('  ');
       out.push(pad + '- ' + n.text.replace(/\n/g, ' '));
+      n.figs.forEach(function (f, i) {
+        ('〔図 ' + (i + 1) + '〕' + (f.cap || '（説明なし）')).split('\n').forEach(function (l) { out.push(pad + '    ' + l); });
+      });
       if (n.note) n.note.split('\n').forEach(function (l) { out.push(pad + '    ' + l); });
       childrenOf(id).forEach(function (c) { walk(c, depth + 1); });
     })(ROOT, 0);
@@ -1029,10 +1505,15 @@ button.danger { color: var(--danger); }
 
   document.addEventListener('keydown', function (e) {
     var t = e.target;
+    if (!$('viewer').hidden) {      // 図を大きく見ている間は、地図のキー操作をしない
+      if (e.key === 'Escape') { e.preventDefault(); closeViewer(); }
+      return;
+    }
     if (t === editor || t === noteText || t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') return;
     if (t.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;   // ボタン自身の操作に任せる
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
     if (e.key === 'Escape' && moving) { moving = null; render(); return; }
+    if (t.closest && t.closest('#panel')) return;   // 右の欄にいる間は、地図のキー操作をしない
     if (!selected || !nodes.has(selected) || e.ctrlKey || e.metaKey) return;
     var id = selected;
     if (e.key === 'Tab') { e.preventDefault(); addChild(id); }
@@ -1069,10 +1550,10 @@ button.danger { color: var(--danger); }
   $('actOut').onclick = function () { if (selected) outdent(selected); };
   $('actIn').onclick = function () { if (selected) indent(selected); };
   $('actMove').onclick = function () { finishEdit(true); if (selected && selected !== ROOT) { moving = selected; render(); } };
-  $('actNote').onclick = function () { finishEdit(true); panelOpen = !panelOpen; render(); if (panelOpen) noteText.focus(); };
+  $('actNote').onclick = function () { finishEdit(true); panelOpen = !panelOpen; render(); if (panelOpen) noteText.focus({ preventScroll: true }); };
   $('actDelete').onclick = function () { if (selected) removeNode(selected); };
   $('btnMoveCancel').onclick = function () { moving = null; render(); };
-  $('btnPanelClose').onclick = function () { flushNote(); panelOpen = false; render(); };
+  $('btnPanelClose').onclick = function () { flushNote(); endCap(true); panelOpen = false; render(); };
   $('btnUndo').onclick = undo;
   $('btnOverview').onclick = overview;
   $('btnExpand').onclick = function () { finishEdit(true); collapsed = new Set(); saveView(); render(); };
@@ -1088,7 +1569,7 @@ button.danger { color: var(--danger); }
   $('btnDialogClose').onclick = function () { $('dialog').hidden = true; };
   $('btnFirst').onclick = function () {
     if (!allOf(partFresh)) return;
-    commit([{ id: ROOT, after: { text: '中心の項目', note: '', parent: '', order: 0 } }]);
+    commit([{ id: ROOT, after: { text: '中心の項目', note: '', parent: '', order: 0, figs: [] } }]);
     select(ROOT); startEdit(ROOT, false);
   };
   window.addEventListener('resize', function () { if (nodes.size) render(); });
@@ -1120,7 +1601,7 @@ button.danger { color: var(--danger); }
         return;
       }
       if (timer === null && !allOf(partFresh)) {
-        setStatus('最新の内容をまだ確認できていません。表示は前回開いたときのものかもしれません。');
+        setStatus('最新の内容をまだ確認できていません。表示は前回開いたときのものかもしれません。変更は、確認できてから保存します。');
         return;
       }
       setStatus(allOf(partFresh) && base.size >= CAPACITY * 0.95
@@ -1148,6 +1629,15 @@ button.danger { color: var(--danger); }
       c.limit(READ_MAX).onSnapshot(function (snap) {
         var next = new Map();
         snap.docs.forEach(function (d) { if (d.exists) next.set(d.id, clean(d.data())); });
+        // 保存待ちの変更がある項目に、外から図が付いた（説明が変わった）ときは、その変更にも取り込む
+        // （保存は丸ごと置き換えるので、取り込まないと、いま付いた図を消してしまう）
+        next.forEach(function (v, id) {
+          var mine = desired.get(id), old = partBase[n].get(id);
+          if (!mine || !old || sameFigs(old.figs, v.figs) || sameFigs(mine.figs, v.figs)) return;
+          if (sending.get(id) && sameFigs(sending.get(id).figs, v.figs)) return;      // 自分がいま書いたものが返ってきただけ
+          var figs = mergeFigs(old.figs, v.figs, mine.figs, true);
+          if (!sameFigs(figs, mine.figs)) desired.set(id, withChange(mine, { figs: figs }));
+        });
         partBase[n] = next;
         next.forEach(function (v, id) { home.set(id, n); if (placing.get(id) === n) placing.delete(id); });
         partSeen[n] = true;
@@ -1170,6 +1660,9 @@ button.danger { color: var(--danger); }
   }
   var useDb = window.claude && typeof window.claude.use === 'function' ? window.claude.use('db') : Promise.resolve(null);
   Promise.resolve(useDb).then(start, function () { start(null); });
+  // 図の保存先（使えないときは、図を追加する操作だけを出さない）
+  new Promise(function (ok) { ok(window.claude && typeof window.claude.use === 'function' ? window.claude.use('assets') : null); })
+    .then(function (a) { assets = a || null; updateChrome(); }, function () { assets = null; });
 })();
 </script>
 </body>
